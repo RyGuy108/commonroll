@@ -1,8 +1,8 @@
 # Contact staging and import
 
-The staging tool combines email-list, Google Sheets, and approved WhatsApp
-roster CSV files, normalizes email addresses and phone numbers, merges exact
-email/phone duplicates, and produces:
+The staging tool combines email-list, Google Sheets, approved WhatsApp roster,
+and reviewed website-intake CSV files, normalizes email addresses and phone
+numbers, merges exact email/phone duplicates, and produces:
 
 - a ChurchCRM-ready CSV;
 - a full review CSV with consent and data-quality issues;
@@ -36,6 +36,10 @@ The tool accepts common variants of these headers:
 | Email permission | `Email Consent`, `Subscription Status` |
 | WhatsApp permission | `WhatsApp Consent`, `Messaging Consent` |
 | Address | `Address`, `City`, `State`, `Zip`, `Country` |
+
+Phase 3 website submissions first enter `.local/public-intake/`. Export them
+with `ddev exec php scripts/iskcon-public-intake-export.php`, review the private
+CSV, and stage that file with the `website` source.
 
 Google Sheets with a generic `Consent` column are flagged for review because
 the channel is ambiguous. WhatsApp group membership is not treated as consent;

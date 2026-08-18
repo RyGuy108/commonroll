@@ -23,6 +23,19 @@ web_environment:
   - COMPOSER_ALLOW_SUPERUSER=1
   - NODE_ENV=development
 
+# Public website intake stays on a separate HTTP surface from the staff CRM.
+# DDEV terminates local HTTPS on 8082 and forwards it to the PHP intake service.
+web_extra_exposed_ports:
+  - name: public-intake
+    container_port: 8081
+    http_port: 8081
+    https_port: 8082
+
+web_extra_daemons:
+  - name: public-intake
+    command: "php -S 0.0.0.0:8081 -t integrations/public-intake/public integrations/public-intake/public/index.php"
+    directory: /var/www/html
+
 # Mailpit (email testing) is built into DDEV
 # Access at: https://churchcrm.ddev.site:8025  OR  run: ddev mailpit
 

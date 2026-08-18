@@ -24,7 +24,8 @@
   "contactSources": [
     "email-list",
     "google-sheets",
-    "whatsapp"
+    "whatsapp",
+    "website"
   ],
   "pendingDecisions": [
     "fiscalYearStartMonth",

@@ -1,8 +1,9 @@
 # ISKCON Round Rock CRM
 
-This repository is the Phase 1 foundation for ISKCON Round Rock's internal
-congregation-management system. It is based on the stable ChurchCRM 7.6.1
-release and keeps the official ChurchCRM repository configured as `upstream`.
+This repository is the phased foundation for ISKCON Round Rock's internal
+congregation-management and website-intake system. It is based on the stable
+ChurchCRM 7.6.1 release and keeps the official ChurchCRM repository configured
+as `upstream`.
 
 ## What Phase 1 provides
 
@@ -41,6 +42,12 @@ The local site is available at:
 https://iskcon-round-rock-crm.ddev.site
 ```
 
+The Phase 3 public intake preview runs separately at:
+
+```text
+https://iskcon-round-rock-crm.ddev.site:8082
+```
+
 The development database contains sample data. Never place real congregation,
 contact, donation, or pastoral data in the local development environment.
 
@@ -65,13 +72,9 @@ main      ISKCON Round Rock stable integration branch
 feature/* Short-lived feature or configuration branches
 ```
 
-The repository currently has no `origin` remote. Add an empty private GitHub
-repository as `origin` only after the organization has decided who will own the
-source code and who should be granted access.
-
-The local repository is currently owned by the user. Pushing it to the user's
-GitHub account requires a valid authenticated `gh` session before an `origin`
-remote can be created.
+The private `origin` remote is
+`https://github.com/RyGuy108/iskcon-round-rock-crm`. Repository access remains
+separate from nomination-based production CRM access.
 
 ## Phase 1 documentation
 
@@ -80,3 +83,6 @@ security, configuration, data-import, and production-readiness checklist.
 
 See [Phase 2 implementation](docs/iskcon-round-rock/PHASE_2.md) for the temple
 configuration, nominations, and contact-onboarding checklist.
+
+See [Phase 3 implementation](docs/iskcon-round-rock/PHASE_3.md) for the public
+website intake API, private review queue, and production launch gate.

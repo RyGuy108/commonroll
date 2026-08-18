@@ -3,7 +3,7 @@
 
 declare(strict_types=1);
 
-const ISKCON_SUPPORTED_CONTACT_SOURCES = ['google-sheets', 'email-list', 'whatsapp'];
+const ISKCON_SUPPORTED_CONTACT_SOURCES = ['google-sheets', 'email-list', 'whatsapp', 'website'];
 
 const ISKCON_IMPORT_HEADERS = [
     'FamilyID',
@@ -234,6 +234,7 @@ function iskconSourceLabel(string $source): string
         'google-sheets' => 'Google Sheets',
         'email-list' => 'Email List',
         'whatsapp' => 'WhatsApp',
+        'website' => 'Website',
         default => $source,
     };
 }
