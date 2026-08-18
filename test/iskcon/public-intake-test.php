@@ -4,10 +4,17 @@
 declare(strict_types=1);
 
 use Iskcon\PublicIntake\FileRateLimiter;
+use Iskcon\PublicIntake\JsonlReviewDecisionStore;
 use Iskcon\PublicIntake\JsonlSubmissionStore;
+use Iskcon\PublicIntake\JsonNonceStore;
+use Iskcon\PublicIntake\ReviewAuthenticationException;
 use Iskcon\PublicIntake\ValidationException;
 
+use function Iskcon\PublicIntake\approvedIntakeExportRows;
+use function Iskcon\PublicIntake\base64UrlEncode;
 use function Iskcon\PublicIntake\buildSubmission;
+use function Iskcon\PublicIntake\reviewCounts;
+use function Iskcon\PublicIntake\verifyReviewAssertion;
 
 require dirname(__DIR__, 2) . '/integrations/public-intake/src/Intake.php';
 require dirname(__DIR__, 2) . '/scripts/iskcon-public-intake-export.php';
@@ -73,6 +80,8 @@ try {
 $temporaryDirectory = sys_get_temp_dir() . '/iskcon-public-intake-' . bin2hex(random_bytes(6));
 $queuePath = $temporaryDirectory . '/submissions.jsonl';
 $rateLimitPath = $temporaryDirectory . '/rate-limits.json';
+$decisionPath = $temporaryDirectory . '/review-decisions.jsonl';
+$noncePath = $temporaryDirectory . '/review-nonces.json';
 $exportPath = $temporaryDirectory . '/website-signups.csv';
 
 try {
@@ -103,25 +112,78 @@ try {
     $prunedRateLimitState = json_decode((string) file_get_contents($rateLimitPath), true, 512, JSON_THROW_ON_ERROR);
     intakeAssert(count($prunedRateLimitState) === 1, 'Expired rate-limit identifiers were not pruned.');
 
-    $exportRows = iskconExportPublicIntakeRows($store->all());
-    intakeAssert(count($exportRows) === 2, 'Pending submissions were not exported.');
-    intakeAssert($exportRows[0]['Email Consent'] === 'Confirmed', 'Export lost email consent.');
-    intakeAssert(
-        str_contains($exportRows[1]['Review Flags'], 'possible_duplicate'),
-        'Export lost the possible-duplicate review flag.'
+    $reviewKey = 'test-review-sso-key-that-is-long-enough-for-use';
+    $assertionClaims = [
+        'v' => 1,
+        'iss' => 'iskcon-round-rock-crm',
+        'aud' => 'iskcon-public-intake-review',
+        'sub' => '1',
+        'iat' => 2000,
+        'exp' => 2060,
+        'jti' => '0123456789abcdef0123456789abcdef',
+    ];
+    $encodedClaims = base64UrlEncode(json_encode($assertionClaims, JSON_THROW_ON_ERROR));
+    $assertion = $encodedClaims . '.'
+        . base64UrlEncode(hash_hmac('sha256', $encodedClaims, $reviewKey, true));
+    $verifiedClaims = verifyReviewAssertion($assertion, $reviewKey, 2020);
+    intakeAssert($verifiedClaims['sub'] === '1', 'The review assertion lost its nominated user ID.');
+    try {
+        verifyReviewAssertion($assertion . 'tampered', $reviewKey, 2020);
+        intakeAssert(false, 'A tampered review assertion was accepted.');
+    } catch (ReviewAuthenticationException) {
+    }
+
+    $nonceStore = new JsonNonceStore($noncePath);
+    intakeAssert($nonceStore->consume($verifiedClaims['jti'], $verifiedClaims['exp'], 2020), 'A fresh review assertion nonce was rejected.');
+    intakeAssert(!$nonceStore->consume($verifiedClaims['jti'], $verifiedClaims['exp'], 2021), 'A replayed review assertion nonce was accepted.');
+
+    $decisionStore = new JsonlReviewDecisionStore($decisionPath);
+    $decisionStore->append(
+        $firstStored['id'],
+        'approved',
+        'Ready for staging.',
+        1,
+        new DateTimeImmutable('2026-08-18T21:00:00+00:00'),
+        static fn (): string => '33333333-3333-4333-8333-333333333333'
     );
+    $decisionStore->append(
+        $secondStored['id'],
+        'approved',
+        '',
+        1,
+        new DateTimeImmutable('2026-08-18T21:01:00+00:00'),
+        static fn (): string => '44444444-4444-4444-8444-444444444444'
+    );
+    $decisionStore->append(
+        $secondStored['id'],
+        'hold',
+        '<b>Possible duplicate</b>',
+        1,
+        new DateTimeImmutable('2026-08-18T21:02:00+00:00'),
+        static fn (): string => '55555555-5555-4555-8555-555555555555'
+    );
+    $latestDecisions = $decisionStore->latestBySubmissionId();
+    intakeAssert($latestDecisions[$secondStored['id']]['decision'] === 'hold', 'The latest review decision was not used.');
+    intakeAssert($latestDecisions[$secondStored['id']]['note'] === 'Possible duplicate', 'Review notes were not cleaned.');
+    $counts = reviewCounts($store->all(), $latestDecisions);
+    intakeAssert($counts === ['pending' => 0, 'approved' => 1, 'hold' => 1, 'total' => 2], 'Review status counts are incorrect.');
+
+    $exportRows = approvedIntakeExportRows($store->all(), $latestDecisions);
+    intakeAssert(count($exportRows) === 1, 'The export did not restrict output to approved submissions.');
+    intakeAssert($exportRows[0]['Email Consent'] === 'Confirmed', 'Export lost email consent.');
+    intakeAssert($exportRows[0]['Submission ID'] === $firstStored['id'], 'The held duplicate was incorrectly exported.');
 
     iskconWriteContactCsv($exportPath, ISKCON_PUBLIC_INTAKE_EXPORT_HEADERS, $exportRows);
     $staged = iskconStageContacts([['source' => 'website', 'path' => $exportPath]]);
-    intakeAssert($staged['summary']['inputRows'] === 2, 'Website export row count was not retained.');
+    intakeAssert($staged['summary']['inputRows'] === 1, 'Website export row count was not retained.');
     intakeAssert($staged['summary']['uniqueContacts'] === 1, 'Website duplicates were not merged.');
-    intakeAssert($staged['summary']['duplicatesMerged'] === 1, 'Website duplicate count is incorrect.');
+    intakeAssert($staged['summary']['duplicatesMerged'] === 0, 'The held duplicate reached contact staging.');
     intakeAssert(
         $staged['staged'][0]['Contact Source (Person Custom)'] === 'Website',
         'ChurchCRM staging did not preserve the website source.'
     );
 } finally {
-    foreach ([$queuePath, $rateLimitPath, $exportPath] as $temporaryFile) {
+    foreach ([$queuePath, $rateLimitPath, $decisionPath, $noncePath, $exportPath] as $temporaryFile) {
         if (is_file($temporaryFile)) {
             unlink($temporaryFile);
         }

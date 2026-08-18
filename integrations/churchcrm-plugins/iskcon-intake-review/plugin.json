@@ -1,0 +1,19 @@
+{
+  "id": "iskcon-intake-review",
+  "name": "ISKCON Website Signup Review",
+  "description": "Allows nominated ChurchCRM users to enter the private website-signup review workflow.",
+  "version": "1.0.0",
+  "author": "ISKCON of Round Rock",
+  "type": "community",
+  "minimumCRMVersion": "7.6.1",
+  "mainClass": "ChurchCRM\\Plugins\\IskconIntakeReview\\IskconIntakeReviewPlugin",
+  "dependencies": [],
+  "settingsUrl": null,
+  "routesFile": "routes/routes.php",
+  "settings": [],
+  "menuItems": [],
+  "hooks": [],
+  "permissions": ["network.inbound", "ui.inject"],
+  "risk": "medium",
+  "riskSummary": "Adds an authenticated launch route and a nominated-user menu item. It reads no ChurchCRM contact records, stores no secrets, and sends no PII."
+}

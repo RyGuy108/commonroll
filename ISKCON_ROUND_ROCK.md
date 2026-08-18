@@ -86,3 +86,6 @@ configuration, nominations, and contact-onboarding checklist.
 
 See [Phase 3 implementation](docs/iskcon-round-rock/PHASE_3.md) for the public
 website intake API, private review queue, and production launch gate.
+
+See [Phase 4 implementation](docs/iskcon-round-rock/PHASE_4.md) for nominated
+coordinator access, submission decisions, and approved-only export.

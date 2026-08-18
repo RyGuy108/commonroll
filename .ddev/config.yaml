@@ -22,6 +22,11 @@ use_dns_when_possible: true
 web_environment:
   - COMPOSER_ALLOW_SUPERUSER=1
   - NODE_ENV=development
+  - ISKCON_INTAKE_ENV=development
+  - ISKCON_REVIEW_ALLOWED_USER_IDS=1
+  - ISKCON_REVIEW_SSO_KEY=local-review-sso-key-do-not-use-in-production-2026-08-18
+  - ISKCON_REVIEW_URL=http://iskcon-round-rock-crm.ddev.site:8081/admin/sso
+  - ISKCON_REVIEW_CRM_URL=http://iskcon-round-rock-crm.ddev.site/plugins/iskcon-intake-review/launch
 
 # Public website intake stays on a separate HTTP surface from the staff CRM.
 # DDEV terminates local HTTPS on 8082 and forwards it to the PHP intake service.
@@ -52,3 +57,5 @@ hooks:
     # The seed contains SQL SECURITY DEFINER views. Import as DDEV's database
     # administrator so first startup can create those views successfully.
     - exec: "mysql -udb -pdb -hdb db -e 'SHOW TABLES' | grep -q . && echo 'Database already populated.' || (echo 'Importing ChurchCRM demo database...' && mysql -uroot -proot -hdb db < /var/www/html/cypress/data/seed.sql && echo 'Demo database imported.')"
+    # Link and enable the local source copy of the nomination-gated review plugin.
+    - exec: "cd /var/www/html && php scripts/iskcon-install-local-plugins.php"

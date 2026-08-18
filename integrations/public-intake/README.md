@@ -11,6 +11,10 @@ ChurchCRM authentication and storage.
 | `GET` | `/` or `/join` | Responsive signup form |
 | `GET` | `/api/v1/health` | Non-sensitive health response |
 | `POST` | `/api/v1/submissions` | Website intake JSON or HTML form submission |
+| `POST` | `/admin/sso` | One-time nominated-staff sign-on from ChurchCRM |
+| `GET` | `/admin/review` | Private submission review dashboard |
+| `POST` | `/admin/review/decision` | Append an approve or hold decision |
+| `GET` | `/admin/review/export.csv` | Download approved submissions only |
 
 ## Environment variables
 
@@ -21,6 +25,10 @@ ChurchCRM authentication and storage.
 | `ISKCON_INTAKE_ALLOWED_ORIGINS` | Yes | Comma-separated browser origin allowlist |
 | `ISKCON_INTAKE_STORAGE_PATH` | Recommended | Private JSONL queue path outside the web root |
 | `ISKCON_INTAKE_RATE_LIMIT_PATH` | Recommended | Private rate-limit state path outside the web root |
+| `ISKCON_REVIEW_SSO_KEY` | Yes | Shared random key for short-lived ChurchCRM assertions |
+| `ISKCON_REVIEW_DECISIONS_PATH` | Recommended | Private append-only review decision log |
+| `ISKCON_REVIEW_NONCE_PATH` | Recommended | Private replay-protection state |
+| `ISKCON_REVIEW_CRM_URL` | Yes | Trusted ChurchCRM launch URL shown on access messages |
 
 Production refuses to start intake requests when the hash key is shorter than
 32 characters. Do not commit the key or either private data file.
@@ -33,5 +41,5 @@ ddev exec php test/iskcon/public-intake-test.php
 ddev exec curl -fsS http://127.0.0.1:8081/api/v1/health
 ```
 
-See `docs/iskcon-round-rock/PHASE_3.md` for the coordinator workflow and
-production gate.
+See `docs/iskcon-round-rock/PHASE_3.md` for the intake boundary and
+`docs/iskcon-round-rock/PHASE_4.md` for the nomination-gated review workflow.

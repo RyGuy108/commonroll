@@ -4,6 +4,8 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/iskcon-contact-stage.php';
+require_once dirname(__DIR__) . '/integrations/public-intake/src/Intake.php';
+require_once dirname(__DIR__) . '/integrations/public-intake/src/Review.php';
 
 const ISKCON_PUBLIC_INTAKE_EXPORT_HEADERS = [
     'First Name',
@@ -23,17 +25,19 @@ function iskconPublicIntakeExportUsage(int $exitCode = 0): void
 {
     $stream = $exitCode === 0 ? STDOUT : STDERR;
     fwrite($stream, <<<'USAGE'
-Export pending public website submissions into the private Phase 2 staging area.
+Export approved public website submissions into the private Phase 2 staging area.
 
 Usage:
   php scripts/iskcon-public-intake-export.php
 
 Optional:
   --input=.local/public-intake/submissions.jsonl
+  --decisions=.local/public-intake/review-decisions.jsonl
   --output=.local/contact-imports/incoming/website-signups.csv
 
-The export is repeatable and does not modify or delete the intake queue. Review
-the generated CSV, then stage it with:
+Only submissions whose latest review decision is approved are exported. The
+export is repeatable and does not modify or delete the intake or decision logs.
+Review the generated CSV, then stage it with:
 
   php scripts/iskcon-contact-stage.php \
     --input=website:.local/contact-imports/incoming/website-signups.csv
@@ -43,11 +47,12 @@ USAGE
     exit($exitCode);
 }
 
-/** @return array{input: string, output: string} */
+/** @return array{input: string, decisions: string, output: string} */
 function iskconParsePublicIntakeExportArguments(array $argv): array
 {
     $arguments = [
         'input' => '.local/public-intake/submissions.jsonl',
+        'decisions' => '.local/public-intake/review-decisions.jsonl',
         'output' => '.local/contact-imports/incoming/website-signups.csv',
     ];
 
@@ -55,7 +60,7 @@ function iskconParsePublicIntakeExportArguments(array $argv): array
         if ($argument === '--help' || $argument === '-h') {
             iskconPublicIntakeExportUsage();
         }
-        foreach (['input', 'output'] as $option) {
+        foreach (['input', 'decisions', 'output'] as $option) {
             $prefix = "--{$option}=";
             if (str_starts_with($argument, $prefix)) {
                 $arguments[$option] = substr($argument, strlen($prefix));
@@ -117,55 +122,27 @@ function iskconReadPublicIntakeQueue(string $path): array
     return $records;
 }
 
-/**
- * @param array<int, array<string, mixed>> $records
- * @return array<int, array<string, string>>
- */
-function iskconExportPublicIntakeRows(array $records): array
-{
-    $rows = [];
-    foreach ($records as $record) {
-        if (($record['status'] ?? '') !== 'pending_review' || ($record['source'] ?? '') !== 'website') {
-            continue;
-        }
-
-        $contact = is_array($record['contact'] ?? null) ? $record['contact'] : [];
-        $consent = is_array($record['consent'] ?? null) ? $record['consent'] : [];
-        $interests = is_array($record['interests'] ?? null) ? $record['interests'] : [];
-        $reviewFlags = is_array($record['reviewFlags'] ?? null) ? $record['reviewFlags'] : [];
-
-        $rows[] = [
-            'First Name' => iskconCleanContactText((string) ($contact['firstName'] ?? '')),
-            'Last Name' => iskconCleanContactText((string) ($contact['lastName'] ?? '')),
-            'Email' => iskconCleanContactText((string) ($contact['email'] ?? '')),
-            'Mobile Phone' => iskconCleanContactText((string) ($contact['mobilePhone'] ?? '')),
-            'Email Consent' => ucfirst(iskconCleanContactText((string) ($consent['email'] ?? 'unknown'))),
-            'WhatsApp Consent' => ucfirst(iskconCleanContactText((string) ($consent['whatsApp'] ?? 'unknown'))),
-            'Interests' => implode('; ', array_map('strval', $interests)),
-            'Submission ID' => iskconCleanContactText((string) ($record['id'] ?? '')),
-            'Submitted At' => iskconCleanContactText((string) ($record['submittedAt'] ?? '')),
-            'Review Flags' => implode('; ', array_map('strval', $reviewFlags)),
-        ];
-    }
-
-    return $rows;
-}
-
 function iskconPublicIntakeExportMain(array $argv): int
 {
     try {
         $arguments = iskconParsePublicIntakeExportArguments($argv);
         $projectRoot = dirname(__DIR__);
         $inputPath = iskconAssertPrivateIntakePath($arguments['input'], $projectRoot, true);
+        $decisionPath = iskconAssertPrivateIntakePath($arguments['decisions'], $projectRoot, false);
         $outputPath = iskconAssertPrivateContactPath($arguments['output'], $projectRoot, false);
-        $rows = iskconExportPublicIntakeRows(iskconReadPublicIntakeQueue($inputPath));
+        $latestDecisions = (new \Iskcon\PublicIntake\JsonlReviewDecisionStore($decisionPath))
+            ->latestBySubmissionId();
+        $rows = \Iskcon\PublicIntake\approvedIntakeExportRows(
+            iskconReadPublicIntakeQueue($inputPath),
+            $latestDecisions
+        );
 
         iskconWriteContactCsv($outputPath, ISKCON_PUBLIC_INTAKE_EXPORT_HEADERS, $rows);
         echo json_encode([
-            'pendingWebsiteSubmissions' => count($rows),
+            'approvedWebsiteSubmissions' => count($rows),
             'output' => $arguments['output'],
         ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n";
-        echo "Review the CSV before running the website source through contact staging.\n";
+        echo "Only approved submissions were exported. Review the CSV before contact staging.\n";
         return 0;
     } catch (Throwable $error) {
         fwrite(STDERR, 'Public intake export failed: ' . $error->getMessage() . "\n");

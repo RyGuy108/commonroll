@@ -3,12 +3,21 @@
 declare(strict_types=1);
 
 use Iskcon\PublicIntake\FileRateLimiter;
+use Iskcon\PublicIntake\JsonlReviewDecisionStore;
 use Iskcon\PublicIntake\JsonlSubmissionStore;
+use Iskcon\PublicIntake\JsonNonceStore;
+use Iskcon\PublicIntake\ReviewAuthenticationException;
+use Iskcon\PublicIntake\ReviewValidationException;
 use Iskcon\PublicIntake\ValidationException;
 
+use function Iskcon\PublicIntake\approvedIntakeExportRows;
 use function Iskcon\PublicIntake\buildSubmission;
+use function Iskcon\PublicIntake\reviewCounts;
+use function Iskcon\PublicIntake\reviewStatusForSubmission;
+use function Iskcon\PublicIntake\verifyReviewAssertion;
 
 require dirname(__DIR__) . '/src/Intake.php';
+require dirname(__DIR__) . '/src/Review.php';
 
 $route = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
 $staticFile = __DIR__ . $route;
@@ -23,7 +32,22 @@ $storagePath = getenv('ISKCON_INTAKE_STORAGE_PATH')
     ?: $projectRoot . '/.local/public-intake/submissions.jsonl';
 $rateLimitPath = getenv('ISKCON_INTAKE_RATE_LIMIT_PATH')
     ?: $projectRoot . '/.local/public-intake/rate-limits.json';
+$reviewDecisionPath = getenv('ISKCON_REVIEW_DECISIONS_PATH')
+    ?: $projectRoot . '/.local/public-intake/review-decisions.jsonl';
+$reviewNoncePath = getenv('ISKCON_REVIEW_NONCE_PATH')
+    ?: $projectRoot . '/.local/public-intake/review-nonces.json';
 $hashKey = getenv('ISKCON_INTAKE_HASH_KEY') ?: 'local-development-key-change-before-production';
+$reviewKey = (string) getenv('ISKCON_REVIEW_SSO_KEY');
+$crmReviewUrl = trim((string) (getenv('ISKCON_REVIEW_CRM_URL')
+    ?: 'https://iskcon-round-rock-crm.ddev.site/plugins/iskcon-intake-review/launch'));
+$crmReviewScheme = strtolower((string) parse_url($crmReviewUrl, PHP_URL_SCHEME));
+if (
+    filter_var($crmReviewUrl, FILTER_VALIDATE_URL) === false
+    || !in_array($crmReviewScheme, ['http', 'https'], true)
+    || ($isProduction && $crmReviewScheme !== 'https')
+) {
+    $crmReviewUrl = '/';
+}
 $allowedOrigins = array_values(array_filter(array_map(
     'trim',
     explode(',', getenv('ISKCON_INTAKE_ALLOWED_ORIGINS') ?: 'https://www.roundrockiskcon.com,https://roundrockiskcon.com')
@@ -31,9 +55,13 @@ $allowedOrigins = array_values(array_filter(array_map(
 
 header('X-Content-Type-Options: nosniff');
 header_remove('X-Powered-By');
-header('Referrer-Policy: strict-origin-when-cross-origin');
+$isAdminRoute = str_starts_with($route, '/admin/');
+header('Referrer-Policy: ' . ($isAdminRoute ? 'no-referrer' : 'strict-origin-when-cross-origin'));
 header("Permissions-Policy: camera=(), microphone=(), geolocation=()");
-header("Content-Security-Policy: default-src 'self'; base-uri 'none'; object-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors https://www.roundrockiskcon.com https://roundrockiskcon.com");
+header($isAdminRoute
+    ? "Content-Security-Policy: default-src 'self'; base-uri 'none'; object-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'"
+    : "Content-Security-Policy: default-src 'self'; base-uri 'none'; object-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors https://www.roundrockiskcon.com https://roundrockiskcon.com"
+);
 if ($isProduction) {
     header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
 }
@@ -68,12 +96,142 @@ if ($route === '/api/v1/health' && $method === 'GET') {
 
 $isHttps = ($_SERVER['HTTPS'] ?? '') === 'on'
     || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+session_name('ISKCON_INTAKE_SESSION');
 session_set_cookie_params([
     'httponly' => true,
     'secure' => $isHttps,
     'samesite' => 'Lax',
 ]);
 session_start();
+
+if ($route === '/admin/sso' && $method === 'POST') {
+    try {
+        $claims = verifyReviewAssertion((string) ($_POST['assertion'] ?? ''), $reviewKey);
+        if (!(new JsonNonceStore($reviewNoncePath))->consume($claims['jti'], $claims['exp'])) {
+            throw new ReviewAuthenticationException('The review assertion has already been used.');
+        }
+
+        session_regenerate_id(true);
+        $_SESSION['review_user_id'] = (int) $claims['sub'];
+        $_SESSION['review_expires_at'] = time() + 1800;
+        $_SESSION['review_csrf'] = bin2hex(random_bytes(24));
+        header('Location: /admin/review', true, 303);
+        exit;
+    } catch (ReviewAuthenticationException $error) {
+        error_log('Review sign-on rejected: ' . $error->getMessage());
+        renderReviewAccessMessage(
+            403,
+            'Review access was not accepted',
+            'Return to ChurchCRM and open Website signups again.',
+            $crmReviewUrl
+        );
+    } catch (Throwable $error) {
+        error_log('Review sign-on failure: ' . $error->getMessage());
+        renderReviewAccessMessage(
+            503,
+            'Review access is temporarily unavailable',
+            'Please try again later or contact the system administrator.',
+            $crmReviewUrl
+        );
+    }
+}
+
+if ($route === '/admin/review' && $method === 'GET') {
+    $reviewerId = requireReviewer($crmReviewUrl);
+    try {
+        $submissions = (new JsonlSubmissionStore($storagePath))->all();
+        $latestDecisions = (new JsonlReviewDecisionStore($reviewDecisionPath))->latestBySubmissionId();
+        renderReviewDashboard(
+            $submissions,
+            $latestDecisions,
+            $reviewerId,
+            (string) ($_SESSION['review_csrf'] ?? ''),
+            $environment,
+            $crmReviewUrl
+        );
+    } catch (Throwable $error) {
+        error_log('Review dashboard failure: ' . $error->getMessage());
+        renderReviewAccessMessage(
+            500,
+            'The review queue could not be opened',
+            'No submissions or decisions were changed. Please try again later.',
+            $crmReviewUrl
+        );
+    }
+}
+
+if ($route === '/admin/review/decision' && $method === 'POST') {
+    $reviewerId = requireReviewer($crmReviewUrl);
+    requireReviewCsrf((string) ($_POST['_csrf'] ?? ''), $crmReviewUrl);
+
+    try {
+        $submissionId = strtolower(trim((string) ($_POST['submissionId'] ?? '')));
+        $submissions = (new JsonlSubmissionStore($storagePath))->all();
+        $knownSubmissionIds = array_map(
+            static fn (array $submission): string => strtolower((string) ($submission['id'] ?? '')),
+            $submissions
+        );
+        if (!in_array($submissionId, $knownSubmissionIds, true)) {
+            throw new ReviewValidationException('The selected submission no longer exists.');
+        }
+
+        (new JsonlReviewDecisionStore($reviewDecisionPath))->append(
+            $submissionId,
+            (string) ($_POST['decision'] ?? ''),
+            (string) ($_POST['note'] ?? ''),
+            $reviewerId
+        );
+        $_SESSION['review_flash'] = 'The review decision was saved.';
+        $returnFilter = normalizeReviewFilter((string) ($_POST['returnFilter'] ?? 'pending'));
+        header('Location: /admin/review?status=' . rawurlencode($returnFilter), true, 303);
+        exit;
+    } catch (ReviewValidationException $error) {
+        $_SESSION['review_flash_error'] = $error->getMessage();
+        header('Location: /admin/review', true, 303);
+        exit;
+    } catch (Throwable $error) {
+        error_log('Review decision failure: ' . $error->getMessage());
+        $_SESSION['review_flash_error'] = 'The decision could not be saved. No queue data was changed.';
+        header('Location: /admin/review', true, 303);
+        exit;
+    }
+}
+
+if ($route === '/admin/review/export.csv' && $method === 'GET') {
+    requireReviewer($crmReviewUrl);
+    try {
+        $submissions = (new JsonlSubmissionStore($storagePath))->all();
+        $latestDecisions = (new JsonlReviewDecisionStore($reviewDecisionPath))->latestBySubmissionId();
+        downloadApprovedReviewCsv(approvedIntakeExportRows($submissions, $latestDecisions));
+    } catch (Throwable $error) {
+        error_log('Approved review export failure: ' . $error->getMessage());
+        renderReviewAccessMessage(
+            500,
+            'The approved export could not be created',
+            'No submissions or decisions were changed. Please try again later.',
+            $crmReviewUrl
+        );
+    }
+}
+
+if ($route === '/admin/logout' && $method === 'POST') {
+    requireReviewer($crmReviewUrl);
+    requireReviewCsrf((string) ($_POST['_csrf'] ?? ''), $crmReviewUrl);
+    unset(
+        $_SESSION['review_user_id'],
+        $_SESSION['review_expires_at'],
+        $_SESSION['review_csrf'],
+        $_SESSION['review_flash'],
+        $_SESSION['review_flash_error']
+    );
+    session_regenerate_id(true);
+    renderReviewAccessMessage(
+        200,
+        'Signed out of website-signup review',
+        'Your ChurchCRM login is unchanged.',
+        $crmReviewUrl
+    );
+}
 
 if (($route === '/' || $route === '/join') && $method === 'GET') {
     $_SESSION['intake_csrf'] = bin2hex(random_bytes(24));
@@ -150,6 +308,242 @@ if (str_starts_with($route, '/api/')) {
 http_response_code(404);
 header('Content-Type: text/html; charset=utf-8');
 echo '<!doctype html><title>Page not found</title><h1>Page not found</h1>';
+
+function normalizeReviewFilter(string $filter): string
+{
+    return in_array($filter, ['pending', 'approved', 'hold', 'all'], true) ? $filter : 'pending';
+}
+
+function requireReviewer(string $crmReviewUrl): int
+{
+    $reviewerId = filter_var($_SESSION['review_user_id'] ?? null, FILTER_VALIDATE_INT);
+    $expiresAt = filter_var($_SESSION['review_expires_at'] ?? null, FILTER_VALIDATE_INT);
+    if (!is_int($reviewerId) || $reviewerId < 1 || !is_int($expiresAt) || $expiresAt < time()) {
+        unset(
+            $_SESSION['review_user_id'],
+            $_SESSION['review_expires_at'],
+            $_SESSION['review_csrf'],
+            $_SESSION['review_flash'],
+            $_SESSION['review_flash_error']
+        );
+        renderReviewAccessMessage(
+            401,
+            'ChurchCRM sign-in required',
+            'Open Website signups from ChurchCRM to verify your nominated access.',
+            $crmReviewUrl
+        );
+    }
+
+    return $reviewerId;
+}
+
+function requireReviewCsrf(string $providedToken, string $crmReviewUrl): void
+{
+    $expectedToken = (string) ($_SESSION['review_csrf'] ?? '');
+    if ($expectedToken === '' || !hash_equals($expectedToken, $providedToken)) {
+        renderReviewAccessMessage(
+            403,
+            'The review form expired',
+            'Return to the review dashboard and try again.',
+            $crmReviewUrl
+        );
+    }
+}
+
+/** @return never */
+function renderReviewAccessMessage(
+    int $status,
+    string $title,
+    string $message,
+    string $crmReviewUrl
+): never {
+    http_response_code($status);
+    header('Content-Type: text/html; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8">';
+    echo '<meta name="viewport" content="width=device-width, initial-scale=1">';
+    echo '<title>' . h($title) . ' | ISKCON of Round Rock</title>';
+    echo '<link rel="stylesheet" href="/assets/review.css"></head><body>';
+    echo '<main class="review-shell review-shell--message"><section class="review-card message-panel">';
+    echo '<div class="review-eyebrow">ISKCON of Round Rock</div><h1>' . h($title) . '</h1>';
+    echo '<p>' . h($message) . '</p><a class="primary-link" href="' . h($crmReviewUrl) . '">Return to ChurchCRM</a>';
+    echo '</section></main></body></html>';
+    exit;
+}
+
+/**
+ * @param array<int, array<string, string>> $rows
+ * @return never
+ */
+function downloadApprovedReviewCsv(array $rows): never
+{
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="approved-website-signups-' . gmdate('Y-m-d') . '.csv"');
+    header('Cache-Control: no-store');
+
+    $output = fopen('php://output', 'wb');
+    if ($output === false) {
+        throw new RuntimeException('Unable to create the approved CSV export.');
+    }
+    fputcsv($output, \Iskcon\PublicIntake\REVIEW_EXPORT_HEADERS, ',', '"', '');
+    foreach ($rows as $row) {
+        fputcsv($output, array_map(
+            static fn (string $header): string => $row[$header] ?? '',
+            \Iskcon\PublicIntake\REVIEW_EXPORT_HEADERS
+        ), ',', '"', '');
+    }
+    fclose($output);
+    exit;
+}
+
+/**
+ * @param array<int, array<string, mixed>> $submissions
+ * @param array<string, array<string, mixed>> $latestDecisions
+ * @return never
+ */
+function renderReviewDashboard(
+    array $submissions,
+    array $latestDecisions,
+    int $reviewerId,
+    string $csrf,
+    string $environment,
+    string $crmReviewUrl
+): never {
+    usort(
+        $submissions,
+        static fn (array $left, array $right): int => strcmp(
+            (string) ($right['submittedAt'] ?? ''),
+            (string) ($left['submittedAt'] ?? '')
+        )
+    );
+    $filter = normalizeReviewFilter((string) ($_GET['status'] ?? 'pending'));
+    $counts = reviewCounts($submissions, $latestDecisions);
+    $visible = array_values(array_filter(
+        $submissions,
+        static fn (array $submission): bool => $filter === 'all'
+            || reviewStatusForSubmission($submission, $latestDecisions) === $filter
+    ));
+    $flash = (string) ($_SESSION['review_flash'] ?? '');
+    $flashError = (string) ($_SESSION['review_flash_error'] ?? '');
+    unset($_SESSION['review_flash'], $_SESSION['review_flash_error']);
+
+    header('Content-Type: text/html; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8">';
+    echo '<meta name="viewport" content="width=device-width, initial-scale=1">';
+    echo '<title>Website signups | ISKCON of Round Rock</title>';
+    echo '<link rel="stylesheet" href="/assets/review.css"></head><body>';
+    echo '<main class="review-shell"><header class="review-header"><div>';
+    echo '<div class="review-eyebrow">ISKCON of Round Rock · Private staff area</div>';
+    echo '<h1>Website signups</h1><p>Approve only the submissions that are ready for contact staging.</p></div>';
+    echo '<div class="header-actions"><a href="' . h($crmReviewUrl) . '">ChurchCRM</a>';
+    echo '<form method="post" action="/admin/logout"><input type="hidden" name="_csrf" value="' . h($csrf) . '">';
+    echo '<button class="quiet-button" type="submit">Sign out of review</button></form></div></header>';
+
+    if ($environment !== 'production') {
+        echo '<div class="review-notice"><strong>Local demonstration:</strong> use fictional contact information only.</div>';
+    }
+    if ($flash !== '') {
+        echo '<div class="flash flash--success" role="status">' . h($flash) . '</div>';
+    }
+    if ($flashError !== '') {
+        echo '<div class="flash flash--error" role="alert">' . h($flashError) . '</div>';
+    }
+
+    echo '<nav class="status-grid" aria-label="Review status">';
+    foreach ([
+        'pending' => ['Pending review', $counts['pending']],
+        'approved' => ['Approved', $counts['approved']],
+        'hold' => ['On hold', $counts['hold']],
+        'all' => ['All submissions', $counts['total']],
+    ] as $status => [$label, $count]) {
+        $active = $filter === $status ? ' status-card--active' : '';
+        echo '<a class="status-card' . $active . '" href="/admin/review?status=' . h($status) . '">';
+        echo '<span>' . h($label) . '</span><strong>' . h((string) $count) . '</strong></a>';
+    }
+    echo '</nav>';
+
+    echo '<section class="review-toolbar"><div><h2>' . h(ucfirst($filter === 'all' ? 'all submissions' : $filter)) . '</h2>';
+    echo '<p>' . h((string) count($visible)) . ' shown · Reviewer account #' . h((string) $reviewerId) . '</p></div>';
+    if ($counts['approved'] > 0) {
+        echo '<a class="primary-link" href="/admin/review/export.csv">Download approved CSV</a>';
+    } else {
+        echo '<span class="disabled-link" aria-disabled="true">No approved contacts to export</span>';
+    }
+    echo '</section>';
+
+    if ($visible === []) {
+        echo '<section class="review-card empty-state"><h2>Nothing here yet</h2>';
+        echo '<p>Submissions in this status will appear here.</p></section>';
+    }
+
+    echo '<section class="submission-list">';
+    foreach ($visible as $submission) {
+        $id = strtolower((string) ($submission['id'] ?? ''));
+        $status = reviewStatusForSubmission($submission, $latestDecisions);
+        $decision = is_array($latestDecisions[$id] ?? null) ? $latestDecisions[$id] : [];
+        $contact = is_array($submission['contact'] ?? null) ? $submission['contact'] : [];
+        $consent = is_array($submission['consent'] ?? null) ? $submission['consent'] : [];
+        $interests = is_array($submission['interests'] ?? null) ? $submission['interests'] : [];
+        $flags = is_array($submission['reviewFlags'] ?? null) ? $submission['reviewFlags'] : [];
+        $fullName = trim((string) ($contact['firstName'] ?? '') . ' ' . (string) ($contact['lastName'] ?? ''));
+
+        echo '<article class="review-card submission-card"><header class="submission-heading"><div>';
+        echo '<div class="status-badge status-badge--' . h($status) . '">' . h($status === 'hold' ? 'On hold' : ucfirst($status)) . '</div>';
+        echo '<h2>' . h($fullName === '' ? 'Unnamed submission' : $fullName) . '</h2>';
+        echo '<p>Received ' . h(formatReviewDate((string) ($submission['submittedAt'] ?? ''))) . '</p></div>';
+        echo '<code title="Submission ID">' . h(substr($id, 0, 8)) . '</code></header>';
+
+        if ($flags !== []) {
+            echo '<div class="flag" role="note"><strong>Review flag:</strong> ' . h(implode(', ', $flags));
+            if (!empty($submission['possibleDuplicateOf'])) {
+                echo ' of ' . h(substr((string) $submission['possibleDuplicateOf'], 0, 8));
+            }
+            echo '</div>';
+        }
+
+        echo '<dl class="contact-grid"><div><dt>Email</dt><dd>' . h(($contact['email'] ?? '') ?: 'Not provided') . '</dd></div>';
+        echo '<div><dt>Mobile / WhatsApp</dt><dd>' . h(($contact['mobilePhone'] ?? '') ?: 'Not provided') . '</dd></div>';
+        echo '<div><dt>Email updates</dt><dd>' . h(ucfirst((string) ($consent['email'] ?? 'unknown'))) . '</dd></div>';
+        echo '<div><dt>WhatsApp updates</dt><dd>' . h(ucfirst((string) ($consent['whatsApp'] ?? 'unknown'))) . '</dd></div></dl>';
+
+        echo '<div class="submission-detail"><strong>Interests</strong><p>';
+        echo h($interests === [] ? 'None selected' : implode(', ', $interests)) . '</p></div>';
+        if (trim((string) ($submission['notes'] ?? '')) !== '') {
+            echo '<div class="submission-detail"><strong>Visitor note</strong><p>' . h($submission['notes']) . '</p></div>';
+        }
+        if ($decision !== []) {
+            echo '<div class="decision-history"><strong>Latest decision</strong><p>';
+            echo h(ucfirst((string) ($decision['decision'] ?? ''))) . ' by reviewer #';
+            echo h((string) ($decision['reviewerId'] ?? '')) . ' on ';
+            echo h(formatReviewDate((string) ($decision['reviewedAt'] ?? '')));
+            if (trim((string) ($decision['note'] ?? '')) !== '') {
+                echo ' · ' . h($decision['note']);
+            }
+            echo '</p></div>';
+        }
+
+        echo '<form class="decision-form" method="post" action="/admin/review/decision">';
+        echo '<input type="hidden" name="_csrf" value="' . h($csrf) . '">';
+        echo '<input type="hidden" name="submissionId" value="' . h($id) . '">';
+        echo '<input type="hidden" name="returnFilter" value="' . h($filter) . '">';
+        echo '<label>Coordinator note (optional)<textarea name="note" maxlength="500" rows="2" placeholder="Reason for a hold or duplicate decision"></textarea></label>';
+        echo '<div class="decision-actions"><button class="approve-button" type="submit" name="decision" value="approved">Approve for export</button>';
+        echo '<button class="hold-button" type="submit" name="decision" value="hold">Place on hold</button></div></form>';
+        echo '</article>';
+    }
+    echo '</section></main></body></html>';
+    exit;
+}
+
+function formatReviewDate(string $value): string
+{
+    try {
+        return (new DateTimeImmutable($value))->setTimezone(new DateTimeZone('America/Chicago'))->format('M j, Y g:i a T');
+    } catch (Throwable) {
+        return 'Unknown date';
+    }
+}
 
 /** @return array<string, mixed> */
 function decodeJsonBody(): array

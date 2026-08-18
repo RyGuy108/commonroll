@@ -33,9 +33,10 @@ The public service does **not**:
 - send email or WhatsApp messages;
 - modify the live Wix website.
 
-Every submission starts with `pending_review`. An authorized coordinator must
-review the queue, resolve duplicate and consent questions, export it, and use
-the Phase 2 staging process before any ChurchCRM import.
+Every submission starts with `pending_review`. Phase 4 provides the
+nomination-gated dashboard where an authorized coordinator resolves duplicate
+and consent questions. Only approved submissions can then be exported into the
+Phase 2 staging process before any ChurchCRM import.
 
 ## Local preview
 
@@ -65,7 +66,8 @@ Local submissions are stored at:
 .local/public-intake/submissions.jsonl
 ```
 
-Export pending website submissions:
+After reviewing submissions in the Phase 4 dashboard, export approved website
+submissions:
 
 ```bash
 ddev exec php scripts/iskcon-public-intake-export.php
@@ -85,9 +87,10 @@ ddev exec php scripts/iskcon-contact-stage.php \
   --input=website:.local/contact-imports/incoming/website-signups.csv
 ```
 
-The export is repeatable and never deletes or marks queue entries. Until a
-review dashboard exists, the coordinator must avoid importing the same export
-twice and must retain a private operational record of processed submission IDs.
+The export is repeatable and never deletes or rewrites queue entries. Review
+decisions live in a separate append-only audit log. The coordinator must still
+avoid importing the same approved export twice because ChurchCRM's native CSV
+import creates new people rather than deduplicating against existing records.
 
 ## API contract
 
