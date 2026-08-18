@@ -112,7 +112,7 @@
         "fullcalendar": "^7.0.2",
         "i18next": "^26.3.6",
         "inputmask": "^5.0.9",
-        "jquery": "^3.7.1",
+        "jquery": "^4.0.0",
         "just-validate": "^4.3.0",
         "leaflet": "^1.9.4",
         "marked": "^18.0.9",
@@ -126,7 +126,7 @@
     },
     "devDependencies": {
         "@biomejs/biome": "^2.5.7",
-        "@types/jquery": "^3.5.33",
+        "@types/jquery": "^4.0.1",
         "archiver": "^7.0.1",
         "css-loader": "^7.1.4",
         "cy-verify-downloads": "^0.3.0",
