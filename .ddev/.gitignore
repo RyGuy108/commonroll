@@ -2,13 +2,15 @@
 # You can remove the above line if you want to edit and maintain this file yourself.
 /.gitignore
 
+/**/.DS_Store
+/**/Thumbs.db
+/**/desktop.ini
 /**/*.example
 /.dbimageBuild
 /.ddev-docker-*.yaml
 /.*downloads
 /.homeadditions
 /.importdb*
-/.sshimageBuild
 /.webimageBuild
 /apache/apache-site.conf
 /commands/.gitattributes
@@ -24,11 +26,10 @@
 /providers/pantheon.yaml
 /providers/platform.yaml
 /providers/upsun.yaml
-/sequelpro.spf
 /share-providers/cloudflared.sh
 /share-providers/ngrok.sh
-/traefik/config/churchcrm.yaml
-/traefik/certs/churchcrm.crt
-/traefik/certs/churchcrm.key
+/traefik/config/iskcon-round-rock-crm.yaml
+/traefik/certs/iskcon-round-rock-crm.crt
+/traefik/certs/iskcon-round-rock-crm.key
 /xhprof/xhprof_prepend.php
 /**/README.*

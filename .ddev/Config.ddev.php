@@ -23,10 +23,10 @@ $sRootPath = '';
 // Lock URL enforcement disabled for local development
 $bLockURL = false;
 
-// Primary URL — matches the DDEV project name 'churchcrm'
+// Primary URL — matches the DDEV project name 'iskcon-round-rock-crm'
 // Access both http:// and https:// via DDEV's built-in router
-$URL[0] = 'https://churchcrm.ddev.site/';
-$URL[1] = 'http://churchcrm.ddev.site/';
+$URL[0] = 'https://iskcon-round-rock-crm.ddev.site/';
+$URL[1] = 'http://iskcon-round-rock-crm.ddev.site/';
 
 // PHP error reporting for development
 error_reporting(E_ALL & ~E_NOTICE & ~E_DEPRECATED);

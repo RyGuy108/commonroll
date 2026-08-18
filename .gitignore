@@ -66,3 +66,7 @@ knowledge-vault/.obsidian/workspace.json
 knowledge-vault/.obsidian/workspace-mobile.json
 knowledge-vault/.obsidian/plugins/
 /.obsidian
+
+# ISKCON Round Rock operational data. Real contact exports, normalized files,
+# review reports, and access nominations must never be committed.
+.local/

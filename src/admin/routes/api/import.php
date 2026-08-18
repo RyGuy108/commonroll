@@ -484,7 +484,7 @@ $app->group('/api/import', function (RouteCollectorProxy $group): void {
         // when a user manually adds columns to the template). Catch it and
         // return a clean 400 instead of a raw 500.
         try {
-            $csv = Reader::createFromPath($tmpPath, 'r');
+            $csv = Reader::from($tmpPath, 'r');
             $csv->setHeaderOffset(0);
             $headers = $csv->getHeader();
 
@@ -567,7 +567,7 @@ $app->group('/api/import', function (RouteCollectorProxy $group): void {
             return SlimUtils::renderErrorJSON($response, gettext('Upload session expired. Please upload the file again.'), [], 400, null, $request);
         }
 
-        $csv = Reader::createFromPath($tmpPath, 'r');
+        $csv = Reader::from($tmpPath, 'r');
         $csv->setHeaderOffset(0);
 
         $con = Propel::getWriteConnection(PersonTableMap::DATABASE_NAME);
