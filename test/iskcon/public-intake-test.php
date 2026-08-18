@@ -4,6 +4,8 @@
 declare(strict_types=1);
 
 use Iskcon\PublicIntake\FileRateLimiter;
+use Iskcon\PublicIntake\ContactImportException;
+use Iskcon\PublicIntake\JsonlContactImportReceiptStore;
 use Iskcon\PublicIntake\JsonlReviewDecisionStore;
 use Iskcon\PublicIntake\JsonlSubmissionStore;
 use Iskcon\PublicIntake\JsonNonceStore;
@@ -13,7 +15,9 @@ use Iskcon\PublicIntake\ValidationException;
 use function Iskcon\PublicIntake\approvedIntakeExportRows;
 use function Iskcon\PublicIntake\base64UrlEncode;
 use function Iskcon\PublicIntake\buildSubmission;
+use function Iskcon\PublicIntake\createContactImportAssertion;
 use function Iskcon\PublicIntake\reviewCounts;
+use function Iskcon\PublicIntake\verifyContactImportReceiptAssertion;
 use function Iskcon\PublicIntake\verifyReviewAssertion;
 
 require dirname(__DIR__, 2) . '/integrations/public-intake/src/Intake.php';
@@ -82,6 +86,7 @@ $queuePath = $temporaryDirectory . '/submissions.jsonl';
 $rateLimitPath = $temporaryDirectory . '/rate-limits.json';
 $decisionPath = $temporaryDirectory . '/review-decisions.jsonl';
 $noncePath = $temporaryDirectory . '/review-nonces.json';
+$receiptPath = $temporaryDirectory . '/import-receipts.jsonl';
 $exportPath = $temporaryDirectory . '/website-signups.csv';
 
 try {
@@ -166,7 +171,21 @@ try {
     intakeAssert($latestDecisions[$secondStored['id']]['decision'] === 'hold', 'The latest review decision was not used.');
     intakeAssert($latestDecisions[$secondStored['id']]['note'] === 'Possible duplicate', 'Review notes were not cleaned.');
     $counts = reviewCounts($store->all(), $latestDecisions);
-    intakeAssert($counts === ['pending' => 0, 'approved' => 1, 'hold' => 1, 'total' => 2], 'Review status counts are incorrect.');
+    intakeAssert(
+        $counts === ['pending' => 0, 'approved' => 1, 'hold' => 1, 'imported' => 0, 'total' => 2],
+        'Review status counts are incorrect.'
+    );
+
+    $importAssertion = createContactImportAssertion(
+        $firstStored,
+        $latestDecisions[$firstStored['id']],
+        1,
+        $reviewKey,
+        2100,
+        static fn (): string => 'abcdefabcdefabcdefabcdefabcdefab'
+    );
+    intakeAssert(substr_count($importAssertion, '.') === 1, 'The approved contact import handoff was not signed.');
+    intakeAssert(!str_contains($importAssertion, 'anjali.rao@example.com'), 'Contact data appeared unencoded in the import handoff.');
 
     $exportRows = approvedIntakeExportRows($store->all(), $latestDecisions);
     intakeAssert(count($exportRows) === 1, 'The export did not restrict output to approved submissions.');
@@ -182,8 +201,52 @@ try {
         $staged['staged'][0]['Contact Source (Person Custom)'] === 'Website',
         'ChurchCRM staging did not preserve the website source.'
     );
+
+    $receiptClaims = [
+        'v' => 1,
+        'iss' => 'iskcon-round-rock-crm',
+        'aud' => 'iskcon-public-intake-import-receipt',
+        'sub' => '1',
+        'iat' => 2200,
+        'exp' => 2260,
+        'jti' => 'fedcbafedcbafedcbafedcbafedcbafe',
+        'submissionId' => $firstStored['id'],
+        'personId' => 42,
+        'outcome' => 'created',
+    ];
+    $encodedReceipt = base64UrlEncode(json_encode($receiptClaims, JSON_THROW_ON_ERROR));
+    $receiptAssertion = $encodedReceipt . '.'
+        . base64UrlEncode(hash_hmac('sha256', $encodedReceipt, $reviewKey, true));
+    $verifiedReceipt = verifyContactImportReceiptAssertion($receiptAssertion, $reviewKey, 2220);
+    intakeAssert($verifiedReceipt['personId'] === 42, 'The import receipt lost the ChurchCRM person ID.');
+
+    $receiptStore = new JsonlContactImportReceiptStore($receiptPath);
+    $receiptStore->append(
+        $verifiedReceipt,
+        new DateTimeImmutable('2026-08-18T22:00:00+00:00'),
+        static fn (): string => '66666666-6666-4666-8666-666666666666'
+    );
+    $latestImports = $receiptStore->latestBySubmissionId();
+    intakeAssert(
+        $latestImports[$firstStored['id']]['personId'] === 42,
+        'The latest ChurchCRM import receipt was not indexed by submission.'
+    );
+    $postImportCounts = reviewCounts($store->all(), $latestDecisions, $latestImports);
+    intakeAssert(
+        $postImportCounts === ['pending' => 0, 'approved' => 0, 'hold' => 1, 'imported' => 1, 'total' => 2],
+        'Imported contacts were not separated from ready-to-import approvals.'
+    );
+    intakeAssert(
+        approvedIntakeExportRows($store->all(), $latestDecisions, $latestImports) === [],
+        'An already-imported contact remained in the approved CSV export.'
+    );
+    try {
+        $receiptStore->append($verifiedReceipt);
+        intakeAssert(false, 'A duplicate import receipt was accepted.');
+    } catch (ContactImportException) {
+    }
 } finally {
-    foreach ([$queuePath, $rateLimitPath, $decisionPath, $noncePath, $exportPath] as $temporaryFile) {
+    foreach ([$queuePath, $rateLimitPath, $decisionPath, $noncePath, $receiptPath, $exportPath] as $temporaryFile) {
         if (is_file($temporaryFile)) {
             unlink($temporaryFile);
         }

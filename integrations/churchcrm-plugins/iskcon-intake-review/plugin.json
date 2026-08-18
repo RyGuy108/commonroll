@@ -1,8 +1,8 @@
 {
   "id": "iskcon-intake-review",
   "name": "ISKCON Website Signup Review",
-  "description": "Allows nominated ChurchCRM users to enter the private website-signup review workflow.",
-  "version": "1.0.0",
+  "description": "Allows nominated ChurchCRM users to review and safely import approved website signups.",
+  "version": "1.1.0",
   "author": "ISKCON of Round Rock",
   "type": "community",
   "minimumCRMVersion": "7.6.1",
@@ -13,7 +13,7 @@
   "settings": [],
   "menuItems": [],
   "hooks": [],
-  "permissions": ["network.inbound", "ui.inject"],
+  "permissions": ["network.inbound", "db.read", "db.write", "ui.inject"],
   "risk": "medium",
-  "riskSummary": "Adds an authenticated launch route and a nominated-user menu item. It reads no ChurchCRM contact records, stores no secrets, and sends no PII."
+  "riskSummary": "Nominated users with Add Records permission can compare one signed approved signup with ChurchCRM people, create a new person, or link an existing person without overwriting it."
 }

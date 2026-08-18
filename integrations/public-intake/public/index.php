@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use Iskcon\PublicIntake\FileRateLimiter;
+use Iskcon\PublicIntake\ContactImportException;
+use Iskcon\PublicIntake\JsonlContactImportReceiptStore;
 use Iskcon\PublicIntake\JsonlReviewDecisionStore;
 use Iskcon\PublicIntake\JsonlSubmissionStore;
 use Iskcon\PublicIntake\JsonNonceStore;
@@ -12,8 +14,11 @@ use Iskcon\PublicIntake\ValidationException;
 
 use function Iskcon\PublicIntake\approvedIntakeExportRows;
 use function Iskcon\PublicIntake\buildSubmission;
+use function Iskcon\PublicIntake\createContactImportAssertion;
 use function Iskcon\PublicIntake\reviewCounts;
 use function Iskcon\PublicIntake\reviewStatusForSubmission;
+use function Iskcon\PublicIntake\reviewWorkflowStatusForSubmission;
+use function Iskcon\PublicIntake\verifyContactImportReceiptAssertion;
 use function Iskcon\PublicIntake\verifyReviewAssertion;
 
 require dirname(__DIR__) . '/src/Intake.php';
@@ -36,6 +41,8 @@ $reviewDecisionPath = getenv('ISKCON_REVIEW_DECISIONS_PATH')
     ?: $projectRoot . '/.local/public-intake/review-decisions.jsonl';
 $reviewNoncePath = getenv('ISKCON_REVIEW_NONCE_PATH')
     ?: $projectRoot . '/.local/public-intake/review-nonces.json';
+$importReceiptPath = getenv('ISKCON_IMPORT_RECEIPTS_PATH')
+    ?: $projectRoot . '/.local/public-intake/import-receipts.jsonl';
 $hashKey = getenv('ISKCON_INTAKE_HASH_KEY') ?: 'local-development-key-change-before-production';
 $reviewKey = (string) getenv('ISKCON_REVIEW_SSO_KEY');
 $crmReviewUrl = trim((string) (getenv('ISKCON_REVIEW_CRM_URL')
@@ -47,6 +54,23 @@ if (
     || ($isProduction && $crmReviewScheme !== 'https')
 ) {
     $crmReviewUrl = '/';
+}
+$crmImportUrl = trim((string) (getenv('ISKCON_REVIEW_CRM_IMPORT_URL')
+    ?: str_replace('/launch', '/import/preview', $crmReviewUrl)));
+$crmImportScheme = strtolower((string) parse_url($crmImportUrl, PHP_URL_SCHEME));
+$crmReviewOrigin = strtolower((string) parse_url($crmReviewUrl, PHP_URL_SCHEME)) . '://'
+    . strtolower((string) parse_url($crmReviewUrl, PHP_URL_HOST)) . ':'
+    . (string) (parse_url($crmReviewUrl, PHP_URL_PORT) ?: ($crmReviewScheme === 'https' ? 443 : 80));
+$crmImportOrigin = $crmImportScheme . '://'
+    . strtolower((string) parse_url($crmImportUrl, PHP_URL_HOST)) . ':'
+    . (string) (parse_url($crmImportUrl, PHP_URL_PORT) ?: ($crmImportScheme === 'https' ? 443 : 80));
+if (
+    filter_var($crmImportUrl, FILTER_VALIDATE_URL) === false
+    || !in_array($crmImportScheme, ['http', 'https'], true)
+    || ($isProduction && $crmImportScheme !== 'https')
+    || !hash_equals($crmReviewOrigin, $crmImportOrigin)
+) {
+    $crmImportUrl = '/';
 }
 $allowedOrigins = array_values(array_filter(array_map(
     'trim',
@@ -141,9 +165,11 @@ if ($route === '/admin/review' && $method === 'GET') {
     try {
         $submissions = (new JsonlSubmissionStore($storagePath))->all();
         $latestDecisions = (new JsonlReviewDecisionStore($reviewDecisionPath))->latestBySubmissionId();
+        $latestImports = (new JsonlContactImportReceiptStore($importReceiptPath))->latestBySubmissionId();
         renderReviewDashboard(
             $submissions,
             $latestDecisions,
+            $latestImports,
             $reviewerId,
             (string) ($_SESSION['review_csrf'] ?? ''),
             $environment,
@@ -155,6 +181,94 @@ if ($route === '/admin/review' && $method === 'GET') {
             500,
             'The review queue could not be opened',
             'No submissions or decisions were changed. Please try again later.',
+            $crmReviewUrl
+        );
+    }
+}
+
+if ($route === '/admin/review/import' && $method === 'POST') {
+    $reviewerId = requireReviewer($crmReviewUrl);
+    requireReviewCsrf((string) ($_POST['_csrf'] ?? ''), $crmReviewUrl);
+    try {
+        $submissionId = strtolower(trim((string) ($_POST['submissionId'] ?? '')));
+        $submissions = (new JsonlSubmissionStore($storagePath))->all();
+        $submission = null;
+        foreach ($submissions as $candidate) {
+            if (strtolower((string) ($candidate['id'] ?? '')) === $submissionId) {
+                $submission = $candidate;
+                break;
+            }
+        }
+        if ($submission === null) {
+            throw new ContactImportException('The selected submission no longer exists.');
+        }
+        $latestDecisions = (new JsonlReviewDecisionStore($reviewDecisionPath))->latestBySubmissionId();
+        $decision = is_array($latestDecisions[$submissionId] ?? null) ? $latestDecisions[$submissionId] : [];
+        $latestImports = (new JsonlContactImportReceiptStore($importReceiptPath))->latestBySubmissionId();
+        if (isset($latestImports[$submissionId])) {
+            throw new ContactImportException('This submission is already linked to ChurchCRM.');
+        }
+        $assertion = createContactImportAssertion($submission, $decision, $reviewerId, $reviewKey);
+        renderContactImportHandoff($crmImportUrl, $assertion);
+    } catch (ContactImportException $error) {
+        $_SESSION['review_flash_error'] = $error->getMessage();
+        header('Location: /admin/review?status=approved', true, 303);
+        exit;
+    } catch (Throwable $error) {
+        error_log('Approved contact import handoff failure: ' . $error->getMessage());
+        $_SESSION['review_flash_error'] = 'The contact could not be sent to ChurchCRM. No contact was changed.';
+        header('Location: /admin/review?status=approved', true, 303);
+        exit;
+    }
+}
+
+if ($route === '/admin/review/import-result' && $method === 'POST') {
+    try {
+        $claims = verifyContactImportReceiptAssertion((string) ($_POST['receipt'] ?? ''), $reviewKey);
+        $submissions = (new JsonlSubmissionStore($storagePath))->all();
+        $knownSubmissionIds = array_map(
+            static fn (array $submission): string => strtolower((string) ($submission['id'] ?? '')),
+            $submissions
+        );
+        if (!in_array($claims['submissionId'], $knownSubmissionIds, true)) {
+            throw new ContactImportException('The imported website submission no longer exists.');
+        }
+        (new JsonlContactImportReceiptStore($importReceiptPath))->append($claims);
+
+        $sessionReviewerId = filter_var($_SESSION['review_user_id'] ?? null, FILTER_VALIDATE_INT);
+        $sessionExpiresAt = filter_var($_SESSION['review_expires_at'] ?? null, FILTER_VALIDATE_INT);
+        if (
+            is_int($sessionReviewerId)
+            && $sessionReviewerId === (int) $claims['sub']
+            && is_int($sessionExpiresAt)
+            && $sessionExpiresAt >= time()
+        ) {
+            $_SESSION['review_flash'] = $claims['outcome'] === 'created'
+                ? 'The approved contact was created in ChurchCRM.'
+                : 'The approved submission was linked to an existing ChurchCRM person.';
+            header('Location: /admin/review?status=imported', true, 303);
+            exit;
+        }
+        renderReviewAccessMessage(
+            200,
+            'ChurchCRM link recorded',
+            'The import was saved. Open Website signups from ChurchCRM to continue.',
+            $crmReviewUrl
+        );
+    } catch (ContactImportException $error) {
+        error_log('Contact import receipt rejected: ' . $error->getMessage());
+        renderReviewAccessMessage(
+            409,
+            'ChurchCRM link could not be recorded',
+            'Return to Website signups and check whether this contact already appears as imported.',
+            $crmReviewUrl
+        );
+    } catch (Throwable $error) {
+        error_log('Contact import receipt failure: ' . $error->getMessage());
+        renderReviewAccessMessage(
+            500,
+            'ChurchCRM link could not be recorded',
+            'The CRM record may have been saved. Return to Website signups and run the duplicate check before trying again.',
             $crmReviewUrl
         );
     }
@@ -202,7 +316,8 @@ if ($route === '/admin/review/export.csv' && $method === 'GET') {
     try {
         $submissions = (new JsonlSubmissionStore($storagePath))->all();
         $latestDecisions = (new JsonlReviewDecisionStore($reviewDecisionPath))->latestBySubmissionId();
-        downloadApprovedReviewCsv(approvedIntakeExportRows($submissions, $latestDecisions));
+        $latestImports = (new JsonlContactImportReceiptStore($importReceiptPath))->latestBySubmissionId();
+        downloadApprovedReviewCsv(approvedIntakeExportRows($submissions, $latestDecisions, $latestImports));
     } catch (Throwable $error) {
         error_log('Approved review export failure: ' . $error->getMessage());
         renderReviewAccessMessage(
@@ -311,7 +426,7 @@ echo '<!doctype html><title>Page not found</title><h1>Page not found</h1>';
 
 function normalizeReviewFilter(string $filter): string
 {
-    return in_array($filter, ['pending', 'approved', 'hold', 'all'], true) ? $filter : 'pending';
+    return in_array($filter, ['pending', 'approved', 'hold', 'imported', 'all'], true) ? $filter : 'pending';
 }
 
 function requireReviewer(string $crmReviewUrl): int
@@ -348,6 +463,39 @@ function requireReviewCsrf(string $providedToken, string $crmReviewUrl): void
             $crmReviewUrl
         );
     }
+}
+
+/** @return never */
+function renderContactImportHandoff(string $endpoint, string $assertion): never
+{
+    $scheme = strtolower((string) parse_url($endpoint, PHP_URL_SCHEME));
+    $host = (string) parse_url($endpoint, PHP_URL_HOST);
+    if (!in_array($scheme, ['http', 'https'], true) || $host === '') {
+        throw new ContactImportException('The ChurchCRM import address is unavailable.');
+    }
+    $origin = $scheme . '://' . $host;
+    $port = parse_url($endpoint, PHP_URL_PORT);
+    if (is_int($port)) {
+        $origin .= ':' . $port;
+    }
+    $nonce = base64_encode(random_bytes(18));
+    header('Content-Type: text/html; charset=utf-8');
+    header('Cache-Control: no-store');
+    header('Referrer-Policy: no-referrer');
+    header(
+        "Content-Security-Policy: default-src 'none'; base-uri 'none'; form-action {$origin}; "
+        . "script-src 'nonce-{$nonce}'; frame-ancestors 'none'"
+    );
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8">';
+    echo '<meta name="viewport" content="width=device-width, initial-scale=1">';
+    echo '<title>Checking ChurchCRM</title></head><body><main>';
+    echo '<h1>Checking ChurchCRM</h1><p>The approved contact is being checked for an existing person.</p>';
+    echo '<form id="contact-import" method="post" action="' . h($endpoint) . '">';
+    echo '<input type="hidden" name="assertion" value="' . h($assertion) . '">';
+    echo '<button type="submit">Continue to duplicate check</button></form>';
+    echo '<script nonce="' . h($nonce) . '">document.getElementById("contact-import").submit();</script>';
+    echo '</main></body></html>';
+    exit;
 }
 
 /** @return never */
@@ -399,16 +547,24 @@ function downloadApprovedReviewCsv(array $rows): never
 /**
  * @param array<int, array<string, mixed>> $submissions
  * @param array<string, array<string, mixed>> $latestDecisions
+ * @param array<string, array<string, mixed>> $latestImports
  * @return never
  */
 function renderReviewDashboard(
     array $submissions,
     array $latestDecisions,
+    array $latestImports,
     int $reviewerId,
     string $csrf,
     string $environment,
     string $crmReviewUrl
 ): never {
+    $crmOrigin = (string) parse_url($crmReviewUrl, PHP_URL_SCHEME) . '://'
+        . (string) parse_url($crmReviewUrl, PHP_URL_HOST);
+    $crmPort = parse_url($crmReviewUrl, PHP_URL_PORT);
+    if (is_int($crmPort)) {
+        $crmOrigin .= ':' . $crmPort;
+    }
     usort(
         $submissions,
         static fn (array $left, array $right): int => strcmp(
@@ -417,11 +573,11 @@ function renderReviewDashboard(
         )
     );
     $filter = normalizeReviewFilter((string) ($_GET['status'] ?? 'pending'));
-    $counts = reviewCounts($submissions, $latestDecisions);
+    $counts = reviewCounts($submissions, $latestDecisions, $latestImports);
     $visible = array_values(array_filter(
         $submissions,
         static fn (array $submission): bool => $filter === 'all'
-            || reviewStatusForSubmission($submission, $latestDecisions) === $filter
+            || reviewWorkflowStatusForSubmission($submission, $latestDecisions, $latestImports) === $filter
     ));
     $flash = (string) ($_SESSION['review_flash'] ?? '');
     $flashError = (string) ($_SESSION['review_flash_error'] ?? '');
@@ -435,7 +591,7 @@ function renderReviewDashboard(
     echo '<link rel="stylesheet" href="/assets/review.css"></head><body>';
     echo '<main class="review-shell"><header class="review-header"><div>';
     echo '<div class="review-eyebrow">ISKCON of Round Rock · Private staff area</div>';
-    echo '<h1>Website signups</h1><p>Approve only the submissions that are ready for contact staging.</p></div>';
+    echo '<h1>Website signups</h1><p>Review each submission, check for duplicates, and deliberately link approved contacts to ChurchCRM.</p></div>';
     echo '<div class="header-actions"><a href="' . h($crmReviewUrl) . '">ChurchCRM</a>';
     echo '<form method="post" action="/admin/logout"><input type="hidden" name="_csrf" value="' . h($csrf) . '">';
     echo '<button class="quiet-button" type="submit">Sign out of review</button></form></div></header>';
@@ -455,6 +611,7 @@ function renderReviewDashboard(
         'pending' => ['Pending review', $counts['pending']],
         'approved' => ['Approved', $counts['approved']],
         'hold' => ['On hold', $counts['hold']],
+        'imported' => ['Imported', $counts['imported']],
         'all' => ['All submissions', $counts['total']],
     ] as $status => [$label, $count]) {
         $active = $filter === $status ? ' status-card--active' : '';
@@ -480,8 +637,10 @@ function renderReviewDashboard(
     echo '<section class="submission-list">';
     foreach ($visible as $submission) {
         $id = strtolower((string) ($submission['id'] ?? ''));
-        $status = reviewStatusForSubmission($submission, $latestDecisions);
+        $decisionStatus = reviewStatusForSubmission($submission, $latestDecisions);
+        $status = reviewWorkflowStatusForSubmission($submission, $latestDecisions, $latestImports);
         $decision = is_array($latestDecisions[$id] ?? null) ? $latestDecisions[$id] : [];
+        $importReceipt = is_array($latestImports[$id] ?? null) ? $latestImports[$id] : [];
         $contact = is_array($submission['contact'] ?? null) ? $submission['contact'] : [];
         $consent = is_array($submission['consent'] ?? null) ? $submission['consent'] : [];
         $interests = is_array($submission['interests'] ?? null) ? $submission['interests'] : [];
@@ -521,6 +680,28 @@ function renderReviewDashboard(
                 echo ' · ' . h($decision['note']);
             }
             echo '</p></div>';
+        }
+
+        if ($importReceipt !== []) {
+            $outcomeLabel = ($importReceipt['outcome'] ?? '') === 'created'
+                ? 'Created ChurchCRM person'
+                : 'Linked to existing ChurchCRM person';
+            echo '<div class="import-history"><strong>ChurchCRM link</strong><p>';
+            echo h($outcomeLabel) . ' <a href="' . h($crmOrigin . '/v2/user/' . (string) ($importReceipt['personId'] ?? '')) . '">#';
+            echo h((string) ($importReceipt['personId'] ?? '')) . '</a> on ';
+            echo h(formatReviewDate((string) ($importReceipt['importedAt'] ?? '')));
+            if ($decisionStatus === 'hold') {
+                echo ' · <strong>This person is already in ChurchCRM even though the submission is now on hold.</strong>';
+            }
+            echo '</p></div>';
+        }
+
+        if ($status === 'approved') {
+            echo '<form class="import-form" method="post" action="/admin/review/import">';
+            echo '<input type="hidden" name="_csrf" value="' . h($csrf) . '">';
+            echo '<input type="hidden" name="submissionId" value="' . h($id) . '">';
+            echo '<button class="import-button" type="submit">Check duplicates &amp; import into ChurchCRM</button>';
+            echo '<p>This opens a final preview. Existing people are never overwritten.</p></form>';
         }
 
         echo '<form class="decision-form" method="post" action="/admin/review/decision">';

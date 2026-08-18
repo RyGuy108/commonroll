@@ -33,10 +33,12 @@ Usage:
 Optional:
   --input=.local/public-intake/submissions.jsonl
   --decisions=.local/public-intake/review-decisions.jsonl
+  --receipts=.local/public-intake/import-receipts.jsonl
   --output=.local/contact-imports/incoming/website-signups.csv
 
-Only submissions whose latest review decision is approved are exported. The
-export is repeatable and does not modify or delete the intake or decision logs.
+Only submissions whose latest review decision is approved and which are not
+already linked to ChurchCRM are exported. The export is repeatable and does not
+modify or delete the intake, decision, or import-receipt logs.
 Review the generated CSV, then stage it with:
 
   php scripts/iskcon-contact-stage.php \
@@ -47,12 +49,13 @@ USAGE
     exit($exitCode);
 }
 
-/** @return array{input: string, decisions: string, output: string} */
+/** @return array{input: string, decisions: string, receipts: string, output: string} */
 function iskconParsePublicIntakeExportArguments(array $argv): array
 {
     $arguments = [
         'input' => '.local/public-intake/submissions.jsonl',
         'decisions' => '.local/public-intake/review-decisions.jsonl',
+        'receipts' => '.local/public-intake/import-receipts.jsonl',
         'output' => '.local/contact-imports/incoming/website-signups.csv',
     ];
 
@@ -60,7 +63,7 @@ function iskconParsePublicIntakeExportArguments(array $argv): array
         if ($argument === '--help' || $argument === '-h') {
             iskconPublicIntakeExportUsage();
         }
-        foreach (['input', 'decisions', 'output'] as $option) {
+        foreach (['input', 'decisions', 'receipts', 'output'] as $option) {
             $prefix = "--{$option}=";
             if (str_starts_with($argument, $prefix)) {
                 $arguments[$option] = substr($argument, strlen($prefix));
@@ -129,12 +132,16 @@ function iskconPublicIntakeExportMain(array $argv): int
         $projectRoot = dirname(__DIR__);
         $inputPath = iskconAssertPrivateIntakePath($arguments['input'], $projectRoot, true);
         $decisionPath = iskconAssertPrivateIntakePath($arguments['decisions'], $projectRoot, false);
+        $receiptPath = iskconAssertPrivateIntakePath($arguments['receipts'], $projectRoot, false);
         $outputPath = iskconAssertPrivateContactPath($arguments['output'], $projectRoot, false);
         $latestDecisions = (new \Iskcon\PublicIntake\JsonlReviewDecisionStore($decisionPath))
             ->latestBySubmissionId();
+        $latestImports = (new \Iskcon\PublicIntake\JsonlContactImportReceiptStore($receiptPath))
+            ->latestBySubmissionId();
         $rows = \Iskcon\PublicIntake\approvedIntakeExportRows(
             iskconReadPublicIntakeQueue($inputPath),
-            $latestDecisions
+            $latestDecisions,
+            $latestImports
         );
 
         iskconWriteContactCsv($outputPath, ISKCON_PUBLIC_INTAKE_EXPORT_HEADERS, $rows);
@@ -142,7 +149,7 @@ function iskconPublicIntakeExportMain(array $argv): int
             'approvedWebsiteSubmissions' => count($rows),
             'output' => $arguments['output'],
         ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n";
-        echo "Only approved submissions were exported. Review the CSV before contact staging.\n";
+        echo "Only approved, not-yet-imported submissions were exported. Review the CSV before contact staging.\n";
         return 0;
     } catch (Throwable $error) {
         fwrite(STDERR, 'Public intake export failed: ' . $error->getMessage() . "\n");

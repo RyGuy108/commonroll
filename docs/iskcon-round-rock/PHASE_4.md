@@ -38,6 +38,10 @@ on each staff computer. A nominated coordinator:
 6. runs the approved file through Phase 2 contact staging before any ChurchCRM
    import.
 
+Phase 5 adds the preferred one-contact-at-a-time duplicate preview and import
+inside this workflow. The CSV path remains the controlled fallback and the path
+for initial Google Sheets, email-list, and approved WhatsApp migrations.
+
 The browser may move from the CRM host to the separate review host, but the
 signed handoff makes that feel like one staff workflow. Regular ChurchCRM users,
 non-nominated administrators, and visitors cannot open the review dashboard.
@@ -116,13 +120,17 @@ It writes the approved rows to:
 The CSV is still an intermediate private file. Review it and run Phase 2 contact
 staging before importing once into ChurchCRM.
 
-## Security boundary
+## Phase 4 security boundary
 
-The ChurchCRM plugin reads only the current logged-in user's numeric ID and the
-server-managed environment settings. It does not read ChurchCRM people, family,
-finance, or intake records. Its signed assertion contains only the user ID,
-issuer, audience, timestamps, and a random one-time identifier. The assertion
-is posted rather than placed in a URL.
+At the end of Phase 4, the ChurchCRM plugin read only the current logged-in
+user's numeric ID and server-managed environment settings. The review sign-on
+assertion still contains only the user ID, issuer, audience, timestamps, and a
+random one-time identifier, and it is posted rather than placed in a URL.
+
+Phase 5 deliberately extends the same plugin with database read/write
+permissions for the separate, confirmed contact-import path. Its narrower
+approved-contact assertion, duplicate preview, and write controls are described
+in `PHASE_5.md`; the ordinary review sign-on remains free of contact data.
 
 The intake service remains the only component that reads the submission and
 decision files. Review responses are marked `no-store`, review pages cannot be

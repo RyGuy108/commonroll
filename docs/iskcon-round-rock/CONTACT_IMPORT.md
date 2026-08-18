@@ -38,9 +38,14 @@ The tool accepts common variants of these headers:
 | Address | `Address`, `City`, `State`, `Zip`, `Country` |
 
 Phase 3 website submissions first enter `.local/public-intake/`. A nominated
-coordinator reviews them in the Phase 4 dashboard. Then export only approved
-submissions with `ddev exec php scripts/iskcon-public-intake-export.php`, review
-the private CSV, and stage that file with the `website` source.
+coordinator reviews them in the Phase 4 dashboard. Phase 5's preferred path is
+to check and import each approved website contact from that dashboard; this
+previews current ChurchCRM duplicates and never overwrites an existing person.
+
+The private CSV remains available for a controlled fallback. Export only
+approved, not-yet-imported submissions with
+`ddev exec php scripts/iskcon-public-intake-export.php`, review the CSV, and
+stage that file with the `website` source.
 
 Google Sheets with a generic `Consent` column are flagged for review because
 the channel is ambiguous. WhatsApp group membership is not treated as consent;

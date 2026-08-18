@@ -138,6 +138,9 @@ $customFields = [
     'Contact Source' => ensurePersonCustomField($pdo, 'Contact Source', 4, 'VARCHAR(100)'),
     'Email Consent' => ensurePersonCustomField($pdo, 'Email Consent', 3, 'VARCHAR(50)'),
     'WhatsApp Consent' => ensurePersonCustomField($pdo, 'WhatsApp Consent', 3, 'VARCHAR(50)'),
+    'Website Submission ID' => ensurePersonCustomField($pdo, 'Website Submission ID', 4, 'VARCHAR(100)'),
+    'Website Submitted At' => ensurePersonCustomField($pdo, 'Website Submitted At', 4, 'VARCHAR(100)'),
+    'Website Interests' => ensurePersonCustomField($pdo, 'Website Interests', 4, 'VARCHAR(100)'),
 ];
 
 echo "Applied ISKCON of Round Rock local configuration.\n";

@@ -15,6 +15,8 @@ ChurchCRM authentication and storage.
 | `GET` | `/admin/review` | Private submission review dashboard |
 | `POST` | `/admin/review/decision` | Append an approve or hold decision |
 | `GET` | `/admin/review/export.csv` | Download approved submissions only |
+| `POST` | `/admin/review/import` | Send one approved contact to ChurchCRM for duplicate preview |
+| `POST` | `/admin/review/import-result` | Verify and record a one-time ChurchCRM import receipt |
 
 ## Environment variables
 
@@ -29,6 +31,8 @@ ChurchCRM authentication and storage.
 | `ISKCON_REVIEW_DECISIONS_PATH` | Recommended | Private append-only review decision log |
 | `ISKCON_REVIEW_NONCE_PATH` | Recommended | Private replay-protection state |
 | `ISKCON_REVIEW_CRM_URL` | Yes | Trusted ChurchCRM launch URL shown on access messages |
+| `ISKCON_REVIEW_CRM_IMPORT_URL` | Yes | Trusted ChurchCRM approved-contact preview URL |
+| `ISKCON_IMPORT_RECEIPTS_PATH` | Recommended | Private append-only ChurchCRM link log |
 
 Production refuses to start intake requests when the hash key is shorter than
 32 characters. Do not commit the key or either private data file.
@@ -43,3 +47,4 @@ ddev exec curl -fsS http://127.0.0.1:8081/api/v1/health
 
 See `docs/iskcon-round-rock/PHASE_3.md` for the intake boundary and
 `docs/iskcon-round-rock/PHASE_4.md` for the nomination-gated review workflow.
+See `docs/iskcon-round-rock/PHASE_5.md` for the safe ChurchCRM import flow.

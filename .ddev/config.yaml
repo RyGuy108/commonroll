@@ -27,6 +27,7 @@ web_environment:
   - ISKCON_REVIEW_SSO_KEY=local-review-sso-key-do-not-use-in-production-2026-08-18
   - ISKCON_REVIEW_URL=http://iskcon-round-rock-crm.ddev.site:8081/admin/sso
   - ISKCON_REVIEW_CRM_URL=http://iskcon-round-rock-crm.ddev.site/plugins/iskcon-intake-review/launch
+  - ISKCON_REVIEW_CRM_IMPORT_URL=http://iskcon-round-rock-crm.ddev.site/plugins/iskcon-intake-review/import/preview
 
 # Public website intake stays on a separate HTTP surface from the staff CRM.
 # DDEV terminates local HTTPS on 8082 and forwards it to the PHP intake service.
