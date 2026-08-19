@@ -1,0 +1,19 @@
+{
+  "id": "iskcon-communications",
+  "name": "ISKCON Communication Audiences",
+  "description": "Builds consent-aware email and WhatsApp audiences for nominated coordinators.",
+  "version": "1.0.0",
+  "author": "ISKCON of Round Rock",
+  "type": "community",
+  "minimumCRMVersion": "7.6.1",
+  "mainClass": "ChurchCRM\\Plugins\\IskconCommunications\\IskconCommunicationsPlugin",
+  "dependencies": [],
+  "settingsUrl": null,
+  "routesFile": "routes/routes.php",
+  "settings": [],
+  "menuItems": [],
+  "hooks": [],
+  "permissions": ["network.inbound", "db.read", "ui.inject"],
+  "risk": "medium",
+  "riskSummary": "Nominated coordinators can view and export contact details only when the selected channel has confirmed consent; the plugin does not send messages or write CRM data."
+}

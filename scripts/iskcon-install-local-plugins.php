@@ -9,19 +9,25 @@ if (getenv('IS_DDEV_PROJECT') !== 'true') {
 }
 
 $projectRoot = dirname(__DIR__);
-$source = $projectRoot . '/integrations/churchcrm-plugins/iskcon-intake-review';
-$destination = $projectRoot . '/src/plugins/community/iskcon-intake-review';
+$pluginIds = [
+    'iskcon-intake-review',
+    'iskcon-communications',
+];
 
-if (!is_dir($source)) {
-    throw new RuntimeException('The ISKCON intake-review plugin source is missing.');
-}
-if (file_exists($destination) || is_link($destination)) {
-    $resolvedDestination = realpath($destination);
-    if ($resolvedDestination !== realpath($source)) {
-        throw new RuntimeException('A different intake-review plugin already exists in the runtime directory.');
+foreach ($pluginIds as $pluginId) {
+    $source = $projectRoot . '/integrations/churchcrm-plugins/' . $pluginId;
+    $destination = $projectRoot . '/src/plugins/community/' . $pluginId;
+    if (!is_dir($source)) {
+        throw new RuntimeException('The local plugin source is missing: ' . $pluginId);
     }
-} elseif (!symlink($source, $destination)) {
-    throw new RuntimeException('Unable to link the intake-review plugin into the local runtime directory.');
+    if (file_exists($destination) || is_link($destination)) {
+        $resolvedDestination = realpath($destination);
+        if ($resolvedDestination !== realpath($source)) {
+            throw new RuntimeException('A different plugin already exists in the runtime directory: ' . $pluginId);
+        }
+    } elseif (!symlink($source, $destination)) {
+        throw new RuntimeException('Unable to link the plugin into the local runtime directory: ' . $pluginId);
+    }
 }
 
 $pdo = new PDO(
@@ -34,7 +40,9 @@ $upsert = $pdo->prepare(
     'INSERT INTO config_cfg (cfg_name, cfg_value) VALUES (:name, :value) '
     . 'ON DUPLICATE KEY UPDATE cfg_value = VALUES(cfg_value)'
 );
-$upsert->execute(['name' => 'plugin.iskcon-intake-review.enabled', 'value' => '1']);
-$upsert->execute(['name' => 'plugin.iskcon-intake-review.quarantined', 'value' => '']);
+foreach ($pluginIds as $pluginId) {
+    $upsert->execute(['name' => 'plugin.' . $pluginId . '.enabled', 'value' => '1']);
+    $upsert->execute(['name' => 'plugin.' . $pluginId . '.quarantined', 'value' => '']);
+}
 
-echo "Installed and enabled the local ISKCON website-signup review plugin.\n";
+echo "Installed and enabled the local ISKCON plugins.\n";

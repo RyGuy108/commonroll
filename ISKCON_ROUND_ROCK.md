@@ -76,7 +76,7 @@ The private `origin` remote is
 `https://github.com/RyGuy108/iskcon-round-rock-crm`. Repository access remains
 separate from nomination-based production CRM access.
 
-## Phase 1 documentation
+## Phase documentation
 
 See [Phase 1 implementation](docs/iskcon-round-rock/PHASE_1.md) for the setup,
 security, configuration, data-import, and production-readiness checklist.
@@ -89,3 +89,9 @@ website intake API, private review queue, and production launch gate.
 
 See [Phase 4 implementation](docs/iskcon-round-rock/PHASE_4.md) for nominated
 coordinator access, submission decisions, and approved-only export.
+
+See [Phase 5 implementation](docs/iskcon-round-rock/PHASE_5.md) for safe
+one-contact-at-a-time duplicate checking and approved-contact import.
+
+See [Phase 6 implementation](docs/iskcon-round-rock/PHASE_6.md) for nominated,
+consent-aware email and WhatsApp audience preparation.
