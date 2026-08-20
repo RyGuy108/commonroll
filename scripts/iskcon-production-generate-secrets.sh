@@ -19,7 +19,7 @@ production_require_command openssl
 
 umask 077
 install -d -m 0700 "$secret_directory"
-secret_names=(churchcrm_db_password mysql_root_password intake_hash_key review_sso_key campaign_sso_key)
+secret_names=(churchcrm_db_password mysql_root_password intake_hash_key review_sso_key campaign_sso_key operations_sso_key)
 for name in "${secret_names[@]}" backup_age_identity; do
     if [[ -e "$secret_directory/$name" ]]; then
         printf 'Refusing to overwrite existing secret: %s\n' "$secret_directory/$name" >&2

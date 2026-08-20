@@ -53,14 +53,14 @@ temporary_directory=$(mktemp -d "$backup_directory/.backup-work.XXXXXX")
 paused=false
 cleanup() {
     if [[ "$paused" == true ]]; then
-        docker compose --env-file "$env_file" -f "$compose_file" unpause crm intake campaigns >/dev/null 2>&1 || true
+        docker compose --env-file "$env_file" -f "$compose_file" unpause crm intake campaigns operations >/dev/null 2>&1 || true
     fi
     rm -rf -- "$temporary_directory"
     rmdir "$lock_directory" 2>/dev/null || true
 }
 trap cleanup EXIT
 
-docker compose --env-file "$env_file" -f "$compose_file" pause crm intake campaigns >/dev/null
+docker compose --env-file "$env_file" -f "$compose_file" pause crm intake campaigns operations >/dev/null
 paused=true
 docker compose --env-file "$env_file" -f "$compose_file" exec -T database sh -c \
     'MYSQL_PWD="$(cat /run/secrets/churchcrm_db_password)" exec mariadb-dump --user="$MARIADB_USER" --single-transaction --quick --routines --events --triggers --hex-blob "$MARIADB_DATABASE"' \
@@ -71,8 +71,9 @@ tar -C "$state_directory" -czf "$temporary_directory/private-state.tar.gz" \
     crm/attachments \
     crm/community-plugins \
     intake \
-    campaigns
-docker compose --env-file "$env_file" -f "$compose_file" unpause crm intake campaigns >/dev/null
+    campaigns \
+    operations
+docker compose --env-file "$env_file" -f "$compose_file" unpause crm intake campaigns operations >/dev/null
 paused=false
 
 (

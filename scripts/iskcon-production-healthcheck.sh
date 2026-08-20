@@ -21,10 +21,12 @@ if [[ "$mode" == --local ]]; then
     crm_url="http://127.0.0.1:$(production_env_value "$env_file" CRM_HTTP_PORT || printf '8080')/healthz.php"
     intake_url="http://127.0.0.1:$(production_env_value "$env_file" INTAKE_HTTP_PORT || printf '8081')/api/v1/health"
     campaign_url="http://127.0.0.1:$(production_env_value "$env_file" CAMPAIGN_HTTP_PORT || printf '8082')/health"
+    operations_url="http://127.0.0.1:$(production_env_value "$env_file" OPERATIONS_HTTP_PORT || printf '8083')/health"
 else
     crm_url="https://$(production_env_value "$env_file" CRM_DOMAIN)/healthz.php"
     intake_url="https://$(production_env_value "$env_file" INTAKE_DOMAIN)/api/v1/health"
     campaign_url="https://$(production_env_value "$env_file" CAMPAIGN_DOMAIN)/health"
+    operations_url="https://$(production_env_value "$env_file" OPERATIONS_DOMAIN)/health"
 fi
 
 check_endpoint() {
@@ -45,3 +47,4 @@ check_endpoint() {
 check_endpoint ChurchCRM "$crm_url"
 check_endpoint 'Public intake' "$intake_url"
 check_endpoint 'Campaign approval' "$campaign_url"
+check_endpoint 'Temple Operations' "$operations_url"

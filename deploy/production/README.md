@@ -3,14 +3,15 @@
 This directory provides a provider-neutral production stack for a single Linux
 server. It does not deploy anything by itself and contains no live credentials.
 
-The stack runs four private containers:
+The stack runs five private containers:
 
 - MariaDB, with no host or internet-facing port.
 - ChurchCRM, reachable only at loopback port `8080` by default.
 - Public intake and nominated-staff review, at loopback port `8081`.
 - Communication campaign approval, at loopback port `8082`.
+- Temple Operations public/member/staff service, at loopback port `8083`.
 
-A host reverse proxy terminates trusted HTTPS and forwards the three names to
+A host reverse proxy terminates trusted HTTPS and forwards the four names to
 those loopback ports. `Caddyfile` is a reference; another maintained proxy is
 acceptable if it preserves the original client address, verifies certificates,
 and sends the same HTTPS forwarding headers.
@@ -18,7 +19,7 @@ and sends the same HTTPS forwarding headers.
 ## Server prerequisites
 
 - A maintained Linux server with Docker Engine and Docker Compose v2.
-- Three DNS names pointing to the server.
+- Four DNS names pointing to the server.
 - Caddy or an equivalent HTTPS reverse proxy on the host.
 - `age`, `age-keygen`, `curl`, `openssl`, and `sha256sum`.
 - A dedicated restricted operating-system account for this deployment.
@@ -71,26 +72,28 @@ docker compose \
 
 docker compose \
   --env-file /etc/iskcon-round-rock-crm/.env.production \
-  -f deploy/production/compose.yaml up -d database crm intake campaigns
+  -f deploy/production/compose.yaml up -d database crm intake campaigns operations
 
 ./scripts/iskcon-production-healthcheck.sh \
   /etc/iskcon-round-rock-crm/.env.production --local
 ```
 
 The application containers use read-only root filesystems. Private uploads,
-plugin installations, intake records, campaign events, and logs live only in
-the prepared state directory. Shared HMAC keys and database passwords are
-mounted as secret files.
+plugin installations, intake records, campaign events, Temple Operations audit
+events, and logs live only in the prepared state directory. The CRM and
+Operations containers mount the same private Operations directory so the native
+CRM workspace and public service use one append-only source of truth. Shared
+HMAC keys and database passwords are mounted as secret files.
 
 ## HTTPS and DNS
 
 Copy `Caddyfile` to the host proxy configuration and supply `ACME_EMAIL`, the
-three domain variables, and loopback port variables through the proxy service's
+four domain variables, and loopback port variables through the proxy service's
 restricted environment. Open only ports 80 and 443 in the server firewall;
 never open the database or loopback application ports.
 
 After DNS and certificates are active, run the health check without `--local`.
-It verifies certificate trust as well as all three application responses.
+It verifies certificate trust as well as all four application responses.
 
 ## ChurchCRM and plugin setup
 
@@ -102,7 +105,7 @@ The image does not silently preinstall custom plugins. For each plugin under
 `integrations/churchcrm-plugins/`:
 
 1. Run `php scripts/plugin-scan.php` against the plugin directory.
-2. Package version `1.1.1`, calculate its SHA-256, and place it at an approved
+2. Package the version declared in `plugin.json`, calculate its SHA-256, and place it at an approved
    HTTPS download address.
 3. Review its declared risk and permissions with the nominees.
 4. Install by URL and checksum through ChurchCRM, then enable it deliberately.
@@ -121,7 +124,7 @@ Create an encrypted backup only after the readiness and health checks pass:
   /etc/iskcon-round-rock-crm/.env.production
 ```
 
-The script briefly pauses the three web containers, creates a transaction-safe
+The script briefly pauses the four web containers, creates a transaction-safe
 database dump and a private-state archive, checksums them, resumes service, and
 encrypts the bundle to the configured `age` recipient. Plaintext work files are
 private and removed on exit. Old backups are reported but never deleted

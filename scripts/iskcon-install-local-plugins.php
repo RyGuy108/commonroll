@@ -12,6 +12,7 @@ $projectRoot = dirname(__DIR__);
 $pluginIds = [
     'iskcon-intake-review',
     'iskcon-communications',
+    'iskcon-temple-operations',
 ];
 
 foreach ($pluginIds as $pluginId) {
@@ -27,6 +28,18 @@ foreach ($pluginIds as $pluginId) {
         }
     } elseif (!symlink($source, $destination)) {
         throw new RuntimeException('Unable to link the plugin into the local runtime directory: ' . $pluginId);
+    }
+
+    // Mutagen preserves file content but not the host's mode bits for newly
+    // added files. Keep DDEV plugin assets readable by Apache while leaving
+    // production package permissions to the production image/installer.
+    chmod($source, 0755);
+    $iterator = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($source, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::SELF_FIRST
+    );
+    foreach ($iterator as $item) {
+        chmod($item->getPathname(), $item->isDir() ? 0755 : 0644);
     }
 }
 

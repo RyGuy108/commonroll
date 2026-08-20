@@ -102,6 +102,7 @@ function validateProductionConfiguration(array $config, bool $checkFilesystem = 
         'CRM_DOMAIN',
         'INTAKE_DOMAIN',
         'CAMPAIGN_DOMAIN',
+        'OPERATIONS_DOMAIN',
         'ACME_EMAIL',
         'SECRET_DIR',
         'STATE_DIR',
@@ -109,10 +110,17 @@ function validateProductionConfiguration(array $config, bool $checkFilesystem = 
         'BACKUP_RETENTION_DAYS',
         'BACKUP_AGE_RECIPIENT',
         'ISKCON_INTAKE_ALLOWED_ORIGINS',
+        'ISKCON_OPERATIONS_ALLOWED_ORIGINS',
         'ISKCON_ADMIN_USER_IDS',
         'ISKCON_REVIEW_ALLOWED_USER_IDS',
         'ISKCON_COMMUNICATION_ALLOWED_USER_IDS',
         'ISKCON_COMMUNICATION_APPROVER_USER_IDS',
+        'ISKCON_OPERATIONS_ADMIN_USER_IDS',
+        'ISKCON_OPERATIONS_PROGRAM_USER_IDS',
+        'ISKCON_OPERATIONS_VOLUNTEER_USER_IDS',
+        'ISKCON_OPERATIONS_CARE_USER_IDS',
+        'ISKCON_OPERATIONS_FINANCE_USER_IDS',
+        'ISKCON_OPERATIONS_PUBLISHER_USER_IDS',
     ];
     foreach ($required as $key) {
         if (trim($config[$key] ?? '') === '') {
@@ -121,7 +129,7 @@ function validateProductionConfiguration(array $config, bool $checkFilesystem = 
     }
 
     $domains = [];
-    foreach (['CRM_DOMAIN', 'INTAKE_DOMAIN', 'CAMPAIGN_DOMAIN'] as $key) {
+    foreach (['CRM_DOMAIN', 'INTAKE_DOMAIN', 'CAMPAIGN_DOMAIN', 'OPERATIONS_DOMAIN'] as $key) {
         $domain = strtolower(trim($config[$key] ?? ''));
         if (!productionDomainIsValid($domain)) {
             $errors[] = "{$key} must be a real production hostname.";
@@ -129,14 +137,14 @@ function validateProductionConfiguration(array $config, bool $checkFilesystem = 
         $domains[$domain] = ($domains[$domain] ?? 0) + 1;
     }
     if (max($domains ?: [0]) > 1) {
-        $errors[] = 'CRM, intake, and campaign services must use three distinct hostnames.';
+        $errors[] = 'CRM, intake, campaign, and operations services must use four distinct hostnames.';
     }
     if (filter_var($config['ACME_EMAIL'] ?? '', FILTER_VALIDATE_EMAIL) === false) {
         $errors[] = 'ACME_EMAIL must be a valid administrator email address.';
     }
 
     $ports = [];
-    foreach (['CRM_HTTP_PORT' => '8080', 'INTAKE_HTTP_PORT' => '8081', 'CAMPAIGN_HTTP_PORT' => '8082'] as $key => $default) {
+    foreach (['CRM_HTTP_PORT' => '8080', 'INTAKE_HTTP_PORT' => '8081', 'CAMPAIGN_HTTP_PORT' => '8082', 'OPERATIONS_HTTP_PORT' => '8083'] as $key => $default) {
         $value = $config[$key] ?? $default;
         if (filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]) === false) {
             $errors[] = "{$key} must be a valid TCP port.";
@@ -144,7 +152,7 @@ function validateProductionConfiguration(array $config, bool $checkFilesystem = 
         $ports[$value] = ($ports[$value] ?? 0) + 1;
     }
     if (max($ports ?: [0]) > 1) {
-        $errors[] = 'The three loopback HTTP ports must be distinct.';
+        $errors[] = 'The four loopback HTTP ports must be distinct.';
     }
 
     foreach (['SECRET_DIR', 'STATE_DIR', 'BACKUP_DIR'] as $key) {
@@ -176,28 +184,30 @@ function validateProductionConfiguration(array $config, bool $checkFilesystem = 
         $errors[] = 'BACKUP_AGE_RECIPIENT must be a real age public recipient.';
     }
 
-    $origins = array_values(array_unique(array_filter(array_map(
-        'trim',
-        explode(',', $config['ISKCON_INTAKE_ALLOWED_ORIGINS'] ?? '')
-    ))));
-    foreach ($origins as $origin) {
-        $parts = parse_url($origin);
-        if (
-            !is_array($parts)
-            || ($parts['scheme'] ?? '') !== 'https'
-            || !productionDomainIsValid(strtolower((string) ($parts['host'] ?? '')))
-            || isset($parts['user'])
-            || isset($parts['pass'])
-            || isset($parts['query'])
-            || isset($parts['fragment'])
-            || !in_array($parts['path'] ?? '', ['', '/'], true)
-        ) {
-            $errors[] = 'Every intake origin must be an HTTPS origin with no path, query, or credentials.';
-            break;
+    foreach (['ISKCON_INTAKE_ALLOWED_ORIGINS' => 'intake', 'ISKCON_OPERATIONS_ALLOWED_ORIGINS' => 'operations'] as $key => $label) {
+        $origins = array_values(array_unique(array_filter(array_map(
+            'trim',
+            explode(',', $config[$key] ?? '')
+        ))));
+        foreach ($origins as $origin) {
+            $parts = parse_url($origin);
+            if (
+                !is_array($parts)
+                || ($parts['scheme'] ?? '') !== 'https'
+                || !productionDomainIsValid(strtolower((string) ($parts['host'] ?? '')))
+                || isset($parts['user'])
+                || isset($parts['pass'])
+                || isset($parts['query'])
+                || isset($parts['fragment'])
+                || !in_array($parts['path'] ?? '', ['', '/'], true)
+            ) {
+                $errors[] = "Every {$label} origin must be an HTTPS origin with no path, query, or credentials.";
+                break;
+            }
         }
-    }
-    if (!in_array('https://www.roundrockiskcon.com', $origins, true)) {
-        $errors[] = 'The official www.roundrockiskcon.com website origin must be allowed.';
+        if (!in_array('https://www.roundrockiskcon.com', $origins, true)) {
+            $errors[] = "The official www.roundrockiskcon.com website origin must be allowed for {$label}.";
+        }
     }
 
     $adminIds = productionUserIds($config['ISKCON_ADMIN_USER_IDS'] ?? '', 'Administrator nominees', $errors);
@@ -212,12 +222,18 @@ function validateProductionConfiguration(array $config, bool $checkFilesystem = 
         'Communication approver nominees',
         $errors
     );
+    productionUserIds($config['ISKCON_OPERATIONS_ADMIN_USER_IDS'] ?? '', 'Operations administrator nominees', $errors);
+    productionUserIds($config['ISKCON_OPERATIONS_PROGRAM_USER_IDS'] ?? '', 'Program coordinator nominees', $errors);
+    productionUserIds($config['ISKCON_OPERATIONS_VOLUNTEER_USER_IDS'] ?? '', 'Volunteer coordinator nominees', $errors);
+    productionUserIds($config['ISKCON_OPERATIONS_CARE_USER_IDS'] ?? '', 'Devotee-care nominees', $errors);
+    productionUserIds($config['ISKCON_OPERATIONS_FINANCE_USER_IDS'] ?? '', 'Finance nominees', $errors);
+    productionUserIds($config['ISKCON_OPERATIONS_PUBLISHER_USER_IDS'] ?? '', 'Website publisher nominees', $errors);
     if ($coordinatorIds !== [] && $approverIds !== [] && array_intersect($coordinatorIds, $approverIds) !== []) {
         $errors[] = 'Communication coordinators and approvers must be different people.';
     }
     unset($adminIds, $reviewerIds);
 
-    foreach (['CHURCHCRM_IMAGE', 'INTAKE_IMAGE', 'CAMPAIGN_IMAGE', 'MARIADB_IMAGE'] as $key) {
+    foreach (['CHURCHCRM_IMAGE', 'INTAKE_IMAGE', 'CAMPAIGN_IMAGE', 'OPERATIONS_IMAGE', 'MARIADB_IMAGE'] as $key) {
         $image = trim($config[$key] ?? '');
         if ($image !== '' && (str_ends_with($image, ':latest') || (!str_contains($image, ':') && !str_contains($image, '@')))) {
             $errors[] = "{$key} must use an explicit non-latest tag or digest.";
@@ -246,6 +262,7 @@ function validateProductionConfiguration(array $config, bool $checkFilesystem = 
         'intake_hash_key',
         'review_sso_key',
         'campaign_sso_key',
+        'operations_sso_key',
     ];
     $secretFingerprints = [];
     foreach ($secretNames as $name) {

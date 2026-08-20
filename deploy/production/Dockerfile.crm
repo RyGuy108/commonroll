@@ -66,6 +66,7 @@ RUN node /build/scripts/generate-signatures-node.js
 
 FROM crm-runtime-base AS production
 COPY --from=crm-assemble --chown=root:root /build/src /var/www/html
+COPY integrations/temple-operations/src /opt/iskcon/temple-operations
 COPY deploy/production/Config.production.php /var/www/html/Include/Config.php
 COPY deploy/production/crm-entrypoint.sh /usr/local/bin/iskcon-crm-entrypoint
 COPY src/Images/Person/.htaccess /usr/local/share/iskcon/person-images.htaccess
@@ -74,6 +75,8 @@ COPY deploy/production/access-deny.htaccess /usr/local/share/iskcon/logs.htacces
 COPY deploy/production/access-deny.htaccess /usr/local/share/iskcon/attachments.htaccess
 COPY src/plugins/community/.htaccess /usr/local/share/iskcon/community-plugins.htaccess
 RUN chmod 0555 /usr/local/bin/iskcon-crm-entrypoint \
+    && find /opt/iskcon/temple-operations -type d -exec chmod 0555 {} + \
+    && find /opt/iskcon/temple-operations -type f -exec chmod 0444 {} + \
     && find /var/www/html -type d -exec chmod 0555 {} + \
     && find /var/www/html -type f -exec chmod 0444 {} +
 

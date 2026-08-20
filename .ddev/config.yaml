@@ -37,6 +37,17 @@ web_environment:
   - ISKCON_CAMPAIGN_CRM_URL=http://iskcon-round-rock-crm.ddev.site/plugins/iskcon-communications/campaigns/launch
   - ISKCON_CAMPAIGN_CRM_DRAFT_URL=http://iskcon-round-rock-crm.ddev.site/plugins/iskcon-communications/audiences
   - ISKCON_CAMPAIGN_CRM_EXPORT_URL=http://iskcon-round-rock-crm.ddev.site/plugins/iskcon-communications/campaigns/export
+  - ISKCON_OPERATIONS_ENV=development
+  - ISKCON_OPERATIONS_SSO_KEY=local-operations-sso-key-do-not-use-in-production-2026
+  - ISKCON_OPERATIONS_STAFF_URL=http://iskcon-round-rock-crm.ddev.site:8085/staff/sso
+  - ISKCON_OPERATIONS_MEMBER_URL=http://iskcon-round-rock-crm.ddev.site:8085/member/sso
+  - ISKCON_OPERATIONS_ALLOWED_ORIGINS=http://iskcon-round-rock-crm.ddev.site:8085,https://www.roundrockiskcon.com,https://roundrockiskcon.com
+  - ISKCON_OPERATIONS_ADMIN_USER_IDS=1
+  - ISKCON_OPERATIONS_PROGRAM_USER_IDS=1
+  - ISKCON_OPERATIONS_VOLUNTEER_USER_IDS=1
+  - ISKCON_OPERATIONS_CARE_USER_IDS=1
+  - ISKCON_OPERATIONS_FINANCE_USER_IDS=1
+  - ISKCON_OPERATIONS_PUBLISHER_USER_IDS=1
 
 # Public website intake stays on a separate HTTP surface from the staff CRM.
 # DDEV terminates local HTTPS on 8082 and forwards it to the PHP intake service.
@@ -49,6 +60,10 @@ web_extra_exposed_ports:
     container_port: 8083
     http_port: 8083
     https_port: 8084
+  - name: temple-operations
+    container_port: 8085
+    http_port: 8085
+    https_port: 8086
 
 web_extra_daemons:
   - name: public-intake
@@ -56,6 +71,9 @@ web_extra_daemons:
     directory: /var/www/html
   - name: communication-approval
     command: "php -S 0.0.0.0:8083 -t integrations/communication-approval/public integrations/communication-approval/public/index.php"
+    directory: /var/www/html
+  - name: temple-operations
+    command: "php -S 0.0.0.0:8085 -t integrations/temple-operations/public integrations/temple-operations/public/index.php"
     directory: /var/www/html
 
 # Mailpit (email testing) is built into DDEV

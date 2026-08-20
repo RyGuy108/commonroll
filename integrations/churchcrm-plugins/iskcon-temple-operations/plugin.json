@@ -1,0 +1,19 @@
+{
+  "id": "iskcon-temple-operations",
+  "name": "ISKCON Temple Operations",
+  "description": "Adds native nominated temple-operations and member workspaces, public operational forms, and an ISKCON-wide CRM theme.",
+  "version": "1.1.0",
+  "author": "ISKCON of Round Rock",
+  "type": "community",
+  "minimumCRMVersion": "7.6.1",
+  "mainClass": "ChurchCRM\\Plugins\\IskconTempleOperations\\IskconTempleOperationsPlugin",
+  "dependencies": [],
+  "settingsUrl": null,
+  "routesFile": "routes/routes.php",
+  "settings": [],
+  "menuItems": [],
+  "hooks": [],
+  "permissions": ["network.inbound", "db.read", "fs.read", "fs.write", "ui.inject"],
+  "risk": "high",
+  "riskSummary": "The plugin renders role-scoped operations inside ChurchCRM and writes append-only program, registration, seva, inquiry, campaign, publishing, and acknowledgement revisions to the private operations store. It does not write ChurchCRM financial tables or process payments."
+}

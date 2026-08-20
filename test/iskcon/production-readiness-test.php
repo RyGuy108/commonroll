@@ -46,6 +46,7 @@ $secretNames = [
     'intake_hash_key',
     'review_sso_key',
     'campaign_sso_key',
+    'operations_sso_key',
 ];
 foreach ($secretNames as $index => $name) {
     file_put_contents($secretDirectory . '/' . $name, hash('sha256', $name . '|' . $index . '|fixture'));
@@ -58,13 +59,16 @@ $config = [
     'CRM_DOMAIN' => 'crm.roundrockiskcon.com',
     'INTAKE_DOMAIN' => 'join.roundrockiskcon.com',
     'CAMPAIGN_DOMAIN' => 'campaigns.roundrockiskcon.com',
+    'OPERATIONS_DOMAIN' => 'community.roundrockiskcon.com',
     'ACME_EMAIL' => 'operations@roundrockiskcon.com',
     'CRM_HTTP_PORT' => '8080',
     'INTAKE_HTTP_PORT' => '8081',
     'CAMPAIGN_HTTP_PORT' => '8082',
+    'OPERATIONS_HTTP_PORT' => '8083',
     'CHURCHCRM_IMAGE' => 'iskcon-round-rock/churchcrm:phase-8',
     'INTAKE_IMAGE' => 'iskcon-round-rock/public-intake:phase-8',
     'CAMPAIGN_IMAGE' => 'iskcon-round-rock/communication-approval:phase-8',
+    'OPERATIONS_IMAGE' => 'iskcon-round-rock/temple-operations:phase-9',
     'MARIADB_IMAGE' => 'mariadb:10.11',
     'SECRET_DIR' => $secretDirectory,
     'STATE_DIR' => $stateDirectory,
@@ -72,10 +76,17 @@ $config = [
     'BACKUP_RETENTION_DAYS' => '35',
     'BACKUP_AGE_RECIPIENT' => 'age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq',
     'ISKCON_INTAKE_ALLOWED_ORIGINS' => 'https://www.roundrockiskcon.com,https://roundrockiskcon.com',
+    'ISKCON_OPERATIONS_ALLOWED_ORIGINS' => 'https://www.roundrockiskcon.com,https://roundrockiskcon.com',
     'ISKCON_ADMIN_USER_IDS' => '101,102',
     'ISKCON_REVIEW_ALLOWED_USER_IDS' => '101,103',
     'ISKCON_COMMUNICATION_ALLOWED_USER_IDS' => '104,105',
     'ISKCON_COMMUNICATION_APPROVER_USER_IDS' => '106,107',
+    'ISKCON_OPERATIONS_ADMIN_USER_IDS' => '101,102',
+    'ISKCON_OPERATIONS_PROGRAM_USER_IDS' => '108,109',
+    'ISKCON_OPERATIONS_VOLUNTEER_USER_IDS' => '110,111',
+    'ISKCON_OPERATIONS_CARE_USER_IDS' => '112,113',
+    'ISKCON_OPERATIONS_FINANCE_USER_IDS' => '114,115',
+    'ISKCON_OPERATIONS_PUBLISHER_USER_IDS' => '116,117',
 ];
 
 try {
@@ -130,15 +141,23 @@ try {
         'The production database exposes a host port.'
     );
     productionReadinessAssert(
-        substr_count($compose, '127.0.0.1:${') === 3,
+        substr_count($compose, '127.0.0.1:${') === 4,
         'Production web ports are not all restricted to loopback.'
     );
-    foreach (['crm-edge', 'intake-edge', 'campaign-edge'] as $network) {
+    foreach (['crm-edge', 'intake-edge', 'campaign-edge', 'operations-edge'] as $network) {
         productionReadinessAssert(
             substr_count($compose, "      - {$network}\n") === 1,
             "Production service network is missing or shared unexpectedly: {$network}."
         );
     }
+    productionReadinessAssert(
+        preg_match_all('/\$\{STATE_DIR(?::[^}]*)?\}\/operations:\/var\/lib\/iskcon\/operations/', $compose) === 2,
+        'The CRM and public service do not share the private Operations state mount.'
+    );
+    productionReadinessAssert(
+        str_contains($compose, 'ISKCON_OPERATIONS_LIBRARY_PATH: /opt/iskcon/temple-operations'),
+        'The native CRM workspace library path is not configured.'
+    );
 
     echo "ISKCON production readiness tests passed.\n";
 } finally {

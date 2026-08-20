@@ -36,3 +36,11 @@ RUN find /opt/iskcon -type d -exec chmod 0555 {} + \
     && find /opt/iskcon -type f -exec chmod 0444 {} +
 ENTRYPOINT ["iskcon-service-entrypoint"]
 CMD ["apache2-foreground"]
+
+FROM service-base AS operations
+COPY integrations/shared /opt/iskcon/shared
+COPY integrations/temple-operations /opt/iskcon/current
+RUN find /opt/iskcon -type d -exec chmod 0555 {} + \
+    && find /opt/iskcon -type f -exec chmod 0444 {} +
+ENTRYPOINT ["iskcon-service-entrypoint"]
+CMD ["apache2-foreground"]

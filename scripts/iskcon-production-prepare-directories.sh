@@ -33,6 +33,7 @@ install -d -m 0700 \
     "$state_directory/crm/community-plugins" \
     "$state_directory/intake" \
     "$state_directory/campaigns" \
+    "$state_directory/operations" \
     "$backup_directory"
 
 printf 'Private production state and backup directories are ready.\n'
