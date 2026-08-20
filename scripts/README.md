@@ -14,6 +14,12 @@ This folder contains Node.js and shell scripts used for building, packaging, and
 | `startNewRelease.js` | Version bump for releases | Used by maintainers |
 | `create-plugin.php` | Scaffold a new community plugin (clones [community-plugin-hello-world](https://github.com/ChurchCRM/community-plugin-hello-world) from GitHub) | `php scripts/create-plugin.php <kebab-id> [--author="Name"]` |
 | `plugin-scan.php` | Self-audit a community plugin directory against the maintainer review checklist | `php scripts/plugin-scan.php [--json] <plugin-dir>` |
+| `iskcon-production-readiness.php` | Validate Phase 8 domains, nominations, secrets, and private storage without printing secrets | `php scripts/iskcon-production-readiness.php --env-file /private/path/.env.production` |
+| `iskcon-production-generate-secrets.sh` | Create non-overwriting production secret files and an age backup identity | `./scripts/iskcon-production-generate-secrets.sh /private/secret/path` |
+| `iskcon-production-prepare-directories.sh` | Create narrow private state and backup directories | `./scripts/iskcon-production-prepare-directories.sh /state/path /backup/path` |
+| `iskcon-production-backup.sh` | Create a checksummed age-encrypted database and private-state backup | `./scripts/iskcon-production-backup.sh /private/path/.env.production` |
+| `iskcon-production-restore-rehearsal.sh` | Verify an encrypted backup in an isolated temporary database | `./scripts/iskcon-production-restore-rehearsal.sh /private/path/.env.production /backup/file.age` |
+| `iskcon-production-healthcheck.sh` | Check CRM, intake, and campaign health locally or over trusted HTTPS | `./scripts/iskcon-production-healthcheck.sh /private/path/.env.production [--local]` |
 
 ---
 

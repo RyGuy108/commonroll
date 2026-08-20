@@ -95,7 +95,7 @@ preview. The resulting person should show the six ISKCON custom fields.
   import.
 - [ ] Use trusted HTTPS for both hosts and a unique shared key stored in both
   secret managers.
-- [ ] Package, scan, checksum, approve, and install plugin version `1.1.0`.
+- [ ] Package, scan, checksum, approve, and install plugin version `1.1.1`.
 - [ ] Approve retention, backup, restore, correction, and deletion procedures
   for submissions, decisions, and import receipts.
 - [ ] Test create, single-match link, name warning, multi-person conflict,

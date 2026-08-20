@@ -1,0 +1,38 @@
+ARG PHP_VERSION=8.4
+FROM php:${PHP_VERSION}-apache AS service-base
+
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+    && a2enmod headers remoteip rewrite \
+    && rm -rf /var/lib/apt/lists/* \
+    && mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
+    && { \
+        echo 'expose_php = Off'; \
+        echo 'display_errors = Off'; \
+        echo 'log_errors = On'; \
+        echo 'memory_limit = 128M'; \
+        echo 'post_max_size = 128K'; \
+        echo 'upload_max_filesize = 128K'; \
+        echo 'session.cookie_httponly = 1'; \
+        echo 'session.cookie_secure = 1'; \
+        echo 'session.cookie_samesite = Lax'; \
+    } > "$PHP_INI_DIR/conf.d/iskcon-production.ini"
+
+COPY deploy/production/apache-service.conf /etc/apache2/sites-available/000-default.conf
+COPY deploy/production/service-entrypoint.sh /usr/local/bin/iskcon-service-entrypoint
+RUN chmod 0555 /usr/local/bin/iskcon-service-entrypoint
+
+FROM service-base AS intake
+COPY integrations/shared /opt/iskcon/shared
+COPY integrations/public-intake /opt/iskcon/current
+RUN find /opt/iskcon -type d -exec chmod 0555 {} + \
+    && find /opt/iskcon -type f -exec chmod 0444 {} +
+ENTRYPOINT ["iskcon-service-entrypoint"]
+CMD ["apache2-foreground"]
+
+FROM service-base AS campaigns
+COPY integrations/shared /opt/iskcon/shared
+COPY integrations/communication-approval /opt/iskcon/current
+RUN find /opt/iskcon -type d -exec chmod 0555 {} + \
+    && find /opt/iskcon -type f -exec chmod 0444 {} +
+ENTRYPOINT ["iskcon-service-entrypoint"]
+CMD ["apache2-foreground"]

@@ -105,3 +105,7 @@ consent-aware email and WhatsApp audience preparation.
 See [Phase 7 implementation](docs/iskcon-round-rock/PHASE_7.md) for immutable
 message drafts, separate approval, audit history, and fresh-consent export
 checks.
+
+See [Phase 8 implementation](docs/iskcon-round-rock/PHASE_8.md) for the
+provider-neutral production stack, file-mounted secrets, health checks,
+encrypted backups, isolated restore rehearsal, and live-deployment gate.

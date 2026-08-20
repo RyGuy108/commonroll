@@ -25,3 +25,6 @@ It does not send email or WhatsApp messages and has no provider credentials.
 Production must use trusted HTTPS URLs, a unique secret of at least 32 random
 characters stored outside Git, independently nominated coordinator and
 approver accounts, protected backups, and an approved retention policy.
+Set the secret through `ISKCON_CAMPAIGN_SSO_KEY_FILE` in production; the direct
+`ISKCON_CAMPAIGN_SSO_KEY` variable remains available for local development, but
+both forms must never be configured together.

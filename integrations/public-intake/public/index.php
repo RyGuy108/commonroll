@@ -20,9 +20,11 @@ use function Iskcon\PublicIntake\reviewStatusForSubmission;
 use function Iskcon\PublicIntake\reviewWorkflowStatusForSubmission;
 use function Iskcon\PublicIntake\verifyContactImportReceiptAssertion;
 use function Iskcon\PublicIntake\verifyReviewAssertion;
+use function Iskcon\Shared\readSecret;
 
 require dirname(__DIR__) . '/src/Intake.php';
 require dirname(__DIR__) . '/src/Review.php';
+require dirname(__DIR__, 2) . '/shared/Secrets.php';
 
 $route = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
 $staticFile = __DIR__ . $route;
@@ -43,8 +45,16 @@ $reviewNoncePath = getenv('ISKCON_REVIEW_NONCE_PATH')
     ?: $projectRoot . '/.local/public-intake/review-nonces.json';
 $importReceiptPath = getenv('ISKCON_IMPORT_RECEIPTS_PATH')
     ?: $projectRoot . '/.local/public-intake/import-receipts.jsonl';
-$hashKey = getenv('ISKCON_INTAKE_HASH_KEY') ?: 'local-development-key-change-before-production';
-$reviewKey = (string) getenv('ISKCON_REVIEW_SSO_KEY');
+try {
+    $hashKey = readSecret('ISKCON_INTAKE_HASH_KEY') ?: 'local-development-key-change-before-production';
+    $reviewKey = readSecret('ISKCON_REVIEW_SSO_KEY');
+} catch (RuntimeException $error) {
+    error_log('Intake secret configuration rejected: ' . $error->getMessage());
+    sendJson(503, [
+        'status' => 'unavailable',
+        'message' => 'The intake service is not configured.',
+    ]);
+}
 $crmReviewUrl = trim((string) (getenv('ISKCON_REVIEW_CRM_URL')
     ?: 'https://iskcon-round-rock-crm.ddev.site/plugins/iskcon-intake-review/launch'));
 $crmReviewScheme = strtolower((string) parse_url($crmReviewUrl, PHP_URL_SCHEME));
@@ -90,7 +100,7 @@ if ($isProduction) {
     header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
 }
 
-if ($isProduction && strlen($hashKey) < 32) {
+if ($isProduction && (strlen($hashKey) < 32 || strlen($reviewKey) < 32)) {
     sendJson(503, [
         'status' => 'unavailable',
         'message' => 'The intake service is not configured.',

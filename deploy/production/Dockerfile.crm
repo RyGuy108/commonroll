@@ -1,0 +1,82 @@
+ARG PHP_VERSION=8.4
+
+FROM php:${PHP_VERSION}-apache AS crm-runtime-base
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        curl \
+        gettext \
+        git \
+        libcurl4-openssl-dev \
+        libfreetype6-dev \
+        libicu-dev \
+        libjpeg62-turbo-dev \
+        libonig-dev \
+        libpng-dev \
+        libsodium-dev \
+        libxml2-dev \
+        libzip-dev \
+        unzip \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install -j"$(nproc)" \
+        bcmath curl exif gd gettext intl mbstring mysqli opcache pdo_mysql sodium xml zip \
+    && a2enmod headers remoteip rewrite \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
+    && { \
+        echo 'expose_php = Off'; \
+        echo 'display_errors = Off'; \
+        echo 'log_errors = On'; \
+        echo 'memory_limit = 256M'; \
+        echo 'post_max_size = 100M'; \
+        echo 'upload_max_filesize = 100M'; \
+        echo 'session.cookie_httponly = 1'; \
+        echo 'session.cookie_secure = 1'; \
+        echo 'session.cookie_samesite = Lax'; \
+    } > "$PHP_INI_DIR/conf.d/iskcon-production.ini"
+
+COPY docker/apache/default.conf /etc/apache2/apache2.conf
+COPY deploy/production/apache-production.conf /etc/apache2/conf-available/iskcon-production.conf
+RUN a2enconf iskcon-production
+
+FROM crm-runtime-base AS crm-php-build
+COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+WORKDIR /build
+COPY src /build/src
+COPY orm /build/orm
+RUN cd /build/src \
+    && composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+
+FROM node:24-bookworm-slim AS crm-frontend-build
+WORKDIR /build
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY . /build
+RUN npm run build:frontend
+
+FROM node:24-bookworm-slim AS crm-assemble
+WORKDIR /build
+COPY --from=crm-php-build /build/src /build/src
+COPY --from=crm-frontend-build /build/src/skin /build/src/skin
+COPY --from=crm-frontend-build /build/src/locale/vendor /build/src/locale/vendor
+COPY deploy/production/crm-health.php /build/src/healthz.php
+COPY scripts/generate-signatures-node.js /build/scripts/generate-signatures-node.js
+COPY package.json /build/package.json
+RUN node /build/scripts/generate-signatures-node.js
+
+FROM crm-runtime-base AS production
+COPY --from=crm-assemble --chown=root:root /build/src /var/www/html
+COPY deploy/production/Config.production.php /var/www/html/Include/Config.php
+COPY deploy/production/crm-entrypoint.sh /usr/local/bin/iskcon-crm-entrypoint
+COPY src/Images/Person/.htaccess /usr/local/share/iskcon/person-images.htaccess
+COPY src/Images/Family/.htaccess /usr/local/share/iskcon/family-images.htaccess
+COPY deploy/production/access-deny.htaccess /usr/local/share/iskcon/logs.htaccess
+COPY deploy/production/access-deny.htaccess /usr/local/share/iskcon/attachments.htaccess
+COPY src/plugins/community/.htaccess /usr/local/share/iskcon/community-plugins.htaccess
+RUN chmod 0555 /usr/local/bin/iskcon-crm-entrypoint \
+    && find /var/www/html -type d -exec chmod 0555 {} + \
+    && find /var/www/html -type f -exec chmod 0444 {} +
+
+EXPOSE 80
+ENTRYPOINT ["iskcon-crm-entrypoint"]
+CMD ["apache2-foreground"]

@@ -23,8 +23,9 @@ overriding another person's declined or unknown choice.
   person/user IDs nominated to create campaigns and preview audiences.
 - `ISKCON_COMMUNICATION_APPROVER_USER_IDS`: comma-separated ChurchCRM
   person/user IDs nominated to approve or reject submitted campaigns.
-- `ISKCON_CAMPAIGN_SSO_KEY`: shared secret of at least 32 characters used only
-  for short-lived, signed browser handoffs.
+- `ISKCON_CAMPAIGN_SSO_KEY` or `ISKCON_CAMPAIGN_SSO_KEY_FILE`: shared secret of
+  at least 32 characters used only for short-lived signed browser handoffs;
+  production should use the mounted file form.
 - `ISKCON_CAMPAIGN_URL`: safe URL of the campaign-service sign-on endpoint.
 - `ISKCON_CAMPAIGN_DRAFT_URL`: safe URL of the campaign draft-import endpoint.
 

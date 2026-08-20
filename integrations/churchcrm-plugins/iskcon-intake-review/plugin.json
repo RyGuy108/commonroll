@@ -2,7 +2,7 @@
   "id": "iskcon-intake-review",
   "name": "ISKCON Website Signup Review",
   "description": "Allows nominated ChurchCRM users to review and safely import approved website signups.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": "ISKCON of Round Rock",
   "type": "community",
   "minimumCRMVersion": "7.6.1",

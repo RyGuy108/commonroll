@@ -23,19 +23,20 @@ ChurchCRM authentication and storage.
 | Variable | Required in production | Purpose |
 | --- | --- | --- |
 | `ISKCON_INTAKE_ENV` | Yes | Set to `production` to enforce production checks |
-| `ISKCON_INTAKE_HASH_KEY` | Yes | Secret used for contact fingerprints and rate-limit identifiers |
+| `ISKCON_INTAKE_HASH_KEY` or `ISKCON_INTAKE_HASH_KEY_FILE` | Yes | Secret or mounted secret-file path used for contact fingerprints and rate-limit identifiers |
 | `ISKCON_INTAKE_ALLOWED_ORIGINS` | Yes | Comma-separated browser origin allowlist |
 | `ISKCON_INTAKE_STORAGE_PATH` | Recommended | Private JSONL queue path outside the web root |
 | `ISKCON_INTAKE_RATE_LIMIT_PATH` | Recommended | Private rate-limit state path outside the web root |
-| `ISKCON_REVIEW_SSO_KEY` | Yes | Shared random key for short-lived ChurchCRM assertions |
+| `ISKCON_REVIEW_SSO_KEY` or `ISKCON_REVIEW_SSO_KEY_FILE` | Yes | Shared random key or mounted secret-file path for short-lived ChurchCRM assertions |
 | `ISKCON_REVIEW_DECISIONS_PATH` | Recommended | Private append-only review decision log |
 | `ISKCON_REVIEW_NONCE_PATH` | Recommended | Private replay-protection state |
 | `ISKCON_REVIEW_CRM_URL` | Yes | Trusted ChurchCRM launch URL shown on access messages |
 | `ISKCON_REVIEW_CRM_IMPORT_URL` | Yes | Trusted ChurchCRM approved-contact preview URL |
 | `ISKCON_IMPORT_RECEIPTS_PATH` | Recommended | Private append-only ChurchCRM link log |
 
-Production refuses to start intake requests when the hash key is shorter than
-32 characters. Do not commit the key or either private data file.
+Production refuses to start intake requests when the hash key or review key is
+shorter than 32 characters. If a `_FILE` variable is used, do not also set its
+direct variable. Do not commit keys or private data files.
 
 ## Local commands
 

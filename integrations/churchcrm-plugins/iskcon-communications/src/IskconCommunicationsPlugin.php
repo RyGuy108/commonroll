@@ -408,7 +408,32 @@ final class IskconCommunicationsPlugin extends AbstractPlugin
 
     private function campaignKey(): string
     {
-        return (string) getenv('ISKCON_CAMPAIGN_SSO_KEY');
+        return $this->secretValue('ISKCON_CAMPAIGN_SSO_KEY');
+    }
+
+    private function secretValue(string $name): string
+    {
+        $directValue = trim((string) getenv($name));
+        $file = trim((string) getenv($name . '_FILE'));
+        if ($directValue !== '' && $file !== '') {
+            return '';
+        }
+        if ($file === '') {
+            return $directValue;
+        }
+        if (!is_file($file) || !is_readable($file)) {
+            return '';
+        }
+        $size = filesize($file);
+        if (!is_int($size) || $size < 1 || $size > 8192) {
+            return '';
+        }
+        $value = file_get_contents($file);
+        if (!is_string($value) || str_contains($value, "\0")) {
+            return '';
+        }
+
+        return trim($value);
     }
 
     private function campaignEndpoint(): ?string

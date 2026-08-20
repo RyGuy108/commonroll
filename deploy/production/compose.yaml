@@ -1,0 +1,208 @@
+services:
+  database:
+    image: ${MARIADB_IMAGE:-mariadb:10.11}
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: ${CHURCHCRM_DB_NAME:-churchcrm}
+      MARIADB_USER: ${CHURCHCRM_DB_USER:-churchcrm}
+      MARIADB_PASSWORD_FILE: /run/secrets/churchcrm_db_password
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+    secrets:
+      - churchcrm_db_password
+      - mysql_root_password
+    volumes:
+      - churchcrm_database:/var/lib/mysql
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+  crm:
+    image: ${CHURCHCRM_IMAGE:-iskcon-round-rock/churchcrm:phase-8}
+    build:
+      context: ../..
+      dockerfile: deploy/production/Dockerfile.crm
+    restart: unless-stopped
+    environment:
+      CHURCHCRM_DB_HOST: database
+      CHURCHCRM_DB_PORT: "3306"
+      CHURCHCRM_DB_NAME: ${CHURCHCRM_DB_NAME:-churchcrm}
+      CHURCHCRM_DB_USER: ${CHURCHCRM_DB_USER:-churchcrm}
+      CHURCHCRM_DB_PASSWORD_FILE: /run/secrets/churchcrm_db_password
+      CHURCHCRM_PRIMARY_URL: https://${CRM_DOMAIN:?Set CRM_DOMAIN}/
+      ISKCON_INTAKE_ENV: production
+      ISKCON_REVIEW_ALLOWED_USER_IDS: ${ISKCON_REVIEW_ALLOWED_USER_IDS:?Set reviewer nominees}
+      ISKCON_REVIEW_SSO_KEY_FILE: /run/secrets/review_sso_key
+      ISKCON_REVIEW_URL: https://${INTAKE_DOMAIN:?Set INTAKE_DOMAIN}/admin/sso
+      ISKCON_REVIEW_CRM_URL: https://${CRM_DOMAIN}/plugins/iskcon-intake-review/launch
+      ISKCON_REVIEW_CRM_IMPORT_URL: https://${CRM_DOMAIN}/plugins/iskcon-intake-review/import/preview
+      ISKCON_COMMUNICATION_ALLOWED_USER_IDS: ${ISKCON_COMMUNICATION_ALLOWED_USER_IDS:?Set coordinator nominees}
+      ISKCON_COMMUNICATION_APPROVER_USER_IDS: ${ISKCON_COMMUNICATION_APPROVER_USER_IDS:?Set approver nominees}
+      ISKCON_CAMPAIGN_ENV: production
+      ISKCON_CAMPAIGN_SSO_KEY_FILE: /run/secrets/campaign_sso_key
+      ISKCON_CAMPAIGN_URL: https://${CAMPAIGN_DOMAIN:?Set CAMPAIGN_DOMAIN}/admin/sso
+      ISKCON_CAMPAIGN_DRAFT_URL: https://${CAMPAIGN_DOMAIN}/admin/campaigns/import
+      ISKCON_CAMPAIGN_CRM_URL: https://${CRM_DOMAIN}/plugins/iskcon-communications/campaigns/launch
+      ISKCON_CAMPAIGN_CRM_DRAFT_URL: https://${CRM_DOMAIN}/plugins/iskcon-communications/audiences
+      ISKCON_CAMPAIGN_CRM_EXPORT_URL: https://${CRM_DOMAIN}/plugins/iskcon-communications/campaigns/export
+    secrets:
+      - churchcrm_db_password
+      - review_sso_key
+      - campaign_sso_key
+    ports:
+      - 127.0.0.1:${CRM_HTTP_PORT:-8080}:80
+    volumes:
+      - ${STATE_DIR:?Set an absolute STATE_DIR}/crm/person-images:/var/www/html/Images/Person
+      - ${STATE_DIR}/crm/family-images:/var/www/html/Images/Family
+      - ${STATE_DIR}/crm/logs:/var/www/html/logs
+      - ${STATE_DIR}/crm/attachments:/var/www/html/tmp_attach
+      - ${STATE_DIR}/crm/community-plugins:/var/www/html/plugins/community
+    tmpfs:
+      - /tmp:mode=1777
+      - /run:mode=0755
+      - /var/lock/apache2:mode=0755
+    read_only: true
+    networks:
+      - crm-edge
+      - data
+    depends_on:
+      database:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "5", "http://127.0.0.1/healthz.php"]
+      interval: 30s
+      timeout: 8s
+      retries: 5
+      start_period: 45s
+    security_opt:
+      - no-new-privileges:true
+
+  intake:
+    image: ${INTAKE_IMAGE:-iskcon-round-rock/public-intake:phase-8}
+    build:
+      context: ../..
+      dockerfile: deploy/production/Dockerfile.services
+      target: intake
+    restart: unless-stopped
+    environment:
+      ISKCON_INTAKE_ENV: production
+      ISKCON_INTAKE_HASH_KEY_FILE: /run/secrets/intake_hash_key
+      ISKCON_INTAKE_ALLOWED_ORIGINS: ${ISKCON_INTAKE_ALLOWED_ORIGINS:?Set HTTPS website origins}
+      ISKCON_INTAKE_STORAGE_PATH: /var/lib/iskcon/intake/submissions.jsonl
+      ISKCON_INTAKE_RATE_LIMIT_PATH: /var/lib/iskcon/intake/rate-limits.json
+      ISKCON_REVIEW_SSO_KEY_FILE: /run/secrets/review_sso_key
+      ISKCON_REVIEW_DECISIONS_PATH: /var/lib/iskcon/intake/review-decisions.jsonl
+      ISKCON_REVIEW_NONCE_PATH: /var/lib/iskcon/intake/review-nonces.json
+      ISKCON_IMPORT_RECEIPTS_PATH: /var/lib/iskcon/intake/import-receipts.jsonl
+      ISKCON_REVIEW_CRM_URL: https://${CRM_DOMAIN:?Set CRM_DOMAIN}/plugins/iskcon-intake-review/launch
+      ISKCON_REVIEW_CRM_IMPORT_URL: https://${CRM_DOMAIN}/plugins/iskcon-intake-review/import/preview
+    secrets:
+      - intake_hash_key
+      - review_sso_key
+    ports:
+      - 127.0.0.1:${INTAKE_HTTP_PORT:-8081}:80
+    volumes:
+      - ${STATE_DIR:?Set an absolute STATE_DIR}/intake:/var/lib/iskcon/intake
+    tmpfs:
+      - /tmp:mode=1777
+      - /run:mode=0755
+      - /var/lock/apache2:mode=0755
+    read_only: true
+    networks:
+      - intake-edge
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "5", "http://127.0.0.1/api/v1/health"]
+      interval: 30s
+      timeout: 8s
+      retries: 5
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+
+  campaigns:
+    image: ${CAMPAIGN_IMAGE:-iskcon-round-rock/communication-approval:phase-8}
+    build:
+      context: ../..
+      dockerfile: deploy/production/Dockerfile.services
+      target: campaigns
+    restart: unless-stopped
+    environment:
+      ISKCON_CAMPAIGN_ENV: production
+      ISKCON_CAMPAIGN_SSO_KEY_FILE: /run/secrets/campaign_sso_key
+      ISKCON_CAMPAIGN_STORAGE_PATH: /var/lib/iskcon/campaigns/events.jsonl
+      ISKCON_CAMPAIGN_NONCE_PATH: /var/lib/iskcon/campaigns/nonces.json
+      ISKCON_CAMPAIGN_CRM_URL: https://${CRM_DOMAIN:?Set CRM_DOMAIN}/plugins/iskcon-communications/campaigns/launch
+      ISKCON_CAMPAIGN_CRM_DRAFT_URL: https://${CRM_DOMAIN}/plugins/iskcon-communications/audiences
+      ISKCON_CAMPAIGN_CRM_EXPORT_URL: https://${CRM_DOMAIN}/plugins/iskcon-communications/campaigns/export
+    secrets:
+      - campaign_sso_key
+    ports:
+      - 127.0.0.1:${CAMPAIGN_HTTP_PORT:-8082}:80
+    volumes:
+      - ${STATE_DIR:?Set an absolute STATE_DIR}/campaigns:/var/lib/iskcon/campaigns
+    tmpfs:
+      - /tmp:mode=1777
+      - /run:mode=0755
+      - /var/lock/apache2:mode=0755
+    read_only: true
+    networks:
+      - campaign-edge
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "5", "http://127.0.0.1/health"]
+      interval: 30s
+      timeout: 8s
+      retries: 5
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+
+  restore-database:
+    profiles: [restore]
+    image: ${MARIADB_IMAGE:-mariadb:10.11}
+    environment:
+      MARIADB_DATABASE: restore_verify
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+    secrets:
+      - mysql_root_password
+    tmpfs:
+      - /var/lib/mysql:mode=0700
+    networks:
+      - restore
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    security_opt:
+      - no-new-privileges:true
+
+secrets:
+  churchcrm_db_password:
+    file: ${SECRET_DIR:?Set an absolute SECRET_DIR}/churchcrm_db_password
+  mysql_root_password:
+    file: ${SECRET_DIR}/mysql_root_password
+  intake_hash_key:
+    file: ${SECRET_DIR}/intake_hash_key
+  review_sso_key:
+    file: ${SECRET_DIR}/review_sso_key
+  campaign_sso_key:
+    file: ${SECRET_DIR}/campaign_sso_key
+
+volumes:
+  churchcrm_database:
+
+networks:
+  crm-edge:
+  intake-edge:
+  campaign-edge:
+  data:
+    internal: true
+  restore:
+    internal: true

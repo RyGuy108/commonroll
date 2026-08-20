@@ -9,8 +9,10 @@ use Iskcon\CommunicationApproval\JsonNonceStore;
 
 use function Iskcon\CommunicationApproval\createApprovedExportClaims;
 use function Iskcon\CommunicationApproval\verifyCampaignClaims;
+use function Iskcon\Shared\readSecret;
 
 require dirname(__DIR__) . '/src/Campaigns.php';
+require dirname(__DIR__, 2) . '/shared/Secrets.php';
 
 $route = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
 $staticFile = __DIR__ . $route;
@@ -25,7 +27,12 @@ $campaignPath = getenv('ISKCON_CAMPAIGN_STORAGE_PATH')
     ?: $projectRoot . '/.local/communication-campaigns/events.jsonl';
 $noncePath = getenv('ISKCON_CAMPAIGN_NONCE_PATH')
     ?: $projectRoot . '/.local/communication-campaigns/nonces.json';
-$campaignKey = (string) getenv('ISKCON_CAMPAIGN_SSO_KEY');
+try {
+    $campaignKey = readSecret('ISKCON_CAMPAIGN_SSO_KEY');
+} catch (RuntimeException $error) {
+    error_log('Campaign secret configuration rejected: ' . $error->getMessage());
+    campaignUnavailable();
+}
 $crmLaunchUrl = safeCampaignUrl(
     (string) getenv('ISKCON_CAMPAIGN_CRM_URL'),
     $isProduction,
@@ -44,6 +51,9 @@ $crmExportUrl = safeCampaignUrl(
 $crmOrigin = campaignOrigin($crmLaunchUrl);
 if ($crmOrigin !== campaignOrigin($crmDraftUrl) || $crmOrigin !== campaignOrigin($crmExportUrl)) {
     throw new RuntimeException('The configured ChurchCRM campaign URLs must share one trusted origin.');
+}
+if ($isProduction && strlen($campaignKey) < 32) {
+    campaignUnavailable();
 }
 
 header_remove('X-Powered-By');
@@ -70,6 +80,18 @@ if ($route === '/health' && $method === 'GET') {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
     echo json_encode(['status' => 'ok'], JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+function campaignUnavailable(): never
+{
+    header_remove('X-Powered-By');
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: no-referrer');
+    http_response_code(503);
+    echo json_encode(['status' => 'unavailable'], JSON_UNESCAPED_SLASHES);
     exit;
 }
 

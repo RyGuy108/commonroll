@@ -1,0 +1,21 @@
+{
+    email {$ACME_EMAIL}
+}
+
+{$CRM_DOMAIN} {
+    encode zstd gzip
+    header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    reverse_proxy 127.0.0.1:{$CRM_HTTP_PORT:8080}
+}
+
+{$INTAKE_DOMAIN} {
+    encode zstd gzip
+    header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    reverse_proxy 127.0.0.1:{$INTAKE_HTTP_PORT:8081}
+}
+
+{$CAMPAIGN_DOMAIN} {
+    encode zstd gzip
+    header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    reverse_proxy 127.0.0.1:{$CAMPAIGN_HTTP_PORT:8082}
+}

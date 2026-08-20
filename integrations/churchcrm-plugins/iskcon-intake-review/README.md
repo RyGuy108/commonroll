@@ -20,7 +20,8 @@ contact data.
 
 ## Server configuration
 
-- `ISKCON_REVIEW_SSO_KEY`: shared random secret of at least 32 bytes.
+- `ISKCON_REVIEW_SSO_KEY` or `ISKCON_REVIEW_SSO_KEY_FILE`: shared random secret
+  of at least 32 bytes; production should use the mounted file form.
 - `ISKCON_REVIEW_URL`: absolute HTTPS URL of the review service SSO endpoint.
 - `ISKCON_REVIEW_ALLOWED_USER_IDS`: comma-separated nominated ChurchCRM
   person/user IDs.

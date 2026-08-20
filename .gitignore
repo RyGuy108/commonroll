@@ -70,3 +70,8 @@ knowledge-vault/.obsidian/plugins/
 # ISKCON Round Rock operational data. Real contact exports, normalized files,
 # review reports, and access nominations must never be committed.
 .local/
+
+# Production deployment values and generated backups are server-local only.
+deploy/production/.env.production
+deploy/production/secrets/
+deploy/production/backups/

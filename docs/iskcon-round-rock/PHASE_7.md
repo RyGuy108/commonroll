@@ -120,7 +120,7 @@ data. Production nominations and secrets must be set outside source control.
 - [ ] Protect, back up, restore-test, retain, and eventually dispose of the
   campaign audit log under an approved policy.
 - [ ] Package, scan, checksum, approve, and install community plugin version
-  `1.1.0`.
+  `1.1.1`.
 - [ ] Test nomination removal, session expiry, CSRF, handoff replay,
   self-approval denial, rejection, post-approval consent withdrawal,
   Do Not Email changes, deactivated families, and audit logging with sanitized

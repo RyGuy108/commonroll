@@ -2,7 +2,7 @@
   "id": "iskcon-communications",
   "name": "ISKCON Communication Campaigns",
   "description": "Builds consent-aware email and WhatsApp campaigns with separate coordinator and approver nominations.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": "ISKCON of Round Rock",
   "type": "community",
   "minimumCRMVersion": "7.6.1",
