@@ -48,6 +48,12 @@ The Phase 3 public intake preview runs separately at:
 https://iskcon-round-rock-crm.ddev.site:8082
 ```
 
+The Phase 7 private communication-approval area runs separately at:
+
+```text
+https://iskcon-round-rock-crm.ddev.site:8084
+```
+
 The development database contains sample data. Never place real congregation,
 contact, donation, or pastoral data in the local development environment.
 
@@ -95,3 +101,7 @@ one-contact-at-a-time duplicate checking and approved-contact import.
 
 See [Phase 6 implementation](docs/iskcon-round-rock/PHASE_6.md) for nominated,
 consent-aware email and WhatsApp audience preparation.
+
+See [Phase 7 implementation](docs/iskcon-round-rock/PHASE_7.md) for immutable
+message drafts, separate approval, audit history, and fresh-consent export
+checks.

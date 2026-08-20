@@ -22,6 +22,17 @@ self-service only, or wait for a separate limited portal.
 | Event coordinator | Add/edit and full-directory view | Manage | Manage | No | No | No | No | Yes |
 | Member self-service | Own family only | No | No | No | No | No | No | Optional later phase |
 
+## Application-specific nominations
+
+These roles are enforced separately from the native ChurchCRM flags above.
+Administrator status never grants them automatically.
+
+| Role | Access | Sensitive action | Separation rule |
+| --- | --- | --- | --- |
+| Website-signup reviewer | Private website submission queue | Approve/hold and, with Add Records, import one contact | Separate nomination list |
+| Communication coordinator | Consent-aware audience preview and own campaign drafts | Export own campaign only after approval and a fresh consent match | Cannot approve own campaign |
+| Communication approver | Submitted message, audience metadata, and audit status | Approve or reject immutable campaign | Must be a different user from creator |
+
 The machine-readable mapping is in `config/iskcon/access-profiles.json`.
 
 ## Nomination workflow

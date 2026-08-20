@@ -12,6 +12,7 @@ use ChurchCRM\Plugin\AbstractPlugin;
 use ChurchCRM\Service\PersonService;
 use ChurchCRM\Utils\LoggerUtils;
 use RuntimeException;
+use Throwable;
 
 final class IskconCommunicationsPlugin extends AbstractPlugin
 {
@@ -49,14 +50,14 @@ final class IskconCommunicationsPlugin extends AbstractPlugin
 
     public function getName(): string
     {
-        return dgettext('iskcon-communications', 'ISKCON Communication Audiences');
+        return dgettext('iskcon-communications', 'ISKCON Communication Campaigns');
     }
 
     public function getDescription(): string
     {
         return dgettext(
             'iskcon-communications',
-            'Builds consent-aware email and WhatsApp audiences for nominated coordinators.'
+            'Builds consent-aware campaigns with separate coordinator and approver nominations.'
         );
     }
 
@@ -66,10 +67,19 @@ final class IskconCommunicationsPlugin extends AbstractPlugin
 
     public function isConfigured(): bool
     {
-        return $this->nominatedUserIds() !== [];
+        return $this->coordinatorUserIds() !== []
+            && $this->approverUserIds() !== []
+            && strlen($this->campaignKey()) >= 32
+            && $this->campaignEndpoint() !== null
+            && $this->safeEndpoint(trim((string) getenv('ISKCON_CAMPAIGN_DRAFT_URL'))) !== null;
     }
 
     public function canCurrentUserManage(): bool
+    {
+        return $this->canCurrentUserCoordinate();
+    }
+
+    public function canCurrentUserCoordinate(): bool
     {
         if (!$this->isConfigured()) {
             return false;
@@ -77,25 +87,155 @@ final class IskconCommunicationsPlugin extends AbstractPlugin
 
         try {
             $userId = (int) AuthenticationManager::getCurrentUser()->getId();
-        } catch (\Throwable) {
+        } catch (Throwable) {
             return false;
         }
 
-        return in_array($userId, $this->nominatedUserIds(), true);
+        return in_array($userId, $this->coordinatorUserIds(), true);
+    }
+
+    public function canCurrentUserApprove(): bool
+    {
+        if (!$this->isConfigured()) {
+            return false;
+        }
+        try {
+            return in_array($this->currentUserId(), $this->approverUserIds(), true);
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    public function canCurrentUserAccessCampaigns(): bool
+    {
+        return $this->canCurrentUserCoordinate() || $this->canCurrentUserApprove();
     }
 
     public function getMenuItems(): array
     {
-        if (!$this->isEnabled() || !$this->canCurrentUserManage()) {
+        if (!$this->isEnabled() || !$this->canCurrentUserAccessCampaigns()) {
             return [];
         }
 
         return [[
             'parent' => 'people',
-            'label' => dgettext('iskcon-communications', 'Communication audiences'),
-            'url' => 'plugins/iskcon-communications/audiences',
+            'label' => dgettext('iskcon-communications', 'Communication campaigns'),
+            'url' => 'plugins/iskcon-communications/campaigns/launch',
             'icon' => 'fa-users-viewfinder',
         ]];
+    }
+
+    public function getCampaignEndpoint(): string
+    {
+        $endpoint = $this->campaignEndpoint();
+        if ($endpoint === null) {
+            throw new RuntimeException('The campaign approval service is unavailable.');
+        }
+        return $endpoint;
+    }
+
+    public function getCampaignDraftEndpoint(): string
+    {
+        $configured = trim((string) getenv('ISKCON_CAMPAIGN_DRAFT_URL'));
+        $endpoint = $this->safeEndpoint($configured);
+        if ($endpoint === null) {
+            throw new RuntimeException('The campaign draft service is unavailable.');
+        }
+        return $endpoint;
+    }
+
+    public function createCampaignAccessAssertion(?int $now = null): string
+    {
+        if (!$this->canCurrentUserAccessCampaigns()) {
+            throw new RuntimeException('The current user is not nominated for communication campaigns.');
+        }
+        $issuedAt = $now ?? time();
+        return CampaignApproval::sign([
+            'v' => 1,
+            'iss' => 'iskcon-round-rock-crm',
+            'aud' => 'iskcon-communication-campaigns',
+            'scope' => 'campaign-access',
+            'sub' => (string) $this->currentUserId(),
+            'roles' => $this->currentUserRoles(),
+            'iat' => $issuedAt,
+            'exp' => $issuedAt + 60,
+            'jti' => bin2hex(random_bytes(16)),
+        ], $this->campaignKey());
+    }
+
+    /** @param array<string, mixed> $audience */
+    public function createCampaignDraftAssertion(
+        array $audience,
+        string $title,
+        string $message,
+        ?int $now = null
+    ): string {
+        if (!$this->canCurrentUserCoordinate()) {
+            throw new RuntimeException('The current user is not nominated to create communication campaigns.');
+        }
+        $issuedAt = $now ?? time();
+        return CampaignApproval::sign([
+            'v' => 1,
+            'iss' => 'iskcon-round-rock-crm',
+            'aud' => 'iskcon-communication-campaigns',
+            'scope' => 'campaign-draft',
+            'sub' => (string) $this->currentUserId(),
+            'roles' => $this->currentUserRoles(),
+            'iat' => $issuedAt,
+            'exp' => $issuedAt + 60,
+            'jti' => bin2hex(random_bytes(16)),
+            'campaignId' => self::uuidV4(),
+            'channel' => (string) ($audience['channel'] ?? ''),
+            'interest' => (string) ($audience['interest'] ?? ''),
+            'title' => $title,
+            'message' => $message,
+            'recipientCount' => count(is_array($audience['recipients'] ?? null) ? $audience['recipients'] : []),
+            'audienceFingerprint' => CampaignApproval::audienceFingerprint(
+                is_array($audience['recipients'] ?? null) ? $audience['recipients'] : []
+            ),
+        ], $this->campaignKey());
+    }
+
+    /** @return array<string, mixed> */
+    public function verifyApprovedExportAssertion(string $assertion, ?int $now = null): array
+    {
+        if (!$this->canCurrentUserCoordinate()) {
+            throw new RuntimeException('The current user is not nominated to export approved campaigns.');
+        }
+        $claims = CampaignApproval::verify($assertion, $this->campaignKey());
+        $issuedAt = filter_var($claims['iat'] ?? null, FILTER_VALIDATE_INT);
+        $expiresAt = filter_var($claims['exp'] ?? null, FILTER_VALIDATE_INT);
+        $creatorId = filter_var($claims['sub'] ?? null, FILTER_VALIDATE_INT);
+        $approverId = filter_var($claims['approverId'] ?? null, FILTER_VALIDATE_INT);
+        $recipientCount = filter_var($claims['recipientCount'] ?? null, FILTER_VALIDATE_INT);
+        $timestamp = $now ?? time();
+        if (
+            filter_var($claims['v'] ?? null, FILTER_VALIDATE_INT) !== 1
+            || ($claims['iss'] ?? '') !== 'iskcon-communication-campaigns'
+            || ($claims['aud'] ?? '') !== 'iskcon-round-rock-crm-campaign-export'
+            || ($claims['scope'] ?? '') !== 'approved-export'
+            || !is_int($issuedAt)
+            || !is_int($expiresAt)
+            || !is_int($creatorId)
+            || $creatorId !== $this->currentUserId()
+            || !is_int($approverId)
+            || $approverId < 1
+            || $approverId === $creatorId
+            || !is_int($recipientCount)
+            || $recipientCount < 1
+            || $issuedAt > $timestamp + 30
+            || $expiresAt < $timestamp
+            || $expiresAt <= $issuedAt
+            || $expiresAt - $issuedAt > 180
+            || preg_match('/^[a-f0-9]{32}$/', (string) ($claims['jti'] ?? '')) !== 1
+            || preg_match('/^[a-f0-9-]{36}$/', (string) ($claims['campaignId'] ?? '')) !== 1
+            || preg_match('/^[a-f0-9-]{36}$/', (string) ($claims['approvalEventId'] ?? '')) !== 1
+            || preg_match('/^[a-f0-9]{64}$/', (string) ($claims['audienceFingerprint'] ?? '')) !== 1
+        ) {
+            throw new RuntimeException('The campaign approval is invalid or expired.');
+        }
+
+        return $claims;
     }
 
     /**
@@ -115,17 +255,21 @@ final class IskconCommunicationsPlugin extends AbstractPlugin
         return (new AudienceBuilder())->build($this->loadPeople(), $channel, $interest);
     }
 
-    public function recordExport(string $channel, string $interest, int $recipientCount): void
+    /** @param array<string, mixed> $approval */
+    public function recordApprovedExport(array $approval, int $recipientCount): void
     {
-        if (!$this->canCurrentUserManage()) {
-            throw new RuntimeException('The current user is not nominated to export communication audiences.');
+        if (!$this->canCurrentUserCoordinate()) {
+            throw new RuntimeException('The current user is not nominated to export approved campaigns.');
         }
 
-        LoggerUtils::getAppLogger()->notice('Communication audience exported', [
+        LoggerUtils::getAppLogger()->notice('Approved communication campaign audience exported', [
             'plugin' => $this->getId(),
-            'coordinatorUserId' => (int) AuthenticationManager::getCurrentUser()->getId(),
-            'channel' => $channel,
-            'interest' => $interest,
+            'campaignId' => (string) ($approval['campaignId'] ?? ''),
+            'approvalEventId' => (string) ($approval['approvalEventId'] ?? ''),
+            'coordinatorUserId' => $this->currentUserId(),
+            'approverUserId' => (int) ($approval['approverId'] ?? 0),
+            'channel' => (string) ($approval['channel'] ?? ''),
+            'interest' => (string) ($approval['interest'] ?? ''),
             'recipientCount' => $recipientCount,
         ]);
     }
@@ -216,10 +360,43 @@ final class IskconCommunicationsPlugin extends AbstractPlugin
     }
 
     /** @return int[] */
-    private function nominatedUserIds(): array
+    private function currentUserId(): int
+    {
+        return (int) AuthenticationManager::getCurrentUser()->getId();
+    }
+
+    /** @return string[] */
+    private function currentUserRoles(): array
+    {
+        $roles = [];
+        $userId = $this->currentUserId();
+        if (in_array($userId, $this->coordinatorUserIds(), true)) {
+            $roles[] = 'coordinator';
+        }
+        if (in_array($userId, $this->approverUserIds(), true)) {
+            $roles[] = 'approver';
+        }
+
+        return $roles;
+    }
+
+    /** @return int[] */
+    private function coordinatorUserIds(): array
+    {
+        return $this->nominatedUserIds('ISKCON_COMMUNICATION_ALLOWED_USER_IDS');
+    }
+
+    /** @return int[] */
+    private function approverUserIds(): array
+    {
+        return $this->nominatedUserIds('ISKCON_COMMUNICATION_APPROVER_USER_IDS');
+    }
+
+    /** @return int[] */
+    private function nominatedUserIds(string $environmentName): array
     {
         $ids = [];
-        foreach (explode(',', (string) getenv('ISKCON_COMMUNICATION_ALLOWED_USER_IDS')) as $candidate) {
+        foreach (explode(',', (string) getenv($environmentName)) as $candidate) {
             $candidate = trim($candidate);
             if (preg_match('/^[1-9][0-9]*$/', $candidate) === 1) {
                 $ids[(int) $candidate] = true;
@@ -227,5 +404,39 @@ final class IskconCommunicationsPlugin extends AbstractPlugin
         }
 
         return array_keys($ids);
+    }
+
+    private function campaignKey(): string
+    {
+        return (string) getenv('ISKCON_CAMPAIGN_SSO_KEY');
+    }
+
+    private function campaignEndpoint(): ?string
+    {
+        return $this->safeEndpoint(trim((string) getenv('ISKCON_CAMPAIGN_URL')));
+    }
+
+    private function safeEndpoint(string $endpoint): ?string
+    {
+        $scheme = strtolower((string) parse_url($endpoint, PHP_URL_SCHEME));
+        $isProduction = (getenv('ISKCON_CAMPAIGN_ENV') ?: 'production') === 'production';
+        if (
+            filter_var($endpoint, FILTER_VALIDATE_URL) === false
+            || !in_array($scheme, ['http', 'https'], true)
+            || ($isProduction && $scheme !== 'https')
+        ) {
+            return null;
+        }
+        return $endpoint;
+    }
+
+    private static function uuidV4(): string
+    {
+        $bytes = random_bytes(16);
+        $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40);
+        $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
+        $hex = bin2hex($bytes);
+        return substr($hex, 0, 8) . '-' . substr($hex, 8, 4) . '-' . substr($hex, 12, 4)
+            . '-' . substr($hex, 16, 4) . '-' . substr($hex, 20);
     }
 }

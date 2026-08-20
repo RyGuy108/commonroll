@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 use ChurchCRM\Plugins\IskconCommunications\AudienceBuilder;
 use ChurchCRM\Plugins\IskconCommunications\AudienceConfigurationException;
+use ChurchCRM\Plugins\IskconCommunications\CampaignApproval;
 use ChurchCRM\Plugins\IskconCommunications\IskconCommunicationsPlugin;
+use ChurchCRM\Utils\CSRFUtils;
+use ChurchCRM\Utils\InputUtils;
 use ChurchCRM\Utils\LoggerUtils;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -14,23 +17,26 @@ if ($plugin === null) {
     return;
 }
 
-$escape = static fn (mixed $value): string => htmlspecialchars(
-    (string) $value,
-    ENT_QUOTES | ENT_SUBSTITUTE,
-    'UTF-8'
-);
+$escape = static fn (mixed $value): string => InputUtils::escapeHTML((string) $value);
+$originForUrl = static function (string $url): string {
+    $origin = (string) parse_url($url, PHP_URL_SCHEME) . '://' . (string) parse_url($url, PHP_URL_HOST);
+    $port = parse_url($url, PHP_URL_PORT);
+    return is_int($port) ? $origin . ':' . $port : $origin;
+};
 $renderPage = static function (Response $response, int $status, string $title, string $body): Response {
     $nonce = base64_encode(random_bytes(18));
-    $escapedTitle = htmlspecialchars($title, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-    $escapedNonce = htmlspecialchars($nonce, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $escapedTitle = InputUtils::escapeHTML($title);
+    $escapedNonce = InputUtils::escapeAttribute($nonce);
     $style = 'html{color-scheme:light}body{margin:0;background:#f5f1e8;color:#2b241d;font-family:system-ui,-apple-system,sans-serif}'
         . 'header{background:#722f37;color:#fff;padding:1rem 5vw}header a{color:#fff;text-decoration:none}'
         . 'main{max-width:1180px;margin:auto;padding:2rem 5vw 4rem}h1{margin:.25rem 0}h2{margin-top:2rem}'
         . '.lede{max-width:780px;color:#574b3e}.notice,.error{padding:1rem;border-radius:.55rem;margin:1rem 0}'
         . '.notice{background:#fff7da;border:1px solid #d2a833}.error{background:#ffe8e6;border:1px solid #b7473e}'
-        . '.filters{display:flex;flex-wrap:wrap;gap:1rem;align-items:end;background:#fff;padding:1rem;border-radius:.7rem;box-shadow:0 2px 9px #2b241d18}'
-        . 'label{display:grid;gap:.35rem;font-weight:650}select,button,.button{font:inherit;border-radius:.4rem;padding:.65rem .8rem}'
-        . 'select{min-width:220px;border:1px solid #8b8176;background:#fff}button,.button{border:0;background:#722f37;color:#fff;text-decoration:none;cursor:pointer}'
+        . '.filters,.draft{display:flex;flex-wrap:wrap;gap:1rem;align-items:end;background:#fff;padding:1rem;border-radius:.7rem;box-shadow:0 2px 9px #2b241d18}'
+        . '.draft{display:grid;align-items:stretch}.draft label{width:100%}label{display:grid;gap:.35rem;font-weight:650}'
+        . 'select,input,textarea,button,.button{font:inherit;border-radius:.4rem;padding:.65rem .8rem}'
+        . 'select,input,textarea{border:1px solid #8b8176;background:#fff}select{min-width:220px}textarea{min-height:10rem;resize:vertical}'
+        . 'button,.button{border:0;background:#722f37;color:#fff;text-decoration:none;cursor:pointer;width:max-content}'
         . '.button.secondary{background:#5b5147}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:.8rem;margin:1.25rem 0}'
         . '.card{background:#fff;padding:1rem;border-radius:.6rem;border-left:4px solid #d2a833}.card strong{display:block;font-size:1.55rem}'
         . '.card span{font-size:.85rem;color:#665b50}table{width:100%;border-collapse:collapse;background:#fff;border-radius:.6rem;overflow:hidden}'
@@ -55,12 +61,37 @@ $renderPage = static function (Response $response, int $status, string $title, s
             "default-src 'none'; base-uri 'none'; form-action 'self'; style-src 'nonce-{$nonce}'; frame-ancestors 'none'"
         );
 };
+$renderHandoff = static function (
+    Response $response,
+    string $title,
+    string $message,
+    string $endpoint,
+    string $assertion
+) use ($escape, $originForUrl): Response {
+    $nonce = base64_encode(random_bytes(18));
+    $html = '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        . '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' . $escape($title) . '</title>'
+        . '</head><body><main><h1>' . $escape($title) . '</h1><p>' . $escape($message) . '</p>'
+        . '<form id="campaign-handoff" method="post" action="' . $escape($endpoint) . '">'
+        . '<input type="hidden" name="assertion" value="' . $escape($assertion) . '">'
+        . '<button type="submit">Continue</button></form></main>'
+        . '<script nonce="' . $escape($nonce) . '">document.getElementById("campaign-handoff").submit();</script>'
+        . '</body></html>';
+    $response->getBody()->write($html);
+    return $response
+        ->withHeader('Content-Type', 'text/html; charset=utf-8')
+        ->withHeader('Cache-Control', 'no-store')
+        ->withHeader('Referrer-Policy', 'no-referrer')
+        ->withHeader('X-Content-Type-Options', 'nosniff')
+        ->withHeader(
+            'Content-Security-Policy',
+            "default-src 'none'; base-uri 'none'; form-action " . $originForUrl($endpoint)
+                . "; script-src 'nonce-{$nonce}'; frame-ancestors 'none'"
+        );
+};
 $safeCell = static function (mixed $value): string {
     $cell = trim(is_scalar($value) ? (string) $value : '');
-    if (preg_match('/^\s*[=+\-@]/u', $cell) === 1) {
-        return "'" . $cell;
-    }
-    return $cell;
+    return preg_match('/^\s*[=+\-@]/u', $cell) === 1 ? "'" . $cell : $cell;
 };
 $querySelection = static function (Request $request): array {
     $query = $request->getQueryParams();
@@ -69,7 +100,33 @@ $querySelection = static function (Request $request): array {
         is_string($query['interest'] ?? null) ? strtolower($query['interest']) : 'all',
     ];
 };
-$accessDeniedBody = '<h1>Access denied</h1><p>Your ChurchCRM account has not been nominated to manage communication audiences.</p>';
+$accessDeniedBody = '<h1>Access denied</h1><p>Your ChurchCRM account has not been nominated for this communication role.</p>';
+
+$app->get('/iskcon-communications/campaigns/launch', function (Request $request, Response $response) use (
+    $plugin,
+    $renderHandoff,
+    $renderPage,
+    $accessDeniedBody
+): Response {
+    if (!$plugin->canCurrentUserAccessCampaigns()) {
+        return $renderPage($response, 403, 'Campaign access denied', $accessDeniedBody);
+    }
+    try {
+        return $renderHandoff(
+            $response,
+            'Opening communication campaigns',
+            'Your nominated campaign role is being verified.',
+            $plugin->getCampaignEndpoint(),
+            $plugin->createCampaignAccessAssertion()
+        );
+    } catch (Throwable $error) {
+        LoggerUtils::getAppLogger()->error('Communication campaign launch failed', [
+            'plugin' => $plugin->getId(),
+            'exception' => $error->getMessage(),
+        ]);
+        return $renderPage($response, 503, 'Campaign service unavailable', '<h1>Campaign service unavailable</h1><p class="error">No campaign data was changed. Please try again later.</p>');
+    }
+});
 
 $app->get('/iskcon-communications/audiences', function (Request $request, Response $response) use (
     $plugin,
@@ -78,7 +135,7 @@ $app->get('/iskcon-communications/audiences', function (Request $request, Respon
     $querySelection,
     $accessDeniedBody
 ): Response {
-    if (!$plugin->canCurrentUserManage()) {
+    if (!$plugin->canCurrentUserCoordinate()) {
         return $renderPage($response, 403, 'Communication audience access denied', $accessDeniedBody);
     }
 
@@ -86,40 +143,22 @@ $app->get('/iskcon-communications/audiences', function (Request $request, Respon
     try {
         $audience = $plugin->buildAudience($channel, $interest);
     } catch (InvalidArgumentException $error) {
-        return $renderPage(
-            $response,
-            400,
-            'Invalid audience selection',
-            '<h1>Invalid audience selection</h1><p class="error">' . $escape($error->getMessage()) . '</p>'
-                . '<p><a class="button" href="/plugins/iskcon-communications/audiences">Return to audiences</a></p>'
-        );
+        return $renderPage($response, 400, 'Invalid audience selection', '<h1>Invalid audience selection</h1><p class="error">' . $escape($error->getMessage()) . '</p>');
     } catch (AudienceConfigurationException $error) {
-        return $renderPage(
-            $response,
-            503,
-            'Communication audience unavailable',
-            '<h1>Communication audience unavailable</h1><p class="error">'
-                . $escape($error->getMessage()) . '</p><p>No contact data was exported.</p>'
-        );
+        return $renderPage($response, 503, 'Communication audience unavailable', '<h1>Communication audience unavailable</h1><p class="error">' . $escape($error->getMessage()) . '</p><p>No contact data was exported.</p>');
     } catch (Throwable $error) {
         LoggerUtils::getAppLogger()->error('Communication audience could not be built', [
             'plugin' => $plugin->getId(),
             'exception' => $error->getMessage(),
         ]);
-        return $renderPage(
-            $response,
-            503,
-            'Communication audience unavailable',
-            '<h1>Communication audience unavailable</h1><p class="error">ChurchCRM could not prepare this audience.</p>'
-                . '<p>No contact data was exported.</p>'
-        );
+        return $renderPage($response, 503, 'Communication audience unavailable', '<h1>Communication audience unavailable</h1><p class="error">ChurchCRM could not prepare this audience.</p>');
     }
 
     $summary = $audience['summary'];
     $channelLabel = $channel === 'email' ? 'Email' : 'WhatsApp';
-    $body = '<p><a href="/v2/dashboard">← ChurchCRM dashboard</a></p><h1>Communication audiences</h1>'
-        . '<p class="lede">Prepare a consent-checked list for a coordinator-managed message. This screen does not send anything or connect to an outside provider.</p>'
-        . '<div class="notice"><strong>Privacy checkpoint:</strong> Export only when a specific temple communication is ready. Keep the CSV private, do not upload it to an unapproved service, and delete working copies when finished.</div>'
+    $body = '<p><a href="/plugins/iskcon-communications/campaigns/launch">← Campaigns</a></p><h1>Prepare a campaign</h1>'
+        . '<p class="lede">Select a consent-checked audience, write the exact message, and submit it for approval. This phase does not send anything.</p>'
+        . '<div class="notice"><strong>Two-person checkpoint:</strong> a separately nominated approver must approve this exact message and audience before a private CSV can be created.</div>'
         . '<form class="filters" method="get" action="/plugins/iskcon-communications/audiences">'
         . '<label>Channel<select name="channel">';
     foreach (AudienceBuilder::CHANNELS as $channelOption) {
@@ -130,84 +169,151 @@ $app->get('/iskcon-communications/audiences', function (Request $request, Respon
     $body .= '</select></label><label>Interest<select name="interest">';
     foreach (AudienceBuilder::INTERESTS as $interestValue => $interestLabel) {
         $selected = $interestValue === $interest ? ' selected' : '';
-        $body .= '<option value="' . $escape($interestValue) . '"' . $selected . '>'
-            . $escape($interestLabel) . '</option>';
+        $body .= '<option value="' . $escape($interestValue) . '"' . $selected . '>' . $escape($interestLabel) . '</option>';
     }
     $body .= '</select></label><button type="submit">Build audience</button></form>'
         . '<div class="cards">'
         . '<div class="card"><strong>' . $escape($summary['eligibleRecipients']) . '</strong><span>eligible ' . strtolower($channelLabel) . ' recipients</span></div>'
         . '<div class="card"><strong>' . $escape($summary['representedPeople']) . '</strong><span>represented people</span></div>'
-        . '<div class="card"><strong>' . $escape($summary['consentBlockedRecipients']) . '</strong><span>contact points blocked by consent</span></div>'
-        . '<div class="card"><strong>' . $escape($summary['missingContactPeople']) . '</strong><span>people missing a valid contact</span></div>';
+        . '<div class="card"><strong>' . $escape($summary['consentBlockedRecipients']) . '</strong><span>blocked by consent</span></div>'
+        . '<div class="card"><strong>' . $escape($summary['missingContactPeople']) . '</strong><span>missing a valid contact</span></div>';
     if ($channel === 'email') {
         $body .= '<div class="card"><strong>' . $escape($summary['doNotEmailRecipients']) . '</strong><span>Do Not Email contact points</span></div>';
     }
     if ($interest !== 'all') {
-        $body .= '<div class="card"><strong>' . $escape($summary['interestFilteredRecipients']) . '</strong><span>contact points outside this interest</span></div>';
+        $body .= '<div class="card"><strong>' . $escape($summary['interestFilteredRecipients']) . '</strong><span>outside this interest</span></div>';
     }
     $body .= '<div class="card"><strong>' . $escape($summary['inactiveFamilyPeople']) . '</strong><span>inactive-family people excluded</span></div>'
-        . '<div class="card"><strong>' . $escape($summary['duplicatesMerged']) . '</strong><span>duplicate people merged</span></div></div>';
-
-    $exportUrl = '/plugins/iskcon-communications/audiences.csv?channel=' . rawurlencode($channel)
-        . '&amp;interest=' . rawurlencode($interest);
-    $body .= '<div class="actions"><a class="button" href="' . $exportUrl . '">Export private CSV</a>'
-        . '<a class="button secondary" href="/v2/dashboard">Return to ChurchCRM</a></div>'
-        . '<p class="muted">A recipient is a unique email address or mobile phone. Shared contact details are merged only after every active linked person has confirmed consent.</p>';
+        . '<div class="card"><strong>' . $escape($summary['duplicatesMerged']) . '</strong><span>eligible duplicate people merged</span></div></div>';
 
     if ($audience['recipients'] === []) {
         $body .= '<h2>No eligible recipients</h2><p>Review missing contact details and consent records in ChurchCRM; do not infer consent from an existing list.</p>';
     } else {
-        $body .= '<h2>Preview</h2><table><thead><tr><th>People</th><th>' . $escape($channelLabel)
-            . '</th><th>Source</th><th>Recorded interests</th></tr></thead><tbody>';
+        $csrf = CSRFUtils::generateToken('iskcon-campaign-draft');
+        $body .= '<h2>Exact message for approval</h2><form class="draft" method="post" action="/plugins/iskcon-communications/campaigns/new">'
+            . '<input type="hidden" name="csrf_token" value="' . $escape($csrf) . '">'
+            . '<input type="hidden" name="channel" value="' . $escape($channel) . '">'
+            . '<input type="hidden" name="interest" value="' . $escape($interest) . '">'
+            . '<label>Campaign title<input name="title" maxlength="160" required placeholder="Janmashtami volunteer reminder"></label>'
+            . '<label>Plain-text message<textarea name="message" maxlength="4000" required placeholder="Write the exact message the approver should review."></textarea></label>'
+            . '<button type="submit">Create approval draft</button></form>'
+            . '<h2>Audience preview</h2><table><thead><tr><th>People</th><th>' . $escape($channelLabel) . '</th><th>Source</th><th>Recorded interests</th></tr></thead><tbody>';
         foreach (array_slice($audience['recipients'], 0, 200) as $recipient) {
             $profileLinks = [];
             foreach ($recipient['personIds'] as $personId) {
                 $profileLinks[] = '<a href="/v2/user/' . $escape($personId) . '">Person #' . $escape($personId) . '</a>';
             }
             $names = $recipient['names'] !== [] ? implode('; ', $recipient['names']) : 'Unknown person';
-            $body .= '<tr><td>' . $escape($names) . '<br><span class="muted">'
-                . implode(' · ', $profileLinks) . '</span></td>'
-                . '<td>' . $escape($recipient['contact']) . '</td>'
-                . '<td>' . $escape(implode(', ', $recipient['sources']) ?: 'Not recorded') . '</td>'
+            $body .= '<tr><td>' . $escape($names) . '<br><span class="muted">' . implode(' · ', $profileLinks) . '</span></td>'
+                . '<td>' . $escape($recipient['contact']) . '</td><td>' . $escape(implode(', ', $recipient['sources']) ?: 'Not recorded') . '</td>'
                 . '<td>' . $escape(implode(', ', $recipient['interests']) ?: 'Not recorded') . '</td></tr>';
         }
-        $body .= '</tbody></table>';
-        if (count($audience['recipients']) > 200) {
-            $body .= '<p class="muted">The preview shows the first 200 recipients. The private CSV contains all eligible recipients.</p>';
-        }
+        $body .= '</tbody></table><p class="muted">The preview is limited to 200 recipients. Contact details are not copied into the approval audit log.</p>';
     }
 
-    return $renderPage($response, 200, 'Communication audiences', $body);
+    return $renderPage($response, 200, 'Prepare a communication campaign', $body);
 });
 
-$app->get('/iskcon-communications/audiences.csv', function (Request $request, Response $response) use (
+$app->post('/iskcon-communications/campaigns/new', function (Request $request, Response $response) use (
+    $plugin,
+    $renderHandoff,
+    $renderPage,
+    $escape,
+    $accessDeniedBody
+): Response {
+    if (!$plugin->canCurrentUserCoordinate()) {
+        return $renderPage($response, 403, 'Campaign access denied', $accessDeniedBody);
+    }
+    try {
+        $body = $request->getParsedBody();
+        $body = is_array($body) ? $body : [];
+        if (!CSRFUtils::validateToken((string) ($body['csrf_token'] ?? ''), 'iskcon-campaign-draft')) {
+            throw new RuntimeException('The campaign form expired. Rebuild the audience and try again.');
+        }
+        $title = trim((string) preg_replace('/\s+/u', ' ', strip_tags((string) ($body['title'] ?? ''))));
+        $message = trim(strip_tags((string) ($body['message'] ?? '')));
+        if ($title === '' || mb_strlen($title) > 160 || $message === '' || mb_strlen($message) > 4000) {
+            throw new InvalidArgumentException('Add a title and a plain-text message within the displayed limits.');
+        }
+        $audience = $plugin->buildAudience(
+            strtolower((string) ($body['channel'] ?? '')),
+            strtolower((string) ($body['interest'] ?? ''))
+        );
+        if ($audience['recipients'] === []) {
+            throw new InvalidArgumentException('This audience no longer has any eligible recipients.');
+        }
+        return $renderHandoff(
+            $response,
+            'Saving campaign draft',
+            'The consent snapshot and exact message are being moved to the private approval queue.',
+            $plugin->getCampaignDraftEndpoint(),
+            $plugin->createCampaignDraftAssertion($audience, $title, $message)
+        );
+    } catch (InvalidArgumentException|RuntimeException $error) {
+        return $renderPage($response, 400, 'Campaign draft not created', '<h1>Campaign draft not created</h1><p class="error">' . $escape($error->getMessage()) . '</p><p><a class="button" href="/plugins/iskcon-communications/audiences">Return to campaign preparation</a></p>');
+    } catch (Throwable $error) {
+        LoggerUtils::getAppLogger()->error('Communication campaign draft failed', ['plugin' => $plugin->getId(), 'exception' => $error->getMessage()]);
+        return $renderPage($response, 503, 'Campaign draft not created', '<h1>Campaign draft not created</h1><p class="error">No campaign was saved. Please try again later.</p>');
+    }
+});
+
+$app->get('/iskcon-communications/audiences.csv', function (Request $request, Response $response) use ($renderPage): Response {
+    return $renderPage(
+        $response,
+        403,
+        'Campaign approval required',
+        '<h1>Campaign approval required</h1><p>Direct audience exports are disabled. Create a campaign draft and obtain approval from a separately nominated approver.</p><p><a class="button" href="/plugins/iskcon-communications/audiences">Prepare a campaign</a></p>'
+    );
+});
+
+$app->post('/iskcon-communications/campaigns/export', function (Request $request, Response $response) use (
     $plugin,
     $safeCell,
-    $querySelection
+    $renderPage,
+    $accessDeniedBody
 ): Response {
-    if (!$plugin->canCurrentUserManage()) {
-        $response->getBody()->write('Access denied.');
-        return $response
-            ->withStatus(403)
-            ->withHeader('Content-Type', 'text/plain; charset=utf-8')
-            ->withHeader('Cache-Control', 'no-store');
+    if (!$plugin->canCurrentUserCoordinate()) {
+        return $renderPage($response, 403, 'Campaign export denied', $accessDeniedBody);
     }
-
-    [$channel, $interest] = $querySelection($request);
     try {
-        $audience = $plugin->buildAudience($channel, $interest);
+        $body = $request->getParsedBody();
+        $approval = $plugin->verifyApprovedExportAssertion(
+            is_array($body) ? (string) ($body['assertion'] ?? '') : ''
+        );
+        $used = is_array($_SESSION['iskcon_campaign_export_nonces'] ?? null)
+            ? $_SESSION['iskcon_campaign_export_nonces']
+            : [];
+        foreach ($used as $nonce => $expiry) {
+            if (!is_int($expiry) || $expiry < time()) {
+                unset($used[$nonce]);
+            }
+        }
+        $approvalNonce = (string) $approval['jti'];
+        if (isset($used[$approvalNonce])) {
+            throw new RuntimeException('This approved export handoff was already used. Open the approved campaign again.');
+        }
+        $used[$approvalNonce] = (int) $approval['exp'];
+        $_SESSION['iskcon_campaign_export_nonces'] = array_slice($used, -20, null, true);
+        $audience = $plugin->buildAudience((string) $approval['channel'], (string) $approval['interest']);
+        $currentCount = count($audience['recipients']);
+        $currentFingerprint = CampaignApproval::audienceFingerprint($audience['recipients']);
+        if (
+            $currentCount !== (int) $approval['recipientCount']
+            || !hash_equals((string) $approval['audienceFingerprint'], $currentFingerprint)
+        ) {
+            return $renderPage(
+                $response,
+                409,
+                'Audience changed after approval',
+                '<h1>Audience changed after approval</h1><p class="error">A contact, consent, suppression, family status, or interest changed. No contact data was exported.</p><p>Create a new campaign draft so an approver can review the current recipient count.</p><p><a class="button" href="/plugins/iskcon-communications/audiences">Prepare a new campaign</a></p>'
+            );
+        }
+
         $stream = fopen('php://temp', 'w+');
         if ($stream === false) {
-            throw new RuntimeException('The private CSV could not be prepared.');
+            throw new RuntimeException('The approved CSV could not be prepared.');
         }
-        fputcsv($stream, [
-            'Names',
-            $channel === 'email' ? 'Email' : 'Mobile Phone',
-            'ChurchCRM Person IDs',
-            'Contact Sources',
-            'Recorded Interests',
-            'Consent',
-        ], ',', '"', '');
+        fputcsv($stream, ['Names', $approval['channel'] === 'email' ? 'Email' : 'Mobile Phone', 'ChurchCRM Person IDs', 'Contact Sources', 'Recorded Interests', 'Consent'], ',', '"', '');
         foreach ($audience['recipients'] as $recipient) {
             fputcsv($stream, array_map($safeCell, [
                 implode('; ', $recipient['names']),
@@ -222,11 +328,11 @@ $app->get('/iskcon-communications/audiences.csv', function (Request $request, Re
         $csv = stream_get_contents($stream);
         fclose($stream);
         if ($csv === false) {
-            throw new RuntimeException('The private CSV could not be prepared.');
+            throw new RuntimeException('The approved CSV could not be prepared.');
         }
-        $plugin->recordExport($channel, $interest, count($audience['recipients']));
+        $plugin->recordApprovedExport($approval, $currentCount);
         $response->getBody()->write($csv);
-        $filename = $channel . '-audience-' . $interest . '-' . gmdate('Y-m-d') . '.csv';
+        $filename = (string) $approval['channel'] . '-approved-campaign-' . gmdate('Y-m-d') . '.csv';
         return $response
             ->withHeader('Content-Type', 'text/csv; charset=utf-8')
             ->withHeader('Content-Disposition', 'attachment; filename="' . $filename . '"')
@@ -234,21 +340,16 @@ $app->get('/iskcon-communications/audiences.csv', function (Request $request, Re
             ->withHeader('Pragma', 'no-cache')
             ->withHeader('Referrer-Policy', 'no-referrer')
             ->withHeader('X-Content-Type-Options', 'nosniff');
-    } catch (InvalidArgumentException $error) {
-        $response->getBody()->write($error->getMessage());
-        return $response
-            ->withStatus(400)
-            ->withHeader('Content-Type', 'text/plain; charset=utf-8')
-            ->withHeader('Cache-Control', 'no-store');
     } catch (Throwable $error) {
-        LoggerUtils::getAppLogger()->error('Communication audience CSV could not be built', [
+        LoggerUtils::getAppLogger()->warning('Approved campaign export rejected', [
             'plugin' => $plugin->getId(),
             'exception' => $error->getMessage(),
         ]);
-        $response->getBody()->write('The communication audience is unavailable. No contact data was exported.');
-        return $response
-            ->withStatus(503)
-            ->withHeader('Content-Type', 'text/plain; charset=utf-8')
-            ->withHeader('Cache-Control', 'no-store');
+        return $renderPage(
+            $response,
+            400,
+            'Approved campaign export rejected',
+            '<h1>Approved campaign export rejected</h1><p class="error">The approval was invalid, expired, or already used. Open the approved campaign and try again.</p><p>No contact data was exported.</p>'
+        );
     }
 });

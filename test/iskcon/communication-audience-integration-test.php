@@ -161,16 +161,10 @@ try {
         $cookieJar
     );
     communicationAudienceIntegrationAssert(
-        $emailCsv['status'] === 200
-        && str_contains($emailCsv['body'], $eligibleEmail)
-        && !str_contains($emailCsv['body'], $declinedEmail)
-        && !str_contains($emailCsv['body'], $sharedEmail),
-        'The email CSV did not enforce consent and shared-contact rules.'
-    );
-    communicationAudienceIntegrationAssert(
-        str_contains($emailCsv['body'], "'=Website")
-        && str_contains(strtolower($emailCsv['headers']['content-disposition'] ?? ''), 'attachment;'),
-        'The CSV export did not neutralize a spreadsheet formula or force download.'
+        $emailCsv['status'] === 403
+        && str_contains($emailCsv['body'], 'Campaign approval required')
+        && !str_contains($emailCsv['body'], $eligibleEmail),
+        'The direct email CSV bypass was not disabled.'
     );
 
     $whatsAppCsv = communicationAudienceRequest(
@@ -179,11 +173,8 @@ try {
         $cookieJar
     );
     communicationAudienceIntegrationAssert(
-        $whatsAppCsv['status'] === 200
-        && str_contains($whatsAppCsv['body'], $eligiblePhone)
-        && !str_contains($whatsAppCsv['body'], $declinedPhone)
-        && !str_contains($whatsAppCsv['body'], $sharedPhone),
-        'The WhatsApp CSV did not enforce its independent consent rules.'
+        $whatsAppCsv['status'] === 403 && !str_contains($whatsAppCsv['body'], $eligiblePhone),
+        'The direct WhatsApp CSV bypass was not disabled.'
     );
 
     $denied = communicationAudienceRequest(
@@ -202,7 +193,7 @@ try {
     );
 
     $invalid = communicationAudienceRequest(
-        'http://localhost/plugins/iskcon-communications/audiences.csv?channel=sms&interest=all',
+        'http://localhost/plugins/iskcon-communications/audiences?channel=sms&interest=all',
         $apiKey,
         $cookieJar
     );

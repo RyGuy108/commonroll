@@ -25,8 +25,8 @@ administrator access to private exports.
   to an email address or phone number must have confirmed consent before that
   contact point is eligible.
 - [x] Merged fully eligible shared contact points into one recipient.
-- [x] Added a 200-row browser preview and full private CSV export with
-  spreadsheet-formula injection protection.
+- [x] Added a 200-row browser preview. Phase 7 now requires campaign approval
+  before the private CSV and retains spreadsheet-formula injection protection.
 - [x] Added no-store, anti-framing, no-referrer, content-type, and restrictive
   content-security headers.
 - [x] Logged coordinator ID, channel, interest, and recipient count for each
@@ -43,13 +43,13 @@ without installing a desktop application.
 3. Select **Email** or **WhatsApp**.
 4. Optionally select the communication's recorded interest.
 5. Check the included and excluded counts, then review the preview.
-6. Export only if a specific, approved temple message is ready.
+6. Continue into the Phase 7 campaign workflow for separate message approval.
 7. Keep the CSV private, use only an approved sending process, and delete the
    working copy when finished.
 
-The CSV is preparation data, not proof that a message was sent. Sending,
-delivery, unsubscribe handling, and provider suppression lists remain outside
-this phase.
+The later approved CSV is preparation data, not proof that a message was sent.
+Sending, delivery, unsubscribe handling, and provider suppression lists remain
+outside this phase.
 
 ## Eligibility rules
 
@@ -85,7 +85,8 @@ list is `1`; production values must be set outside source control.
 - [ ] Nominate a primary and backup communications coordinator by ChurchCRM
   person/user ID; do not nominate users solely because they are administrators.
 - [ ] Confirm both nominees can read the four required person custom fields.
-- [ ] Decide who approves each message and which sending services are allowed.
+- [ ] Nominate the separate Phase 7 message approvers and decide which sending
+  services are allowed.
 - [ ] Reconcile provider-level unsubscribe/suppression records before any send.
 - [ ] Establish a secure temporary-export storage and deletion procedure.
 - [ ] Document consent correction, withdrawal, and retention procedures.
@@ -99,6 +100,6 @@ list is `1`; production values must be set outside source control.
 
 Phase 6 does not send email or WhatsApp messages, integrate Meta/Twilio or an
 email marketing provider, update the public website, create member accounts,
-or build a mobile app. A later sending phase must add provider suppressions,
-unsubscribe/withdrawal handling, message approval, delivery logs, and
-credential management before direct sends are safe.
+or build a mobile app. Phase 7 adds message approval; a later sending phase
+must still add provider suppressions, unsubscribe/withdrawal handling,
+delivery logs, and credential management before direct sends are safe.
