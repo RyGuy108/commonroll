@@ -98,7 +98,7 @@ services:
       - no-new-privileges:true
 
   intake:
-    image: ${INTAKE_IMAGE:-iskcon-round-rock/public-intake:phase-8}
+    image: ${INTAKE_IMAGE:-iskcon-round-rock/public-intake:phase-10}
     build:
       context: ../..
       dockerfile: deploy/production/Dockerfile.services
@@ -108,6 +108,8 @@ services:
       ISKCON_INTAKE_ENV: production
       ISKCON_INTAKE_HASH_KEY_FILE: /run/secrets/intake_hash_key
       ISKCON_INTAKE_ALLOWED_ORIGINS: ${ISKCON_INTAKE_ALLOWED_ORIGINS:?Set HTTPS website origins}
+      ISKCON_INTAKE_EMBED_ORIGINS: ${ISKCON_INTAKE_EMBED_ORIGINS:?Set HTTPS Wix embed origins}
+      ISKCON_INTAKE_PUBLIC_ORIGIN: https://${INTAKE_DOMAIN:?Set INTAKE_DOMAIN}
       ISKCON_INTAKE_STORAGE_PATH: /var/lib/iskcon/intake/submissions.jsonl
       ISKCON_INTAKE_RATE_LIMIT_PATH: /var/lib/iskcon/intake/rate-limits.json
       ISKCON_REVIEW_SSO_KEY_FILE: /run/secrets/review_sso_key
@@ -177,7 +179,7 @@ services:
       - no-new-privileges:true
 
   operations:
-    image: ${OPERATIONS_IMAGE:-iskcon-round-rock/temple-operations:phase-9}
+    image: ${OPERATIONS_IMAGE:-iskcon-round-rock/temple-operations:phase-10}
     build:
       context: ../..
       dockerfile: deploy/production/Dockerfile.services
@@ -187,6 +189,8 @@ services:
       ISKCON_OPERATIONS_ENV: production
       ISKCON_OPERATIONS_SSO_KEY_FILE: /run/secrets/operations_sso_key
       ISKCON_OPERATIONS_ALLOWED_ORIGINS: ${ISKCON_OPERATIONS_ALLOWED_ORIGINS:?Set HTTPS website origins}
+      ISKCON_OPERATIONS_EMBED_ORIGINS: ${ISKCON_OPERATIONS_EMBED_ORIGINS:?Set HTTPS Wix embed origins}
+      ISKCON_OPERATIONS_PUBLIC_ORIGIN: https://${OPERATIONS_DOMAIN:?Set OPERATIONS_DOMAIN}
       ISKCON_OPERATIONS_STORAGE_PATH: /var/lib/iskcon/operations/events.jsonl
       ISKCON_OPERATIONS_NONCE_PATH: /var/lib/iskcon/operations/nonces.json
       ISKCON_OPERATIONS_RATE_LIMIT_PATH: /var/lib/iskcon/operations/rate-limits.json

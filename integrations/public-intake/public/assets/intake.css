@@ -1,12 +1,12 @@
 :root {
   color-scheme: light;
-  --ink: #20233a;
-  --muted: #5d6175;
-  --paper: #fffdf8;
-  --saffron: #d86d1f;
-  --saffron-dark: #a9480b;
-  --indigo: #283262;
-  --line: #ded8ca;
+  --ink: #2f2723;
+  --muted: #71635b;
+  --paper: #fffdfa;
+  --saffron: #e6a11f;
+  --saffron-dark: #a26400;
+  --indigo: #4d1723;
+  --line: #e7ddd0;
   --error: #a51d2d;
   --focus: #1666c5;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -21,8 +21,8 @@ body {
   margin: 0;
   color: var(--ink);
   background:
-    radial-gradient(circle at 10% 0%, rgb(245 170 70 / 22%), transparent 35rem),
-    linear-gradient(180deg, #fffaf0, #f3f1eb);
+    radial-gradient(circle at 10% 0%, rgb(230 161 31 / 18%), transparent 35rem),
+    linear-gradient(180deg, #fbf7ef, #f4ede2);
 }
 
 .shell {
@@ -74,6 +74,28 @@ h1 {
   border-radius: 1rem;
   background: rgb(255 253 248 / 94%);
   box-shadow: 0 1.25rem 3rem rgb(49 43 30 / 10%);
+}
+
+body.is-embedded {
+  min-height: 0;
+  background: transparent;
+}
+
+.is-embedded .shell {
+  width: min(100% - 1rem, 760px);
+  padding: 1rem 0;
+}
+
+.is-embedded .intro {
+  margin-bottom: 1rem;
+}
+
+.is-embedded .intro h1 {
+  font-size: clamp(2.2rem, 7vw, 3.7rem);
+}
+
+.is-embedded .card {
+  box-shadow: 0 0.8rem 2rem rgb(70 40 25 / 8%);
 }
 
 .card {

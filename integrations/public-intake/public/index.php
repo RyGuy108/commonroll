@@ -21,10 +21,16 @@ use function Iskcon\PublicIntake\reviewWorkflowStatusForSubmission;
 use function Iskcon\PublicIntake\verifyContactImportReceiptAssertion;
 use function Iskcon\PublicIntake\verifyReviewAssertion;
 use function Iskcon\Shared\readSecret;
+use function Iskcon\WebsiteIntegration\approvedWebsiteSourcePage;
+use function Iskcon\WebsiteIntegration\isWebsiteEmbedRequest;
+use function Iskcon\WebsiteIntegration\normalizeWebsiteOrigins;
+use function Iskcon\WebsiteIntegration\websiteFrameAncestorsPolicy;
+use function Iskcon\WebsiteIntegration\withCurrentWebsiteOrigin;
 
 require dirname(__DIR__) . '/src/Intake.php';
 require dirname(__DIR__) . '/src/Review.php';
 require dirname(__DIR__, 2) . '/shared/Secrets.php';
+require dirname(__DIR__, 2) . '/shared/WebsiteIntegration.php';
 
 $route = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
 $staticFile = __DIR__ . $route;
@@ -82,25 +88,43 @@ if (
 ) {
     $crmImportUrl = '/';
 }
-$allowedOrigins = array_values(array_filter(array_map(
-    'trim',
-    explode(',', getenv('ISKCON_INTAKE_ALLOWED_ORIGINS') ?: 'https://www.roundrockiskcon.com,https://roundrockiskcon.com')
-)));
+$configuredWebsiteOrigins = normalizeWebsiteOrigins(
+    getenv('ISKCON_INTAKE_ALLOWED_ORIGINS') ?: 'https://www.roundrockiskcon.com,https://roundrockiskcon.com',
+    $isProduction
+);
+$publicServiceOrigins = normalizeWebsiteOrigins(
+    (string) getenv('ISKCON_INTAKE_PUBLIC_ORIGIN'),
+    $isProduction
+);
+$allowedOrigins = array_values(array_unique(array_merge($configuredWebsiteOrigins, $publicServiceOrigins)));
+if (!$isProduction) {
+    $allowedOrigins = withCurrentWebsiteOrigin($allowedOrigins, $_SERVER);
+}
+$embedOrigins = normalizeWebsiteOrigins(
+    getenv('ISKCON_INTAKE_EMBED_ORIGINS') ?: implode(',', $configuredWebsiteOrigins),
+    $isProduction
+);
+$isEmbedded = isWebsiteEmbedRequest($_GET);
+$sourcePage = approvedWebsiteSourcePage(
+    $_GET['source'] ?? '',
+    $configuredWebsiteOrigins,
+    'https://www.roundrockiskcon.com/'
+);
 
 header('X-Content-Type-Options: nosniff');
 header_remove('X-Powered-By');
 $isAdminRoute = str_starts_with($route, '/admin/');
 header('Referrer-Policy: ' . ($isAdminRoute ? 'no-referrer' : 'strict-origin-when-cross-origin'));
 header("Permissions-Policy: camera=(), microphone=(), geolocation=()");
-header($isAdminRoute
-    ? "Content-Security-Policy: default-src 'self'; base-uri 'none'; object-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'"
-    : "Content-Security-Policy: default-src 'self'; base-uri 'none'; object-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors https://www.roundrockiskcon.com https://roundrockiskcon.com"
-);
+$frameAncestors = !$isAdminRoute && $isEmbedded
+    ? websiteFrameAncestorsPolicy($embedOrigins)
+    : "'none'";
+header("Content-Security-Policy: default-src 'self'; base-uri 'none'; object-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors {$frameAncestors}");
 if ($isProduction) {
     header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
 }
 
-if ($isProduction && (strlen($hashKey) < 32 || strlen($reviewKey) < 32)) {
+if ($isProduction && (strlen($hashKey) < 32 || strlen($reviewKey) < 32 || $publicServiceOrigins === [])) {
     sendJson(503, [
         'status' => 'unavailable',
         'message' => 'The intake service is not configured.',
@@ -360,7 +384,7 @@ if ($route === '/admin/logout' && $method === 'POST') {
 
 if (($route === '/' || $route === '/join') && $method === 'GET') {
     $_SESSION['intake_csrf'] = bin2hex(random_bytes(24));
-    renderForm([], [], (string) $_SESSION['intake_csrf'], $environment);
+    renderForm([], [], (string) $_SESSION['intake_csrf'], $environment, $isEmbedded, $sourcePage);
 }
 
 if ($route === '/api/v1/submissions' && $method === 'POST') {
@@ -372,6 +396,11 @@ if ($route === '/api/v1/submissions' && $method === 'POST') {
     $contentType = strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? ''));
     $isJson = str_contains($contentType, 'application/json');
     $input = $isJson ? decodeJsonBody() : $_POST;
+    $sourcePage = approvedWebsiteSourcePage(
+        $input['sourcePage'] ?? $sourcePage,
+        $configuredWebsiteOrigins,
+        'https://www.roundrockiskcon.com/'
+    );
     $wantsJson = $isJson || str_contains(strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json');
 
     if (!$isJson) {
@@ -383,7 +412,9 @@ if ($route === '/api/v1/submissions' && $method === 'POST') {
                 ['form' => 'Your form session expired. Refresh the page and try again.'],
                 $input,
                 $wantsJson,
-                $environment
+                $environment,
+                $isEmbedded,
+                $sourcePage
             );
         }
     } elseif ($isProduction && $origin === '') {
@@ -392,7 +423,7 @@ if ($route === '/api/v1/submissions' && $method === 'POST') {
 
     // A filled honeypot receives a generic success response but is not persisted.
     if (trim((string) ($input['website'] ?? '')) !== '') {
-        respondToSubmissionSuccess('accepted', $wantsJson);
+        respondToSubmissionSuccess('accepted', $wantsJson, $isEmbedded);
     }
 
     $rateLimiter = new FileRateLimiter($rateLimitPath, $hashKey);
@@ -403,7 +434,9 @@ if ($route === '/api/v1/submissions' && $method === 'POST') {
             ['form' => 'Too many submissions were received. Please try again later.'],
             $input,
             $wantsJson,
-            $environment
+            $environment,
+            $isEmbedded,
+            $sourcePage
         );
     }
 
@@ -411,9 +444,9 @@ if ($route === '/api/v1/submissions' && $method === 'POST') {
         $submission = buildSubmission($input, $hashKey);
         $stored = (new JsonlSubmissionStore($storagePath))->append($submission);
         unset($_SESSION['intake_csrf']);
-        respondToSubmissionSuccess((string) $stored['id'], $wantsJson);
+        respondToSubmissionSuccess((string) $stored['id'], $wantsJson, $isEmbedded);
     } catch (ValidationException $error) {
-        respondToSubmissionError(422, $error->errors(), $input, $wantsJson, $environment);
+        respondToSubmissionError(422, $error->errors(), $input, $wantsJson, $environment, $isEmbedded, $sourcePage);
     } catch (Throwable $error) {
         error_log('Public intake failure: ' . $error->getMessage());
         respondToSubmissionError(
@@ -421,7 +454,9 @@ if ($route === '/api/v1/submissions' && $method === 'POST') {
             ['form' => 'We could not save your information. Please try again later.'],
             $input,
             $wantsJson,
-            $environment
+            $environment,
+            $isEmbedded,
+            $sourcePage
         );
     }
 }
@@ -764,7 +799,7 @@ function sendJson(int $status, array $payload): never
 }
 
 /** @return never */
-function respondToSubmissionSuccess(string $submissionId, bool $wantsJson): never
+function respondToSubmissionSuccess(string $submissionId, bool $wantsJson, bool $isEmbedded): never
 {
     if ($wantsJson) {
         sendJson(202, [
@@ -774,9 +809,11 @@ function respondToSubmissionSuccess(string $submissionId, bool $wantsJson): neve
         ]);
     }
 
+    $bodyClass = $isEmbedded ? ' class="is-embedded"' : '';
+    $repeatUrl = $isEmbedded ? '/?embed=wix' : '/';
     http_response_code(202);
     header('Content-Type: text/html; charset=utf-8');
-    echo <<<'HTML'
+    echo <<<HTML
 <!doctype html>
 <html lang="en">
 <head>
@@ -785,13 +822,13 @@ function respondToSubmissionSuccess(string $submissionId, bool $wantsJson): neve
   <title>Thank you | ISKCON of Round Rock</title>
   <link rel="stylesheet" href="/assets/intake.css">
 </head>
-<body>
+<body{$bodyClass}>
   <main class="shell shell--message">
     <section class="card message-card">
       <div class="eyebrow">ISKCON of Round Rock</div>
       <h1>Thank you</h1>
       <p>Your information was received and will be reviewed by an authorized temple coordinator.</p>
-      <a class="button" href="/">Submit another response</a>
+      <a class="button" href="{$repeatUrl}">Submit another response</a>
     </section>
   </main>
 </body>
@@ -810,7 +847,9 @@ function respondToSubmissionError(
     array $errors,
     array $input,
     bool $wantsJson,
-    string $environment
+    string $environment,
+    bool $isEmbedded,
+    string $sourcePage
 ): never {
     if ($wantsJson) {
         sendJson($status, ['status' => 'invalid', 'errors' => $errors]);
@@ -818,7 +857,7 @@ function respondToSubmissionError(
 
     http_response_code($status);
     $_SESSION['intake_csrf'] = bin2hex(random_bytes(24));
-    renderForm($input, $errors, (string) $_SESSION['intake_csrf'], $environment);
+    renderForm($input, $errors, (string) $_SESSION['intake_csrf'], $environment, $isEmbedded, $sourcePage);
 }
 
 function h(mixed $value): string
@@ -842,7 +881,14 @@ function isChecked(array $values, string $field, ?string $choice = null): string
  * @param array<string, string> $errors
  * @return never
  */
-function renderForm(array $values, array $errors, string $csrf, string $environment): never
+function renderForm(
+    array $values,
+    array $errors,
+    string $csrf,
+    string $environment,
+    bool $isEmbedded = false,
+    string $sourcePage = 'https://www.roundrockiskcon.com/'
+): never
 {
     $fieldError = static fn (string $field): string => isset($errors[$field])
         ? '<p class="field-error" id="error-' . h($field) . '">' . h($errors[$field]) . '</p>'
@@ -860,13 +906,13 @@ function renderForm(array $values, array $errors, string $csrf, string $environm
     echo '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
     echo '<title>Stay connected | ISKCON of Round Rock</title>';
     echo '<meta name="description" content="Share your contact preferences with ISKCON of Round Rock.">';
-    echo '<link rel="stylesheet" href="/assets/intake.css"></head><body>';
+    echo '<link rel="stylesheet" href="/assets/intake.css"></head><body' . ($isEmbedded ? ' class="is-embedded"' : '') . '>';
     echo '<main class="shell"><header class="intro"><div class="eyebrow">ISKCON of Round Rock</div>';
     echo '<h1>Stay connected</h1><p>Tell us how you would like to hear about temple programs, classes, and seva opportunities.</p></header>';
     echo $developmentNotice;
-    echo '<form class="card" method="post" action="/api/v1/submissions" novalidate>';
+    echo '<form class="card" method="post" action="/api/v1/submissions' . ($isEmbedded ? '?embed=wix' : '') . '" novalidate>';
     echo '<input type="hidden" name="_csrf" value="' . h($csrf) . '">';
-    echo '<input type="hidden" name="sourcePage" value="https://www.roundrockiskcon.com">';
+    echo '<input type="hidden" name="sourcePage" value="' . h($sourcePage) . '">';
     echo '<div class="honeypot" aria-hidden="true"><label for="website">Website</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>';
 
     if (isset($errors['form']) || isset($errors['contact'])) {

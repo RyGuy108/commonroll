@@ -77,17 +77,20 @@ Do not use real congregation data until all of these pass:
 
 ## What follows Phase 8
 
-1. **Phase 9 — controlled data migration:** obtain current email-list, Google
+1. **Phase 9 — Temple Operations:** manage programs, registrations, seva,
+   inquiries, campaigns, publishing, and member activity in an ISKCON-focused
+   workspace integrated into ChurchCRM.
+2. **Phase 10 — Wix website integration:** prepare the existing site, approve
+   privacy wording, link or embed the hosted intake form, verify allowed origins,
+   and test desktop/mobile accessibility without exposing ChurchCRM.
+3. **Phase 11 — controlled data migration:** obtain current email-list, Google
    Sheets, and WhatsApp exports; map consent; stage and deduplicate sanitized
    samples; approve counts; back up; then import real contacts in controlled
    batches.
-2. **Phase 10 — Wix website integration:** update the existing site, approve
-   privacy wording, link or embed the hosted intake form, verify allowed origins,
-   and test desktop/mobile accessibility without exposing ChurchCRM.
-3. **Phase 11 — communications providers:** select approved email and WhatsApp
+4. **Phase 12 — communications providers:** select approved email and WhatsApp
    providers; add secrets, provider suppressions, unsubscribe/withdrawal handling,
    rate limits, delivery receipts, webhook verification, and retry/reconciliation.
-4. **Phase 12 — launch and operations:** nominee training, user acceptance,
+5. **Phase 13 — launch and operations:** nominee training, user acceptance,
    production sign-off, first controlled communication, monitoring review,
    incident drill, security-update calendar, and ongoing access audits.
 

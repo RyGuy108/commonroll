@@ -66,9 +66,9 @@ $config = [
     'CAMPAIGN_HTTP_PORT' => '8082',
     'OPERATIONS_HTTP_PORT' => '8083',
     'CHURCHCRM_IMAGE' => 'iskcon-round-rock/churchcrm:phase-8',
-    'INTAKE_IMAGE' => 'iskcon-round-rock/public-intake:phase-8',
+    'INTAKE_IMAGE' => 'iskcon-round-rock/public-intake:phase-10',
     'CAMPAIGN_IMAGE' => 'iskcon-round-rock/communication-approval:phase-8',
-    'OPERATIONS_IMAGE' => 'iskcon-round-rock/temple-operations:phase-9',
+    'OPERATIONS_IMAGE' => 'iskcon-round-rock/temple-operations:phase-10',
     'MARIADB_IMAGE' => 'mariadb:10.11',
     'SECRET_DIR' => $secretDirectory,
     'STATE_DIR' => $stateDirectory,
@@ -76,7 +76,9 @@ $config = [
     'BACKUP_RETENTION_DAYS' => '35',
     'BACKUP_AGE_RECIPIENT' => 'age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq',
     'ISKCON_INTAKE_ALLOWED_ORIGINS' => 'https://www.roundrockiskcon.com,https://roundrockiskcon.com',
+    'ISKCON_INTAKE_EMBED_ORIGINS' => 'https://www.roundrockiskcon.com,https://roundrockiskcon.com',
     'ISKCON_OPERATIONS_ALLOWED_ORIGINS' => 'https://www.roundrockiskcon.com,https://roundrockiskcon.com',
+    'ISKCON_OPERATIONS_EMBED_ORIGINS' => 'https://www.roundrockiskcon.com,https://roundrockiskcon.com',
     'ISKCON_ADMIN_USER_IDS' => '101,102',
     'ISKCON_REVIEW_ALLOWED_USER_IDS' => '101,103',
     'ISKCON_COMMUNICATION_ALLOWED_USER_IDS' => '104,105',
@@ -118,6 +120,17 @@ try {
         'An insecure public website origin was accepted.'
     );
 
+    $unapprovedEmbedOrigin = $config;
+    $unapprovedEmbedOrigin['ISKCON_OPERATIONS_EMBED_ORIGINS'] = 'https://www.roundrockiskcon.com,https://unapproved.roundrockiskcon.com';
+    productionReadinessAssert(
+        in_array(
+            'ISKCON_OPERATIONS_EMBED_ORIGINS must be a subset of ISKCON_OPERATIONS_ALLOWED_ORIGINS.',
+            validateProductionConfiguration($unapprovedEmbedOrigin, false),
+            true
+        ),
+        'An unapproved Wix embed origin was accepted.'
+    );
+
     copy($secretDirectory . '/review_sso_key', $secretDirectory . '/campaign_sso_key');
     chmod($secretDirectory . '/campaign_sso_key', 0600);
     productionReadinessAssert(
@@ -157,6 +170,16 @@ try {
     productionReadinessAssert(
         str_contains($compose, 'ISKCON_OPERATIONS_LIBRARY_PATH: /opt/iskcon/temple-operations'),
         'The native CRM workspace library path is not configured.'
+    );
+    productionReadinessAssert(
+        str_contains($compose, 'ISKCON_INTAKE_EMBED_ORIGINS: ${ISKCON_INTAKE_EMBED_ORIGINS:')
+        && str_contains($compose, 'ISKCON_OPERATIONS_EMBED_ORIGINS: ${ISKCON_OPERATIONS_EMBED_ORIGINS:'),
+        'Production services do not require separate Wix embed allowlists.'
+    );
+    productionReadinessAssert(
+        str_contains($compose, 'ISKCON_INTAKE_PUBLIC_ORIGIN: https://${INTAKE_DOMAIN:')
+        && str_contains($compose, 'ISKCON_OPERATIONS_PUBLIC_ORIGIN: https://${OPERATIONS_DOMAIN:'),
+        'Production public forms do not use canonical service origins.'
     );
 
     echo "ISKCON production readiness tests passed.\n";

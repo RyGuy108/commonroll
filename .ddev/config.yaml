@@ -23,6 +23,9 @@ web_environment:
   - COMPOSER_ALLOW_SUPERUSER=1
   - NODE_ENV=development
   - ISKCON_INTAKE_ENV=development
+  - ISKCON_INTAKE_ALLOWED_ORIGINS=https://www.roundrockiskcon.com,https://roundrockiskcon.com
+  - ISKCON_INTAKE_EMBED_ORIGINS=http://iskcon-round-rock-crm.ddev.site:8087,https://www.roundrockiskcon.com,https://roundrockiskcon.com
+  - ISKCON_INTAKE_PUBLIC_ORIGIN=http://iskcon-round-rock-crm.ddev.site:8081
   - ISKCON_REVIEW_ALLOWED_USER_IDS=1
   - ISKCON_REVIEW_SSO_KEY=local-review-sso-key-do-not-use-in-production-2026-08-18
   - ISKCON_REVIEW_URL=http://iskcon-round-rock-crm.ddev.site:8081/admin/sso
@@ -42,6 +45,10 @@ web_environment:
   - ISKCON_OPERATIONS_STAFF_URL=http://iskcon-round-rock-crm.ddev.site:8085/staff/sso
   - ISKCON_OPERATIONS_MEMBER_URL=http://iskcon-round-rock-crm.ddev.site:8085/member/sso
   - ISKCON_OPERATIONS_ALLOWED_ORIGINS=http://iskcon-round-rock-crm.ddev.site:8085,https://www.roundrockiskcon.com,https://roundrockiskcon.com
+  - ISKCON_OPERATIONS_EMBED_ORIGINS=http://iskcon-round-rock-crm.ddev.site:8087,https://www.roundrockiskcon.com,https://roundrockiskcon.com
+  - ISKCON_OPERATIONS_PUBLIC_ORIGIN=http://iskcon-round-rock-crm.ddev.site:8085
+  - ISKCON_WIX_PREVIEW_OPERATIONS_URL=http://iskcon-round-rock-crm.ddev.site:8085/?embed=wix
+  - "ISKCON_WIX_PREVIEW_INTAKE_URL=http://iskcon-round-rock-crm.ddev.site:8081/join?embed=wix&source=https%3A%2F%2Fwww.roundrockiskcon.com%2Fcontact-us"
   - ISKCON_OPERATIONS_ADMIN_USER_IDS=1
   - ISKCON_OPERATIONS_PROGRAM_USER_IDS=1
   - ISKCON_OPERATIONS_VOLUNTEER_USER_IDS=1
@@ -64,6 +71,10 @@ web_extra_exposed_ports:
     container_port: 8085
     http_port: 8085
     https_port: 8086
+  - name: wix-integration-preview
+    container_port: 8087
+    http_port: 8087
+    https_port: 8088
 
 web_extra_daemons:
   - name: public-intake
@@ -74,6 +85,9 @@ web_extra_daemons:
     directory: /var/www/html
   - name: temple-operations
     command: "php -S 0.0.0.0:8085 -t integrations/temple-operations/public integrations/temple-operations/public/index.php"
+    directory: /var/www/html
+  - name: wix-integration-preview
+    command: "php -S 0.0.0.0:8087 -t integrations/wix-site/public integrations/wix-site/public/index.php"
     directory: /var/www/html
 
 # Mailpit (email testing) is built into DDEV

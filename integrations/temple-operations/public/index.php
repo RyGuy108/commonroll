@@ -23,10 +23,15 @@ use function Iskcon\TempleOperations\renderVolunteerForm;
 use function Iskcon\TempleOperations\updateRecord;
 use function Iskcon\TempleOperations\verifyAccessAssertion;
 use function Iskcon\TempleOperations\websiteStarterTemplates;
+use function Iskcon\WebsiteIntegration\isWebsiteEmbedRequest;
+use function Iskcon\WebsiteIntegration\normalizeWebsiteOrigins;
+use function Iskcon\WebsiteIntegration\websiteFrameAncestorsPolicy;
+use function Iskcon\WebsiteIntegration\withCurrentWebsiteOrigin;
 
 require dirname(__DIR__) . '/src/TempleOperations.php';
 require dirname(__DIR__) . '/src/Templates.php';
 require dirname(__DIR__, 2) . '/shared/Secrets.php';
+require dirname(__DIR__, 2) . '/shared/WebsiteIntegration.php';
 
 $path = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
 $staticFile = __DIR__ . $path;
@@ -49,10 +54,15 @@ try {
 if (!$isProduction && $accessKey === '') {
     $accessKey = 'local-operations-sso-key-do-not-use-in-production-2026';
 }
-$configurationReady = strlen($accessKey) >= 32;
+$publicServiceOrigins = normalizeWebsiteOrigins(
+    (string) getenv('ISKCON_OPERATIONS_PUBLIC_ORIGIN'),
+    $isProduction
+);
+$configurationReady = strlen($accessKey) >= 32 && (!$isProduction || $publicServiceOrigins !== []);
 $store = new JsonlOperationsStore($storagePath);
 $nonceStore = new JsonNonceStore($noncePath);
 $rateLimiter = new FileRateLimiter($rateLimitPath, $accessKey !== '' ? $accessKey : str_repeat('0', 32));
+$isEmbedded = isWebsiteEmbedRequest($_GET);
 
 ini_set('session.use_strict_mode', '1');
 ini_set('session.use_only_cookies', '1');
@@ -67,7 +77,7 @@ session_set_cookie_params([
 session_start();
 
 /** @param array<string, string> $extraHeaders */
-function sendHtml(string $html, int $status = 200, array $extraHeaders = []): never
+function sendHtml(string $html, int $status = 200, array $extraHeaders = [], bool $allowEmbedding = false): never
 {
     http_response_code($status);
     header('Content-Type: text/html; charset=utf-8');
@@ -75,7 +85,10 @@ function sendHtml(string $html, int $status = 200, array $extraHeaders = []): ne
     header('Pragma: no-cache');
     header('Referrer-Policy: strict-origin-when-cross-origin');
     header('X-Content-Type-Options: nosniff');
-    header("Content-Security-Policy: default-src 'none'; base-uri 'none'; form-action 'self'; img-src 'self'; style-src 'self'; frame-ancestors 'none'");
+    $frameAncestors = $allowEmbedding
+        ? websiteFrameAncestorsPolicy(embeddedOrigins())
+        : "'none'";
+    header("Content-Security-Policy: default-src 'none'; base-uri 'none'; form-action 'self'; img-src 'self'; style-src 'self'; frame-ancestors {$frameAncestors}");
     foreach ($extraHeaders as $name => $value) {
         header($name . ': ' . $value);
     }
@@ -123,19 +136,29 @@ function validCsrf(array $input): bool
 /** @return string[] */
 function allowedOrigins(): array
 {
-    $origins = array_values(array_unique(array_filter(array_map(
-        static fn (string $origin): string => rtrim(trim($origin), '/'),
-        explode(',', (string) getenv('ISKCON_OPERATIONS_ALLOWED_ORIGINS'))
-    ))));
-    $host = trim((string) ($_SERVER['HTTP_HOST'] ?? ''));
-    if ($host !== '' && preg_match('/^[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/', $host) === 1) {
-        $forwardedProto = strtolower(trim(explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]));
-        $scheme = in_array($forwardedProto, ['http', 'https'], true)
-            ? $forwardedProto
-            : (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http');
-        $origins[] = $scheme . '://' . $host;
+    $isProductionEnvironment = (getenv('ISKCON_OPERATIONS_ENV') ?: 'development') === 'production';
+    $origins = array_values(array_unique(array_merge(
+        normalizeWebsiteOrigins((string) getenv('ISKCON_OPERATIONS_ALLOWED_ORIGINS'), $isProductionEnvironment),
+        normalizeWebsiteOrigins((string) getenv('ISKCON_OPERATIONS_PUBLIC_ORIGIN'), $isProductionEnvironment)
+    )));
+    return $isProductionEnvironment ? $origins : withCurrentWebsiteOrigin(
+        $origins,
+        $_SERVER
+    );
+}
+
+/** @return string[] */
+function embeddedOrigins(): array
+{
+    $configured = (string) getenv('ISKCON_OPERATIONS_EMBED_ORIGINS');
+    if ($configured === '') {
+        $configured = (string) getenv('ISKCON_OPERATIONS_ALLOWED_ORIGINS');
     }
-    return array_values(array_unique($origins));
+
+    return normalizeWebsiteOrigins(
+        $configured,
+        (getenv('ISKCON_OPERATIONS_ENV') ?: 'development') === 'production'
+    );
 }
 
 function requestOriginIsAllowed(): bool
@@ -361,18 +384,18 @@ if ($path === '/staff/templates' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST
 
 if ($path === '/submit' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
     if (!validCsrf($_POST) || !requestOriginIsAllowed()) {
-        sendHtml(renderLayout('Form expired', '<section class="narrow"><h1>Please reload the form</h1><p>The security check expired or the form came from an unapproved website.</p></section>', 'public'), 403);
+        sendHtml(renderLayout('Form expired', '<section class="narrow"><h1>Please reload the form</h1><p>The security check expired or the form came from an unapproved website.</p></section>', 'public', [], $isEmbedded), 403, [], $isEmbedded);
     }
     $kind = is_string($_POST['kind'] ?? null) ? $_POST['kind'] : '';
     if (!in_array($kind, \Iskcon\TempleOperations\PUBLIC_KINDS, true)) {
-        sendHtml(renderLayout('Invalid form', '<section class="narrow"><h1>Unsupported form</h1></section>', 'public'), 400);
+        sendHtml(renderLayout('Invalid form', '<section class="narrow"><h1>Unsupported form</h1></section>', 'public', [], $isEmbedded), 400, [], $isEmbedded);
     }
     if (trim((string) ($_POST['website'] ?? '')) !== '') {
         $_SESSION['flash'] = 'Thank you. Your request was received.';
-        redirectTo('/');
+        redirectTo($isEmbedded ? '/?embed=wix' : '/');
     }
     if (!$rateLimiter->allow(publicClientIdentity() . '|' . $kind, 8, 900)) {
-        sendHtml(renderLayout('Please try later', '<section class="narrow"><h1>Too many recent submissions</h1><p>Please wait before trying again or contact the temple directly.</p></section>', 'public'), 429, ['Retry-After' => '900']);
+        sendHtml(renderLayout('Please try later', '<section class="narrow"><h1>Too many recent submissions</h1><p>Please wait before trying again or contact the temple directly.</p></section>', 'public', [], $isEmbedded), 429, ['Retry-After' => '900'], $isEmbedded);
     }
     $records = $store->all();
     $input = $_POST;
@@ -436,51 +459,51 @@ if ($path === '/submit' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             'pledge' => 'Your seva pledge was recorded. No payment credentials were collected.',
             default => 'Your inquiry was received. A nominated temple coordinator will follow up.',
         };
-        redirectTo('/');
+        redirectTo($isEmbedded ? '/?embed=wix' : '/');
     } catch (OperationsValidationException $error) {
         $csrf = csrfToken();
         if ($kind === 'registration' && isset($offering) && is_array($offering)) {
-            sendHtml(renderRegistrationForm($offering, $csrf, $error->errors), 422);
+            sendHtml(renderRegistrationForm($offering, $csrf, $error->errors, $isEmbedded), 422, [], $isEmbedded);
         }
         if ($kind === 'volunteer_signup' && isset($shift) && is_array($shift)) {
-            sendHtml(renderVolunteerForm($shift, $csrf, $error->errors), 422);
+            sendHtml(renderVolunteerForm($shift, $csrf, $error->errors, $isEmbedded), 422, [], $isEmbedded);
         }
         if ($kind === 'pledge' && isset($campaign) && is_array($campaign)) {
-            sendHtml(renderPledgeForm($campaign, $csrf, $error->errors), 422);
+            sendHtml(renderPledgeForm($campaign, $csrf, $error->errors, $isEmbedded), 422, [], $isEmbedded);
         }
-        sendHtml(renderPublicHome($records, $csrf, 'Please review the inquiry form and try again.'), 422);
+        sendHtml(renderPublicHome($records, $csrf, 'Please review the inquiry form and try again.', $isEmbedded), 422, [], $isEmbedded);
     } catch (Throwable $error) {
         error_log('Public Temple Operations submission failed: ' . $error::class);
-        sendHtml(renderLayout('Unable to save', '<section class="narrow"><h1>Your request was not saved</h1><p>Please try again later. No partial record was created.</p></section>', 'public'), 500);
+        sendHtml(renderLayout('Unable to save', '<section class="narrow"><h1>Your request was not saved</h1><p>Please try again later. No partial record was created.</p></section>', 'public', [], $isEmbedded), 500, [], $isEmbedded);
     }
 }
 
 if ($path === '/register' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
     $offering = $store->find((string) ($_GET['offering'] ?? ''));
     if ($offering === null || !in_array($offering['kind'], ['event', 'program'], true) || ($offering['data']['status'] ?? '') !== 'published') {
-        sendHtml(renderLayout('Registration unavailable', '<section class="narrow"><h1>Registration is not available</h1><p>This program may be unpublished, closed, or no longer current.</p><a class="button" href="/">Back to programs</a></section>', 'public'), 404);
+        sendHtml(renderLayout('Registration unavailable', '<section class="narrow"><h1>Registration is not available</h1><p>This program may be unpublished, closed, or no longer current.</p><a class="button" href="' . ($isEmbedded ? '/?embed=wix' : '/') . '">Back to programs</a></section>', 'public', [], $isEmbedded), 404, [], $isEmbedded);
     }
-    sendHtml(renderRegistrationForm($offering, csrfToken()));
+    sendHtml(renderRegistrationForm($offering, csrfToken(), null, $isEmbedded), 200, [], $isEmbedded);
 }
 
 if ($path === '/volunteer' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
     $shift = $store->find((string) ($_GET['shift'] ?? ''));
     if ($shift === null || $shift['kind'] !== 'volunteer_shift' || ($shift['data']['status'] ?? '') !== 'open') {
-        sendHtml(renderLayout('Seva signup unavailable', '<section class="narrow"><h1>This seva shift is not open</h1><a class="button" href="/">Back to seva opportunities</a></section>', 'public'), 404);
+        sendHtml(renderLayout('Seva signup unavailable', '<section class="narrow"><h1>This seva shift is not open</h1><a class="button" href="' . ($isEmbedded ? '/?embed=wix' : '/') . '">Back to seva opportunities</a></section>', 'public', [], $isEmbedded), 404, [], $isEmbedded);
     }
-    sendHtml(renderVolunteerForm($shift, csrfToken()));
+    sendHtml(renderVolunteerForm($shift, csrfToken(), null, $isEmbedded), 200, [], $isEmbedded);
 }
 
 if ($path === '/pledge' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
     $campaign = $store->find((string) ($_GET['campaign'] ?? ''));
     if ($campaign === null || $campaign['kind'] !== 'fundraising_campaign' || ($campaign['data']['status'] ?? '') !== 'published') {
-        sendHtml(renderLayout('Seva campaign unavailable', '<section class="narrow"><h1>This campaign is not open</h1><a class="button" href="/">Back to temple support</a></section>', 'public'), 404);
+        sendHtml(renderLayout('Seva campaign unavailable', '<section class="narrow"><h1>This campaign is not open</h1><a class="button" href="' . ($isEmbedded ? '/?embed=wix' : '/') . '">Back to temple support</a></section>', 'public', [], $isEmbedded), 404, [], $isEmbedded);
     }
-    sendHtml(renderPledgeForm($campaign, csrfToken()));
+    sendHtml(renderPledgeForm($campaign, csrfToken(), null, $isEmbedded), 200, [], $isEmbedded);
 }
 
 if ($path === '/' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
-    sendHtml(renderPublicHome($store->all(), csrfToken(), takeFlash()));
+    sendHtml(renderPublicHome($store->all(), csrfToken(), takeFlash(), $isEmbedded), 200, [], $isEmbedded);
 }
 
-sendHtml(renderLayout('Page not found', '<section class="narrow"><h1>Page not found</h1><a class="button" href="/">Temple Operations home</a></section>', 'public'), 404);
+sendHtml(renderLayout('Page not found', '<section class="narrow"><h1>Page not found</h1><a class="button" href="' . ($isEmbedded ? '/?embed=wix' : '/') . '">Temple Operations home</a></section>', 'public', [], $isEmbedded), 404, [], $isEmbedded);

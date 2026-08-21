@@ -8,7 +8,7 @@ ChurchCRM authentication and storage.
 
 | Method | Route | Purpose |
 | --- | --- | --- |
-| `GET` | `/` or `/join` | Responsive signup form |
+| `GET` | `/` or `/join` | Responsive signup form; `?embed=wix` enables the allowlisted website presentation |
 | `GET` | `/api/v1/health` | Non-sensitive health response |
 | `POST` | `/api/v1/submissions` | Website intake JSON or HTML form submission |
 | `POST` | `/admin/sso` | One-time nominated-staff sign-on from ChurchCRM |
@@ -25,6 +25,8 @@ ChurchCRM authentication and storage.
 | `ISKCON_INTAKE_ENV` | Yes | Set to `production` to enforce production checks |
 | `ISKCON_INTAKE_HASH_KEY` or `ISKCON_INTAKE_HASH_KEY_FILE` | Yes | Secret or mounted secret-file path used for contact fingerprints and rate-limit identifiers |
 | `ISKCON_INTAKE_ALLOWED_ORIGINS` | Yes | Comma-separated browser origin allowlist |
+| `ISKCON_INTAKE_EMBED_ORIGINS` | Yes | Subset of approved origins permitted to frame an explicit `?embed=wix` page |
+| `ISKCON_INTAKE_PUBLIC_ORIGIN` | Yes | Canonical HTTPS origin of the hosted form, used for same-origin submissions without trusting the request Host header |
 | `ISKCON_INTAKE_STORAGE_PATH` | Recommended | Private JSONL queue path outside the web root |
 | `ISKCON_INTAKE_RATE_LIMIT_PATH` | Recommended | Private rate-limit state path outside the web root |
 | `ISKCON_REVIEW_SSO_KEY` or `ISKCON_REVIEW_SSO_KEY_FILE` | Yes | Shared random key or mounted secret-file path for short-lived ChurchCRM assertions |
@@ -49,3 +51,5 @@ ddev exec curl -fsS http://127.0.0.1:8081/api/v1/health
 See `docs/iskcon-round-rock/PHASE_3.md` for the intake boundary and
 `docs/iskcon-round-rock/PHASE_4.md` for the nomination-gated review workflow.
 See `docs/iskcon-round-rock/PHASE_5.md` for the safe ChurchCRM import flow.
+See `docs/iskcon-round-rock/PHASE_10_WIX_INTEGRATION.md` for the Wix embed,
+source tracking, content review, and live-site approval gate.

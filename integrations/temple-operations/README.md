@@ -25,7 +25,7 @@ service isolation, troubleshooting, and backward-compatible sign-on.
 
 | Method | Route | Audience | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/` | Public | Published programs, seva, campaigns, and inquiry form |
+| `GET` | `/` | Public | Published programs, seva, campaigns, and inquiry form; `?embed=wix` enables the allowlisted website presentation |
 | `GET` | `/register` | Public | Event/program registration with guardian safety fields |
 | `GET` | `/volunteer` | Public | Seva-shift signup |
 | `GET` | `/pledge` | Public | Pledge/reference form; no payment credentials |
@@ -43,8 +43,11 @@ service isolation, troubleshooting, and backward-compatible sign-on.
 
 Production uses `ISKCON_OPERATIONS_SSO_KEY_FILE` and private paths under
 `/var/lib/iskcon/operations`. `ISKCON_OPERATIONS_ALLOWED_ORIGINS` must contain
-the approved HTTPS website origins. Public records never accept a CRM person
-ID from the browser; a nominated coordinator links the record later.
+the approved HTTPS website origins. `ISKCON_OPERATIONS_EMBED_ORIGINS` is a
+separate subset allowed to frame explicit `?embed=wix` public pages. Public
+forms also require the canonical `ISKCON_OPERATIONS_PUBLIC_ORIGIN`; this avoids
+trusting a browser-controlled Host header. Public records never accept a CRM
+person ID from the browser; a nominated coordinator links the record later.
 
 Local DDEV runs the service at
 `http://iskcon-round-rock-crm.ddev.site:8085`. The related community plugin is
@@ -59,3 +62,5 @@ ddev exec php scripts/iskcon-temple-operations-seed.php
 
 See `docs/iskcon-round-rock/PHASE_9_TEMPLE_OPERATIONS.md` for scope and the
 human decisions required before real public use.
+See `docs/iskcon-round-rock/PHASE_10_WIX_INTEGRATION.md` for the public website
+integration and launch gate.

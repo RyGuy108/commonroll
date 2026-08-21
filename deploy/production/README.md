@@ -59,9 +59,10 @@ docker compose \
 ```
 
 The readiness check rejects demonstration domains, weak or repeated secrets,
-insecure website origins, single-person role lists, overlapping campaign roles,
-broad storage paths, public file permissions, and unpinned `latest` images. It
-never prints secret values.
+insecure website or embed origins, embed origins outside the API allowlist,
+single-person role lists, overlapping campaign roles, broad storage paths,
+public file permissions, and unpinned `latest` images. It never prints secret
+values.
 
 ## Build and staging start
 
@@ -94,6 +95,17 @@ never open the database or loopback application ports.
 
 After DNS and certificates are active, run the health check without `--local`.
 It verifies certificate trust as well as all four application responses.
+
+## Wix website integration
+
+`ISKCON_INTAKE_EMBED_ORIGINS` and `ISKCON_OPERATIONS_EMBED_ORIGINS` must be
+explicit HTTPS subsets of their related allowed-origin settings. A public page
+is frameable only when its URL contains `?embed=wix`; private CRM, review,
+member, staff, and campaign-approval pages remain non-embeddable.
+
+Use `integrations/wix-site/README.md` for the Wix preview and editor checklist.
+Do not connect the live site until the Phase 10 content, privacy, accessibility,
+fictional-data, backup, restore, and nominee acceptance gates are approved.
 
 ## ChurchCRM and plugin setup
 

@@ -110,7 +110,9 @@ function validateProductionConfiguration(array $config, bool $checkFilesystem = 
         'BACKUP_RETENTION_DAYS',
         'BACKUP_AGE_RECIPIENT',
         'ISKCON_INTAKE_ALLOWED_ORIGINS',
+        'ISKCON_INTAKE_EMBED_ORIGINS',
         'ISKCON_OPERATIONS_ALLOWED_ORIGINS',
+        'ISKCON_OPERATIONS_EMBED_ORIGINS',
         'ISKCON_ADMIN_USER_IDS',
         'ISKCON_REVIEW_ALLOWED_USER_IDS',
         'ISKCON_COMMUNICATION_ALLOWED_USER_IDS',
@@ -184,7 +186,12 @@ function validateProductionConfiguration(array $config, bool $checkFilesystem = 
         $errors[] = 'BACKUP_AGE_RECIPIENT must be a real age public recipient.';
     }
 
-    foreach (['ISKCON_INTAKE_ALLOWED_ORIGINS' => 'intake', 'ISKCON_OPERATIONS_ALLOWED_ORIGINS' => 'operations'] as $key => $label) {
+    foreach ([
+        'ISKCON_INTAKE_ALLOWED_ORIGINS' => 'intake',
+        'ISKCON_INTAKE_EMBED_ORIGINS' => 'intake embed',
+        'ISKCON_OPERATIONS_ALLOWED_ORIGINS' => 'operations',
+        'ISKCON_OPERATIONS_EMBED_ORIGINS' => 'operations embed',
+    ] as $key => $label) {
         $origins = array_values(array_unique(array_filter(array_map(
             'trim',
             explode(',', $config[$key] ?? '')
@@ -207,6 +214,22 @@ function validateProductionConfiguration(array $config, bool $checkFilesystem = 
         }
         if (!in_array('https://www.roundrockiskcon.com', $origins, true)) {
             $errors[] = "The official www.roundrockiskcon.com website origin must be allowed for {$label}.";
+        }
+    }
+    foreach ([
+        'ISKCON_INTAKE_EMBED_ORIGINS' => 'ISKCON_INTAKE_ALLOWED_ORIGINS',
+        'ISKCON_OPERATIONS_EMBED_ORIGINS' => 'ISKCON_OPERATIONS_ALLOWED_ORIGINS',
+    ] as $embedKey => $allowedKey) {
+        $embedOrigins = array_values(array_unique(array_filter(array_map(
+            'trim',
+            explode(',', $config[$embedKey] ?? '')
+        ))));
+        $allowed = array_values(array_unique(array_filter(array_map(
+            'trim',
+            explode(',', $config[$allowedKey] ?? '')
+        ))));
+        if (array_diff($embedOrigins, $allowed) !== []) {
+            $errors[] = "{$embedKey} must be a subset of {$allowedKey}.";
         }
     }
 

@@ -168,6 +168,9 @@ try {
     $publicHtml = renderPublicHome([$event, $campaign], str_repeat('b', 64));
     templeOperationsAssert(str_contains($publicHtml, 'Janmashtami Festival'), 'Published event did not render publicly.');
     templeOperationsAssert(!str_contains($publicHtml, 'Test Child'), 'Private registration data leaked into the public page.');
+    $embeddedPublicHtml = renderPublicHome([$event, $campaign], str_repeat('d', 64), null, true);
+    templeOperationsAssert(str_contains($embeddedPublicHtml, '<body class="is-embedded">'), 'Wix embed presentation did not render.');
+    templeOperationsAssert(str_contains($embeddedPublicHtml, 'embed=wix'), 'Wix embed navigation was not preserved.');
 
     $key = hash('sha256', 'operations-test-key');
     $issuedAt = 1787227200;

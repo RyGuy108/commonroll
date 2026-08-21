@@ -10,13 +10,27 @@ function escape(mixed $value): string
     return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+function publicRoute(string $path, bool $embedded): string
+{
+    if (!$embedded) {
+        return $path;
+    }
+    $fragment = '';
+    if (str_contains($path, '#')) {
+        [$path, $fragment] = explode('#', $path, 2);
+        $fragment = '#' . $fragment;
+    }
+
+    return $path . (str_contains($path, '?') ? '&' : '?') . 'embed=wix' . $fragment;
+}
+
 function statusLabel(string $status): string
 {
     return ucwords(str_replace('_', ' ', $status));
 }
 
 /** @param string[] $roles */
-function renderLayout(string $title, string $body, string $area, array $roles = []): string
+function renderLayout(string $title, string $body, string $area, array $roles = [], bool $embedded = false): string
 {
     $nav = '<a class="brand" href="/"><span class="brand-mark">ॐ</span><span>ISKCON of Round Rock<small>Temple Operations</small></span></a>';
     if ($area === 'staff') {
@@ -33,7 +47,7 @@ function renderLayout(string $title, string $body, string $area, array $roles = 
     return '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         . '<meta name="viewport" content="width=device-width,initial-scale=1">'
         . '<meta name="color-scheme" content="light"><title>' . escape($title) . '</title>'
-        . '<link rel="stylesheet" href="/assets/temple-operations.css"></head><body>'
+        . '<link rel="stylesheet" href="/assets/temple-operations.css"></head><body' . ($embedded ? ' class="is-embedded"' : '') . '>'
         . '<header class="site-header"><div class="header-inner">' . $nav . '</div></header>'
         . '<main>' . $roleMeta . $body . '</main>'
         . '<footer><p>ISKCON of Round Rock · Temple Operations</p><p class="muted">The private member directory remains in the secured CRM.</p></footer>'
@@ -41,7 +55,7 @@ function renderLayout(string $title, string $body, string $area, array $roles = 
 }
 
 /** @param array<int, array<string, mixed>> $records */
-function renderPublicHome(array $records, string $csrf, ?string $notice = null): string
+function renderPublicHome(array $records, string $csrf, ?string $notice = null, bool $embedded = false): string
 {
     $events = publicRecords($records, ['event', 'program'], ['published']);
     $shifts = publicRecords($records, ['volunteer_shift'], ['open']);
@@ -81,7 +95,7 @@ function renderPublicHome(array $records, string $csrf, ?string $notice = null):
             $body .= '<article class="card"><span class="pill">' . ($record['kind'] === 'event' ? 'Festival or event' : 'Class or program') . '</span>'
                 . '<h3>' . escape($data['title']) . '</h3><p>' . nl2br(escape($data['summary']), false) . '</p>'
                 . '<dl><div><dt>When</dt><dd>' . escape($details) . '</dd></div><div><dt>Where</dt><dd>' . escape($data['location']) . '</dd></div></dl>'
-                . '<a class="button" href="/register?offering=' . escape($record['id']) . '">Register</a></article>';
+                . '<a class="button" href="' . escape(publicRoute('/register?offering=' . rawurlencode((string) $record['id']), $embedded)) . '">Register</a></article>';
         }
         $body .= '</div>';
     }
@@ -94,7 +108,7 @@ function renderPublicHome(array $records, string $csrf, ?string $notice = null):
             $data = $record['data'];
             $body .= '<article class="card"><span class="pill">' . escape($data['skill'] ?: 'Temple seva') . '</span>'
                 . '<h3>' . escape($data['title']) . '</h3><p>' . escape(formatDateTime((string) $data['startAt'])) . ' · ' . escape($data['location']) . '</p>'
-                . '<p>' . escape($data['capacity']) . ' volunteer spaces</p><a class="button" href="/volunteer?shift=' . escape($record['id']) . '">Volunteer</a></article>';
+                . '<p>' . escape($data['capacity']) . ' volunteer spaces</p><a class="button" href="' . escape(publicRoute('/volunteer?shift=' . rawurlencode((string) $record['id']), $embedded)) . '">Volunteer</a></article>';
         }
         $body .= '</div>';
     }
@@ -108,7 +122,7 @@ function renderPublicHome(array $records, string $csrf, ?string $notice = null):
             $goal = (float) ($data['goal'] ?? 0) > 0 ? 'Goal: $' . number_format((float) $data['goal'], 2) : 'Open seva campaign';
             $body .= '<article class="card"><span class="pill">' . escape($goal) . '</span><h3>' . escape($data['title']) . '</h3>'
                 . '<p>' . nl2br(escape($data['summary']), false) . '</p><p class="muted">Accepted: ' . escape($data['allowedMethods']) . '</p>'
-                . '<a class="button" href="/pledge?campaign=' . escape($record['id']) . '">Record a pledge</a></article>';
+                . '<a class="button" href="' . escape(publicRoute('/pledge?campaign=' . rawurlencode((string) $record['id']), $embedded)) . '">Record a pledge</a></article>';
         }
         $body .= '</div>';
     }
@@ -121,7 +135,7 @@ function renderPublicHome(array $records, string $csrf, ?string $notice = null):
         $body .= '</ul></div>';
     }
     $body .= '</section><section id="contact"><div class="section-heading"><p class="eyebrow">Questions and follow-up</p><h2>Contact the temple</h2></div>'
-        . '<form class="form-card" method="post" action="/submit"><input type="hidden" name="csrf_token" value="' . escape($csrf) . '">'
+        . '<form class="form-card" method="post" action="' . escape(publicRoute('/submit', $embedded)) . '"><input type="hidden" name="csrf_token" value="' . escape($csrf) . '">'
         . '<input type="hidden" name="kind" value="inquiry"><input type="hidden" name="status" value="new">'
         . '<div class="field-grid"><label>Name<input name="name" maxlength="120" required autocomplete="name"></label>'
         . '<label>Email<input type="email" name="email" maxlength="254" autocomplete="email"></label>'
@@ -130,7 +144,7 @@ function renderPublicHome(array $records, string $csrf, ?string $notice = null):
         . '<label>Subject<input name="subject" maxlength="160" required></label><label>Message<textarea name="message" maxlength="2000" required></textarea></label>'
         . '<label class="honeypot" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>'
         . '<button type="submit">Send inquiry</button><p class="form-note">This creates a private follow-up item for nominated temple staff.</p></form></section>';
-    return renderLayout('ISKCON of Round Rock Temple Operations', $body, 'public');
+    return renderLayout('ISKCON of Round Rock Temple Operations', $body, 'public', [], $embedded);
 }
 
 /** @param array<int, array<string, mixed>> $records
@@ -280,11 +294,11 @@ function renderMemberBody(array $records, array $identity, string $publicUrl = '
 }
 
 /** @param array<string, mixed> $offering */
-function renderRegistrationForm(array $offering, string $csrf, ?array $errors = null): string
+function renderRegistrationForm(array $offering, string $csrf, ?array $errors = null, bool $embedded = false): string
 {
     $data = $offering['data'];
     $body = '<section class="narrow"><p class="eyebrow">Program registration</p><h1>' . escape($data['title']) . '</h1><p>' . nl2br(escape($data['summary']), false) . '</p>'
-        . renderErrors($errors) . '<form class="form-card" method="post" action="/submit">'
+        . renderErrors($errors) . '<form class="form-card" method="post" action="' . escape(publicRoute('/submit', $embedded)) . '">'
         . '<input type="hidden" name="csrf_token" value="' . escape($csrf) . '"><input type="hidden" name="kind" value="registration">'
         . '<input type="hidden" name="offeringId" value="' . escape($offering['id']) . '"><input type="hidden" name="offeringTitle" value="' . escape($data['title']) . '"><input type="hidden" name="status" value="submitted">'
         . '<div class="field-grid"><label>Participant name<input name="participantName" maxlength="120" required autocomplete="name"></label><label>Birth date<input type="date" name="birthDate"></label>'
@@ -295,35 +309,35 @@ function renderRegistrationForm(array $offering, string $csrf, ?array $errors = 
         . '<label class="check"><input type="checkbox" name="photoConsent"> I consent to appropriate event or class photos.</label>'
         . '<label class="honeypot" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label><button type="submit">Submit registration</button>'
         . '<p class="form-note">A nominated program coordinator will confirm enrollment or waitlist status.</p></form></section>';
-    return renderLayout('Register for ' . (string) $data['title'], $body, 'public');
+    return renderLayout('Register for ' . (string) $data['title'], $body, 'public', [], $embedded);
 }
 
 /** @param array<string, mixed> $shift */
-function renderVolunteerForm(array $shift, string $csrf, ?array $errors = null): string
+function renderVolunteerForm(array $shift, string $csrf, ?array $errors = null, bool $embedded = false): string
 {
     $data = $shift['data'];
     $body = '<section class="narrow"><p class="eyebrow">Offer seva</p><h1>' . escape($data['title']) . '</h1><p>' . escape(formatDateTime((string) $data['startAt'])) . ' · ' . escape($data['location']) . '</p>'
-        . renderErrors($errors) . '<form class="form-card" method="post" action="/submit"><input type="hidden" name="csrf_token" value="' . escape($csrf) . '">'
+        . renderErrors($errors) . '<form class="form-card" method="post" action="' . escape(publicRoute('/submit', $embedded)) . '"><input type="hidden" name="csrf_token" value="' . escape($csrf) . '">'
         . '<input type="hidden" name="kind" value="volunteer_signup"><input type="hidden" name="shiftId" value="' . escape($shift['id']) . '"><input type="hidden" name="shiftTitle" value="' . escape($data['title']) . '"><input type="hidden" name="status" value="requested">'
         . '<div class="field-grid"><label>Name<input name="name" maxlength="120" required autocomplete="name"></label><label>Email<input type="email" name="email" maxlength="254" required autocomplete="email"></label><label>Phone<input name="phone" maxlength="40" required autocomplete="tel"></label></div>'
         . '<label>Skills, availability, or notes<textarea name="skills" maxlength="600"></textarea></label><label class="honeypot" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>'
         . '<button type="submit">Request this seva shift</button><p class="form-note">A nominated volunteer coordinator will confirm the assignment.</p></form></section>';
-    return renderLayout('Offer seva', $body, 'public');
+    return renderLayout('Offer seva', $body, 'public', [], $embedded);
 }
 
 /** @param array<string, mixed> $campaign */
-function renderPledgeForm(array $campaign, string $csrf, ?array $errors = null): string
+function renderPledgeForm(array $campaign, string $csrf, ?array $errors = null, bool $embedded = false): string
 {
     $data = $campaign['data'];
     $body = '<section class="narrow"><p class="eyebrow">Seva pledge</p><h1>' . escape($data['title']) . '</h1><p>' . nl2br(escape($data['summary']), false) . '</p>'
         . '<div class="notice">This form records an intention or contribution reference only. It never collects card or bank credentials.</div>'
-        . renderErrors($errors) . '<form class="form-card" method="post" action="/submit"><input type="hidden" name="csrf_token" value="' . escape($csrf) . '">'
+        . renderErrors($errors) . '<form class="form-card" method="post" action="' . escape(publicRoute('/submit', $embedded)) . '"><input type="hidden" name="csrf_token" value="' . escape($csrf) . '">'
         . '<input type="hidden" name="kind" value="pledge"><input type="hidden" name="campaignId" value="' . escape($campaign['id']) . '"><input type="hidden" name="campaignTitle" value="' . escape($data['title']) . '"><input type="hidden" name="currency" value="USD"><input type="hidden" name="status" value="pledged">'
         . '<div class="field-grid"><label>Name<input name="name" maxlength="120" required autocomplete="name"></label><label>Email<input type="email" name="email" maxlength="254" required autocomplete="email"></label>'
         . '<label>Amount (USD)<input type="number" name="amount" min="0.01" max="100000000" step="0.01" required></label><label>Method<select name="paymentMethod"><option>PayPal</option><option>Zelle</option><option>Venmo</option><option>Check</option><option>Corporate match</option><option>Other</option></select></label></div>'
         . '<label class="check"><input type="checkbox" name="corporateMatch"> I am requesting or exploring a corporate match.</label><label class="check"><input type="checkbox" name="donorWallConsent"> I consent to having my name listed on the public donor wall if the approved threshold is met.</label>'
         . '<label class="honeypot" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label><button type="submit">Record pledge</button></form></section>';
-    return renderLayout('Support ' . (string) $data['title'], $body, 'public');
+    return renderLayout('Support ' . (string) $data['title'], $body, 'public', [], $embedded);
 }
 
 /** @param array<string, mixed> $definition */

@@ -32,6 +32,30 @@ body {
   line-height: 1.55;
 }
 
+body.is-embedded {
+  background: transparent;
+}
+
+.is-embedded .site-header,
+.is-embedded footer {
+  display: none;
+}
+
+.is-embedded main {
+  width: min(100% - 1rem, 1180px);
+  min-height: 0;
+  padding: 1rem 0 2rem;
+}
+
+.is-embedded .hero {
+  min-height: 360px;
+}
+
+.is-embedded section {
+  margin-bottom: 3rem;
+  scroll-margin-top: 1rem;
+}
+
 a {
   color: var(--maroon);
 }
