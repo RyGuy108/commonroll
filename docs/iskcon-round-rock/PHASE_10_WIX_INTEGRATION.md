@@ -113,3 +113,8 @@ WhatsApp contacts. Phase 12 connects selected email and WhatsApp providers with
 unsubscribe, suppression, webhook, retry, and reconciliation controls. Phase 13
 covers production launch, training, monitoring, incident rehearsal, updates,
 and recurring access audits.
+
+The member mobile app may proceed in parallel without changing these migration
+phases. Its initial public screens consume the same PII-free site feed; private
+member features remain gated on a dedicated mobile identity flow. See
+`MOBILE_APP_FOUNDATION.md`.
