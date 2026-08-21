@@ -99,9 +99,12 @@ $reviewKey = (string) getenv('ISKCON_REVIEW_SSO_KEY');
 $suffix = bin2hex(random_bytes(4));
 $email = "phase5-{$suffix}@example.invalid";
 $phone = '+1512555' . str_pad((string) random_int(0, 9999), 4, '0', STR_PAD_LEFT);
+$migrationEmail = "phase11-{$suffix}@example.invalid";
+$migrationPhone = '+1512544' . str_pad((string) random_int(0, 9999), 4, '0', STR_PAD_LEFT);
 $cookieJar = dirname(__DIR__, 2) . "/.local/public-intake/phase5-import-{$suffix}.cookies";
 $deniedCookieJar = dirname(__DIR__, 2) . "/.local/public-intake/phase5-denied-{$suffix}.cookies";
 $createdPersonId = null;
+$migrationPersonId = null;
 
 try {
     $now = time();
@@ -124,6 +127,12 @@ try {
         ],
         'consent' => ['email' => 'confirmed', 'whatsApp' => 'declined'],
         'interests' => ['events', 'volunteering'],
+        'origin' => [
+            'type' => 'website',
+            'contactSources' => ['Website'],
+            'migrationBatchId' => '',
+            'sourceRows' => [],
+        ],
     ];
 
     $deniedPreview = safeImportRequest(
@@ -249,6 +258,74 @@ try {
     );
     safeImportAssert($replay['status'] === 409, 'A replayed import confirmation was accepted.');
 
+    $migrationClaims = $baseClaims;
+    $migrationClaims['iat'] = time();
+    $migrationClaims['exp'] = time() + 120;
+    $migrationClaims['jti'] = bin2hex(random_bytes(16));
+    $migrationClaims['submissionId'] = 'bbbbbbbb-bbbb-4bbb-8bbb-' . str_pad(substr($suffix, 0, 8), 12, 'b');
+    $migrationClaims['approvedDecisionId'] = 'cccccccc-cccc-4ccc-8ccc-' . str_pad(substr($suffix, 0, 8), 12, 'c');
+    $migrationClaims['contact'] = [
+        'firstName' => 'Phase',
+        'lastName' => 'Eleven Test',
+        'email' => $migrationEmail,
+        'mobilePhone' => $migrationPhone,
+    ];
+    $migrationClaims['consent'] = ['email' => 'unknown', 'whatsApp' => 'confirmed'];
+    $migrationClaims['interests'] = [];
+    $migrationClaims['origin'] = [
+        'type' => 'contact_migration',
+        'contactSources' => ['Google Sheets', 'WhatsApp'],
+        'migrationBatchId' => 'dddddddd-dddd-5ddd-8ddd-dddddddddddd',
+        'sourceRows' => ['Google Sheets:12', 'WhatsApp:7'],
+    ];
+    $migrationPreview = safeImportRequest(
+        'http://localhost/plugins/iskcon-intake-review/import/preview',
+        $cookieJar,
+        $apiKey,
+        ['assertion' => safeImportAssertion($migrationClaims, $reviewKey)]
+    );
+    safeImportAssert(
+        $migrationPreview['status'] === 200 && str_contains($migrationPreview['body'], 'No matching person was found'),
+        'A prepared migration contact did not receive the safe create preview.'
+    );
+    $migrationInputs = safeImportHiddenInputs($migrationPreview['body']);
+    $migrationConfirm = safeImportRequest(
+        'http://localhost/plugins/iskcon-intake-review/import/confirm',
+        $cookieJar,
+        $apiKey,
+        [
+            'csrf_token' => $migrationInputs['csrf_token'] ?? '',
+            'jti' => $migrationInputs['jti'] ?? '',
+            'action' => 'create',
+        ]
+    );
+    $migrationReceiptInputs = safeImportHiddenInputs($migrationConfirm['body']);
+    $migrationReceipt = verifyContactImportReceiptAssertion(
+        $migrationReceiptInputs['receipt'] ?? '',
+        $reviewKey
+    );
+    $migrationPersonId = $migrationReceipt['personId'];
+    safeImportAssert(
+        $migrationConfirm['status'] === 200 && $migrationReceipt['outcome'] === 'created',
+        'The prepared migration contact was not created after explicit confirmation.'
+    );
+
+    $migrationCustomDefinitions = $pdo->query(
+        "SELECT custom_Name, custom_Field FROM person_custom_master WHERE custom_Name IN "
+        . "('Contact Source', 'Email Consent', 'WhatsApp Consent', 'Migration Batch ID', 'Migration Source Rows')"
+    )->fetchAll(PDO::FETCH_KEY_PAIR);
+    $customRow->execute(['personId' => $migrationPersonId]);
+    $migrationCustomValues = $customRow->fetch(PDO::FETCH_ASSOC);
+    safeImportAssert(
+        is_array($migrationCustomValues)
+        && ($migrationCustomValues[$migrationCustomDefinitions['Contact Source']] ?? '') === 'Google Sheets; WhatsApp'
+        && ($migrationCustomValues[$migrationCustomDefinitions['Email Consent']] ?? '') === 'Unknown'
+        && ($migrationCustomValues[$migrationCustomDefinitions['WhatsApp Consent']] ?? '') === 'Confirmed'
+        && ($migrationCustomValues[$migrationCustomDefinitions['Migration Batch ID']] ?? '') === 'dddddddd-dddd-5ddd-8ddd-dddddddddddd'
+        && ($migrationCustomValues[$migrationCustomDefinitions['Migration Source Rows']] ?? '') === 'Google Sheets:12; WhatsApp:7',
+        'The created person did not preserve migration provenance and consent.'
+    );
+
     echo "ISKCON safe contact import integration test passed.\n";
 } finally {
     if (!is_int($createdPersonId)) {
@@ -266,6 +343,22 @@ try {
         $deleteCustom->execute(['personId' => $createdPersonId]);
         $deletePerson = $pdo->prepare('DELETE FROM person_per WHERE per_ID = :personId');
         $deletePerson->execute(['personId' => $createdPersonId]);
+    }
+    if (!is_int($migrationPersonId)) {
+        $findMigrated = $pdo->prepare('SELECT per_ID FROM person_per WHERE per_Email = :email LIMIT 1');
+        $findMigrated->execute(['email' => $migrationEmail]);
+        $foundMigrationPersonId = $findMigrated->fetchColumn();
+        if ($foundMigrationPersonId !== false) {
+            $migrationPersonId = (int) $foundMigrationPersonId;
+        }
+    }
+    if (is_int($migrationPersonId) && $migrationPersonId > 0) {
+        $deleteNote = $pdo->prepare('DELETE FROM note_nte WHERE nte_per_ID = :personId');
+        $deleteNote->execute(['personId' => $migrationPersonId]);
+        $deleteCustom = $pdo->prepare('DELETE FROM person_custom WHERE per_ID = :personId');
+        $deleteCustom->execute(['personId' => $migrationPersonId]);
+        $deletePerson = $pdo->prepare('DELETE FROM person_per WHERE per_ID = :personId');
+        $deletePerson->execute(['personId' => $migrationPersonId]);
     }
     foreach ([$cookieJar, $deniedCookieJar] as $cookieFile) {
         if (is_file($cookieFile)) {

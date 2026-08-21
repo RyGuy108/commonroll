@@ -32,7 +32,7 @@ ChurchCRM duplicate result and confirm one contact at a time.
 The CRM and review tools remain websites; nothing is installed on each staff
 computer.
 
-1. Sign in to ChurchCRM and open **People → Website signups**.
+1. Sign in to ChurchCRM and open **People → Contact intake**.
 2. Approve a pending submission.
 3. Select **Check duplicates & import into ChurchCRM**.
 4. Review the ChurchCRM result:
@@ -84,7 +84,7 @@ ddev exec php scripts/iskcon-configure-local.php
 ```
 
 Use only fictional contacts. Sign in with the demonstration administrator,
-open Website signups, approve a fictional item, and run the duplicate/import
+open Contact intake, approve a fictional item, and run the duplicate/import
 preview. The resulting person should show the six ISKCON custom fields.
 
 ## Production gate

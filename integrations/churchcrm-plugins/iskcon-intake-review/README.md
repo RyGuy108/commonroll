@@ -1,22 +1,23 @@
-# ISKCON website-signup review and import plugin
+# ISKCON contact-intake review and import plugin
 
 This community plugin is the authenticated bridge between ChurchCRM and the
 separate public-intake review service. It checks the current ChurchCRM user ID
 against the server-managed nomination list, then creates a signed review
 assertion that expires in 60 seconds.
 
-For an approved signup, the service can post one short-lived signed contact
-back to the plugin. ChurchCRM checks normalized email and mobile phone values
-before any write. The coordinator sees one of three plans:
+For an approved website signup or prepared migration record, the service can
+post one short-lived signed contact back to the plugin. ChurchCRM checks
+normalized email and mobile phone values before any write. The coordinator
+sees one of three plans:
 
 - create a new unaffiliated person;
 - link the submission to exactly one existing person without overwriting it;
 - stop because multiple people conflict.
 
-Creating a person also records the website source, separate email and WhatsApp
-choices, submission ID, submitted time, and interests in configured person
-custom fields. Linking an existing person deliberately changes no existing
-contact data.
+Creating a person records separate email and WhatsApp choices. Website records
+retain their submission ID, submitted time, and interests. Migration records
+retain their source list, stable batch ID, and source-row references. Linking
+an existing person deliberately changes no existing contact data.
 
 ## Server configuration
 
@@ -26,7 +27,7 @@ contact data.
 - `ISKCON_REVIEW_ALLOWED_USER_IDS`: comma-separated nominated ChurchCRM
   person/user IDs.
 
-Production ChurchCRM must also have the Phase 2/5 person custom fields. A
+Production ChurchCRM must also have the Phase 2/5/11 person custom fields. A
 nominated coordinator needs **Add Records** permission to complete an import;
 nomination alone still permits review but never a database write.
 

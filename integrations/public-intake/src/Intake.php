@@ -241,6 +241,10 @@ final class JsonlSubmissionStore
                 throw new RuntimeException('Unable to lock the private intake queue.');
             }
 
+            if ($this->containsId($handle, (string) ($submission['id'] ?? ''))) {
+                throw new RuntimeException('The private intake queue already contains this submission ID.');
+            }
+
             $duplicateId = $this->findFingerprint($handle, (string) $submission['contactFingerprint']);
             if ($duplicateId !== null) {
                 $submission['reviewFlags'][] = 'possible_duplicate';
@@ -301,6 +305,27 @@ final class JsonlSubmissionStore
             throw new RuntimeException('Unable to create the private intake directory.');
         }
         chmod($directory, 0700);
+    }
+
+    /** @param resource $handle */
+    private function containsId($handle, string $id): bool
+    {
+        rewind($handle);
+        while (($line = fgets($handle)) !== false) {
+            if (trim($line) === '') {
+                continue;
+            }
+            try {
+                $record = json_decode($line, true, 512, JSON_THROW_ON_ERROR);
+            } catch (JsonException $error) {
+                throw new RuntimeException('The private intake queue contains invalid JSON.', 0, $error);
+            }
+            if (is_array($record) && hash_equals((string) ($record['id'] ?? ''), $id)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param resource $handle */

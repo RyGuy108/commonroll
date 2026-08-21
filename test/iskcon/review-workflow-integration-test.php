@@ -159,11 +159,11 @@ try {
     $dashboard = reviewHttpRequest('http://127.0.0.1:8081/admin/review', $cookieJar);
     reviewIntegrationAssert($dashboard['status'] === 200, 'The authorized review dashboard did not open.');
     reviewIntegrationAssert(
-        str_contains($dashboard['body'], 'Website signups')
+        str_contains($dashboard['body'], 'Contact intake')
         && str_contains($dashboard['body'], 'Pending review')
         && (
-            str_contains($dashboard['body'], 'Download approved CSV')
-            || str_contains($dashboard['body'], 'No approved contacts to export')
+            str_contains($dashboard['body'], 'Download approved website CSV')
+            || str_contains($dashboard['body'], 'No approved website contacts to export')
         ),
         'The review dashboard is missing expected workflow controls.'
     );

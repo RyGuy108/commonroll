@@ -25,7 +25,7 @@ $originForUrl = static function (string $url): string {
 $safeImportErrorMessage = static function (Throwable $error, string $fallback): string {
     $message = $error->getMessage();
     foreach ([
-        'The current user cannot import website contacts.',
+        'The current user cannot import contact intake records.',
         'The approved-contact handoff',
         'The approved contact contains',
         'The confirmation form expired.',
@@ -65,7 +65,7 @@ $renderImportPage = static function (
 
 $app->get('/iskcon-intake-review/launch', function (Request $request, Response $response) use ($plugin): Response {
     if (!$plugin->canCurrentUserReview()) {
-        $response->getBody()->write('<!doctype html><title>Access denied</title><h1>Access denied</h1><p>Your ChurchCRM account has not been nominated to review website signups.</p>');
+        $response->getBody()->write('<!doctype html><title>Access denied</title><h1>Access denied</h1><p>Your ChurchCRM account has not been nominated to review contact intake.</p>');
         return $response
             ->withStatus(403)
             ->withHeader('Content-Type', 'text/html; charset=utf-8')
@@ -82,8 +82,8 @@ $app->get('/iskcon-intake-review/launch', function (Request $request, Response $
     );
     $html = '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         . '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        . '<title>Opening website signups</title></head><body>'
-        . '<main><h1>Opening website signups</h1><p>Your nominated staff access is being verified.</p>'
+        . '<title>Opening contact intake</title></head><body>'
+        . '<main><h1>Opening contact intake</h1><p>Your nominated staff access is being verified.</p>'
         . '<form id="review-launch" method="post" action="' . $escape($endpoint) . '">'
         . '<input type="hidden" name="assertion" value="' . $escape($assertion) . '">'
         . '<button type="submit">Continue</button></form></main>'
@@ -140,7 +140,7 @@ $app->post('/iskcon-intake-review/import/preview', function (Request $request, R
 
         $contact = $claims['contact'];
         $fullName = trim((string) $contact['firstName'] . ' ' . (string) $contact['lastName']);
-        $content = '<p><a href="' . $escape($plugin->getReviewDashboardUrl()) . '">← Return to website signups</a></p>'
+        $content = '<p><a href="' . $escape($plugin->getReviewDashboardUrl()) . '">← Return to contact intake</a></p>'
             . '<h1>Check before adding this contact</h1>'
             . '<p>ChurchCRM checked the approved email address and mobile phone against its current people.</p>'
             . '<dl><dt>Name</dt><dd>' . $escape($fullName) . '</dd>'
@@ -165,7 +165,7 @@ $app->post('/iskcon-intake-review/import/preview', function (Request $request, R
             . '<input type="hidden" name="jti" value="' . $escape($nonce) . '">';
         if ($plan['action'] === 'create') {
             $content .= '<h2>No matching person was found</h2>'
-                . '<p>Confirming will create one unaffiliated ChurchCRM person and preserve the website source and communication choices.</p>'
+                . '<p>Confirming will create one unaffiliated ChurchCRM person and preserve the contact sources and communication choices.</p>'
                 . '<input type="hidden" name="action" value="create">'
                 . '<button type="submit">Create ChurchCRM person</button>';
         } else {
@@ -191,7 +191,7 @@ $app->post('/iskcon-intake-review/import/preview', function (Request $request, R
             'Contact import could not be previewed',
             '<h1>Contact import could not be previewed</h1><p>'
                 . $escape($safeImportErrorMessage($error, 'ChurchCRM could not complete the duplicate check.')) . '</p>'
-                . '<p><a href="' . $escape($plugin->getReviewDashboardUrl()) . '">Return to website signups</a></p>'
+                . '<p><a href="' . $escape($plugin->getReviewDashboardUrl()) . '">Return to contact intake</a></p>'
         );
     }
 });
@@ -253,10 +253,10 @@ $app->post('/iskcon-intake-review/import/confirm', function (Request $request, R
         $endpoint = $plugin->getImportReceiptEndpoint();
         $scriptNonce = base64_encode(random_bytes(18));
         $content = '<h1>Contact saved</h1><p>ChurchCRM person #' . $escape($personId)
-            . ' is now linked to the approved website submission.</p>'
+            . ' is now linked to the approved contact intake record.</p>'
             . '<form id="import-receipt" method="post" action="' . $escape($endpoint) . '">'
             . '<input type="hidden" name="receipt" value="' . $escape($receipt) . '">'
-            . '<button type="submit">Return to website signups</button></form>'
+            . '<button type="submit">Return to contact intake</button></form>'
             . '<script nonce="' . $escape($scriptNonce) . '">document.getElementById("import-receipt").submit();</script>';
         $result = $renderImportPage(
             $response,
@@ -278,7 +278,7 @@ $app->post('/iskcon-intake-review/import/confirm', function (Request $request, R
             'Contact was not imported',
             '<h1>Contact was not imported</h1><p>'
                 . $escape($safeImportErrorMessage($error, 'ChurchCRM could not save this contact. No further action was taken.')) . '</p>'
-                . '<p><a href="' . $escape($plugin->getReviewDashboardUrl()) . '">Return to website signups</a></p>'
+                . '<p><a href="' . $escape($plugin->getReviewDashboardUrl()) . '">Return to contact intake</a></p>'
         );
     }
 });

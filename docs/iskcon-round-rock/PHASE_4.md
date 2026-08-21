@@ -10,7 +10,8 @@ trail, and prevent unapproved submissions from being exported.
 ## Delivered foundation
 
 - [x] Added an upgrade-safe ChurchCRM community plugin source package.
-- [x] Added a **Website signups** menu item only for nominated user IDs.
+- [x] Added a **Contact intake** menu item only for nominated user IDs (renamed
+  in Phase 11 when migration contacts joined the same queue).
 - [x] Added a one-time, signed, 60-second handoff from ChurchCRM to the review
   service without sharing passwords or contact data.
 - [x] Added a private review dashboard with pending, approved, on-hold, and all
@@ -31,7 +32,7 @@ The CRM and review workflow are both websites. Nothing is installed separately
 on each staff computer. A nominated coordinator:
 
 1. signs in to the private ChurchCRM website;
-2. opens **People → Website signups**;
+2. opens **People → Contact intake**;
 3. reviews the visitor's contact choices and duplicate warning;
 4. selects **Approve for export** or **Place on hold**;
 5. downloads the approved CSV or runs the private export command;

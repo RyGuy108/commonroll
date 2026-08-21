@@ -24,7 +24,7 @@ services:
       - no-new-privileges:true
 
   crm:
-    image: ${CHURCHCRM_IMAGE:-iskcon-round-rock/churchcrm:phase-8}
+    image: ${CHURCHCRM_IMAGE:-iskcon-round-rock/churchcrm:phase-11}
     build:
       context: ../..
       dockerfile: deploy/production/Dockerfile.crm
@@ -98,7 +98,7 @@ services:
       - no-new-privileges:true
 
   intake:
-    image: ${INTAKE_IMAGE:-iskcon-round-rock/public-intake:phase-10}
+    image: ${INTAKE_IMAGE:-iskcon-round-rock/public-intake:phase-11}
     build:
       context: ../..
       dockerfile: deploy/production/Dockerfile.services

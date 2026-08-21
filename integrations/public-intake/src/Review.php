@@ -145,14 +145,15 @@ function createContactImportAssertion(
 
     $submissionId = strtolower((string) ($submission['id'] ?? ''));
     $decisionSubmissionId = strtolower((string) ($decision['submissionId'] ?? ''));
+    $source = (string) ($submission['source'] ?? '');
     if (
         preg_match('/^[a-f0-9-]{36}$/', $submissionId) !== 1
         || $decisionSubmissionId !== $submissionId
         || ($decision['decision'] ?? '') !== 'approved'
-        || ($submission['source'] ?? '') !== 'website'
+        || !in_array($source, ['website', 'contact_migration'], true)
         || ($submission['status'] ?? '') !== 'pending_review'
     ) {
-        throw new ContactImportException('Only an approved website submission can be imported.');
+        throw new ContactImportException('Only an approved contact intake record can be imported.');
     }
 
     $contact = is_array($submission['contact'] ?? null) ? $submission['contact'] : [];
@@ -173,11 +174,33 @@ function createContactImportAssertion(
 
     $emailConsent = cleanText($consent['email'] ?? 'unknown', 20);
     $whatsAppConsent = cleanText($consent['whatsApp'] ?? 'unknown', 20);
-    if (
-        !in_array($emailConsent, ['confirmed', 'declined'], true)
-        || !in_array($whatsAppConsent, ['confirmed', 'declined'], true)
-    ) {
+    $allowedConsent = $source === 'website'
+        ? ['confirmed', 'declined']
+        : ['confirmed', 'declined', 'unknown'];
+    if (!in_array($emailConsent, $allowedConsent, true) || !in_array($whatsAppConsent, $allowedConsent, true)) {
         throw new ContactImportException('The approved contact has an invalid consent value.');
+    }
+
+    $origin = [
+        'type' => $source,
+        'contactSources' => ['Website'],
+        'migrationBatchId' => '',
+        'sourceRows' => [],
+    ];
+    if ($source === 'contact_migration') {
+        $metadata = is_array($submission['metadata'] ?? null) ? $submission['metadata'] : [];
+        $migrationBatchId = strtolower(cleanText($metadata['migrationBatchId'] ?? '', 36));
+        $contactSources = contactMigrationSources($metadata['contactSources'] ?? []);
+        $sourceRows = contactMigrationSourceRows($metadata['sourceRows'] ?? []);
+        if (preg_match('/^[a-f0-9-]{36}$/', $migrationBatchId) !== 1) {
+            throw new ContactImportException('The approved migration contact is missing valid batch provenance.');
+        }
+        $origin = [
+            'type' => 'contact_migration',
+            'contactSources' => $contactSources,
+            'migrationBatchId' => $migrationBatchId,
+            'sourceRows' => $sourceRows,
+        ];
     }
 
     $issuedAt = $now ?? time();
@@ -203,6 +226,7 @@ function createContactImportAssertion(
             'whatsApp' => $whatsAppConsent,
         ],
         'interests' => normalizeInterests($submission['interests'] ?? []),
+        'origin' => $origin,
     ];
 
     $payload = base64UrlEncode(json_encode($claims, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));

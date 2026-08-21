@@ -141,6 +141,8 @@ $customFields = [
     'Website Submission ID' => ensurePersonCustomField($pdo, 'Website Submission ID', 4, 'VARCHAR(100)'),
     'Website Submitted At' => ensurePersonCustomField($pdo, 'Website Submitted At', 4, 'VARCHAR(100)'),
     'Website Interests' => ensurePersonCustomField($pdo, 'Website Interests', 4, 'VARCHAR(100)'),
+    'Migration Batch ID' => ensurePersonCustomField($pdo, 'Migration Batch ID', 4, 'VARCHAR(100)'),
+    'Migration Source Rows' => ensurePersonCustomField($pdo, 'Migration Source Rows', 4, 'VARCHAR(100)'),
 ];
 
 echo "Applied ISKCON of Round Rock local configuration.\n";

@@ -9,8 +9,10 @@ numbers, merges exact email/phone duplicates, and produces:
 - a count summary with ready, review, and hold totals.
 
 It never connects to Google or WhatsApp and it does not import into ChurchCRM.
-An administrator reviews the result before using ChurchCRM's admin-only CSV
-import screen.
+For the temple's initial migration, Phase 11 sends non-held contacts into the
+nominated-staff **Contact intake** queue. That one-contact-at-a-time path is
+preferred over ChurchCRM's native bulk CSV importer because it rechecks current
+duplicates immediately before every create or link.
 
 ## Private directories
 
@@ -75,7 +77,15 @@ Consent` in ChurchCRM custom fields. Those fields preserve decisions but do not
 automatically stop a staff member from messaging someone. Communications must
 be limited to the appropriate confirmed-consent audience.
 
-## Import gate
+## Preferred Phase 11 import gate
+
+After the source files are staged and corrected, use the repeat-safe migration
+preview described in [PHASE_11_CONTACT_MIGRATION.md](PHASE_11_CONTACT_MIGRATION.md).
+The default command changes nothing; `--commit` only appends records to the
+private review queue. A nominated staff member must still approve and import
+each contact individually.
+
+## Native CSV fallback
 
 Before uploading the staged file at `/admin/import/csv`:
 
@@ -86,3 +96,6 @@ Before uploading the staged file at `/admin/import/csv`:
 5. Confirm all custom columns auto-map.
 6. Import only once into a clean target. The native importer creates new people
    and does not deduplicate against records already in ChurchCRM.
+
+Use this fallback only after a documented operator decision. It does not offer
+Phase 11's per-contact duplicate preview, stable reruns, or import receipts.

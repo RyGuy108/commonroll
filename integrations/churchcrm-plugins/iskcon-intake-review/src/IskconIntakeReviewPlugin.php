@@ -37,14 +37,14 @@ final class IskconIntakeReviewPlugin extends AbstractPlugin
 
     public function getName(): string
     {
-        return dgettext('iskcon-intake-review', 'ISKCON Website Signup Review');
+        return dgettext('iskcon-intake-review', 'ISKCON Contact Intake Review');
     }
 
     public function getDescription(): string
     {
         return dgettext(
             'iskcon-intake-review',
-            'Allows nominated ChurchCRM users to review and safely import approved website signups.'
+            'Allows nominated ChurchCRM users to review and safely import approved contact intake records.'
         );
     }
 
@@ -68,7 +68,7 @@ final class IskconIntakeReviewPlugin extends AbstractPlugin
             return dgettext('iskcon-intake-review', 'The review service address is not configured safely.');
         }
         if ($this->nominatedUserIds() === []) {
-            return dgettext('iskcon-intake-review', 'No website-signup reviewers have been nominated.');
+            return dgettext('iskcon-intake-review', 'No contact-intake reviewers have been nominated.');
         }
 
         return null;
@@ -109,7 +109,7 @@ final class IskconIntakeReviewPlugin extends AbstractPlugin
 
         return [[
             'parent' => 'people',
-            'label' => dgettext('iskcon-intake-review', 'Website signups'),
+            'label' => dgettext('iskcon-intake-review', 'Contact intake'),
             'url' => 'plugins/iskcon-intake-review/launch',
             'icon' => 'fa-clipboard-check',
         ]];
@@ -128,7 +128,7 @@ final class IskconIntakeReviewPlugin extends AbstractPlugin
     public function createReviewAssertion(?int $now = null): string
     {
         if (!$this->canCurrentUserReview()) {
-            throw new RuntimeException('The current user is not nominated for website-signup review.');
+            throw new RuntimeException('The current user is not nominated for contact-intake review.');
         }
 
         $issuedAt = $now ?? time();
@@ -153,7 +153,7 @@ final class IskconIntakeReviewPlugin extends AbstractPlugin
     public function verifyContactImportAssertion(string $assertion, ?int $now = null): array
     {
         if (!$this->canCurrentUserImport()) {
-            throw new RuntimeException('The current user cannot import website contacts.');
+            throw new RuntimeException('The current user cannot import contact intake records.');
         }
         $claims = $this->verifySignedPayload($assertion);
         $timestamp = $now ?? time();
@@ -190,16 +190,54 @@ final class IskconIntakeReviewPlugin extends AbstractPlugin
         $mobilePhone = $this->normalizePhone($contact['mobilePhone'] ?? '');
         $emailConsent = (string) ($consent['email'] ?? '');
         $whatsAppConsent = (string) ($consent['whatsApp'] ?? '');
+        $origin = is_array($claims['origin'] ?? null) ? $claims['origin'] : [];
+        $originType = (string) ($origin['type'] ?? '');
+        $allowedConsent = $originType === 'website'
+            ? ['confirmed', 'declined']
+            : ['confirmed', 'declined', 'unknown'];
         if (
             $firstName === ''
             || $lastName === ''
             || $email === null
             || $mobilePhone === null
             || ($email === '' && $mobilePhone === '')
-            || !in_array($emailConsent, ['confirmed', 'declined'], true)
-            || !in_array($whatsAppConsent, ['confirmed', 'declined'], true)
+            || !in_array($originType, ['website', 'contact_migration'], true)
+            || !in_array($emailConsent, $allowedConsent, true)
+            || !in_array($whatsAppConsent, $allowedConsent, true)
         ) {
             throw new RuntimeException('The approved contact contains invalid fields.');
+        }
+
+        $contactSources = [];
+        foreach (is_array($origin['contactSources'] ?? null) ? $origin['contactSources'] : [] as $source) {
+            $source = $this->cleanText($source, 30);
+            if (!in_array($source, ['Google Sheets', 'Email List', 'WhatsApp', 'Website'], true)) {
+                throw new RuntimeException('The approved contact contains invalid provenance.');
+            }
+            $contactSources[$source] = true;
+        }
+        $migrationBatchId = strtolower($this->cleanText($origin['migrationBatchId'] ?? '', 36));
+        $sourceRows = [];
+        foreach (is_array($origin['sourceRows'] ?? null) ? $origin['sourceRows'] : [] as $sourceRow) {
+            $sourceRow = $this->cleanText($sourceRow, 60);
+            if (preg_match('/^(Google Sheets|Email List|WhatsApp|Website):(?:[2-9]|[1-9][0-9]+)$/', $sourceRow) !== 1) {
+                throw new RuntimeException('The approved contact contains invalid provenance.');
+            }
+            [$sourceLabel] = explode(':', $sourceRow, 2);
+            if (!isset($contactSources[$sourceLabel])) {
+                throw new RuntimeException('The approved contact contains invalid provenance.');
+            }
+            $sourceRows[$sourceRow] = true;
+        }
+        if (
+            ($originType === 'website' && (array_keys($contactSources) !== ['Website'] || $migrationBatchId !== '' || $sourceRows !== []))
+            || ($originType === 'contact_migration' && (
+                $contactSources === []
+                || $sourceRows === []
+                || preg_match('/^[a-f0-9-]{36}$/', $migrationBatchId) !== 1
+            ))
+        ) {
+            throw new RuntimeException('The approved contact contains invalid provenance.');
         }
 
         $interests = [];
@@ -224,6 +262,12 @@ final class IskconIntakeReviewPlugin extends AbstractPlugin
         ];
         $claims['interests'] = array_keys($interests);
         $claims['submittedAt'] = $this->cleanText($claims['submittedAt'] ?? '', 40);
+        $claims['origin'] = [
+            'type' => $originType,
+            'contactSources' => array_keys($contactSources),
+            'migrationBatchId' => $migrationBatchId,
+            'sourceRows' => array_keys($sourceRows),
+        ];
         return $claims;
     }
 
@@ -309,14 +353,25 @@ final class IskconIntakeReviewPlugin extends AbstractPlugin
             }
             $person->save($connection);
 
-            (new PersonCustomFieldService())->upsertByName((int) $person->getId(), [
-                'Contact Source' => 'Website',
+            $origin = $claims['origin'];
+            $customFields = [
+                'Contact Source' => implode('; ', $origin['contactSources']),
                 'Email Consent' => ucfirst((string) $claims['consent']['email']),
                 'WhatsApp Consent' => ucfirst((string) $claims['consent']['whatsApp']),
-                'Website Submission ID' => (string) $claims['submissionId'],
-                'Website Submitted At' => (string) $claims['submittedAt'],
-                'Website Interests' => implode(', ', $claims['interests']),
-            ], $connection);
+            ];
+            if ($origin['type'] === 'website') {
+                $customFields += [
+                    'Website Submission ID' => (string) $claims['submissionId'],
+                    'Website Submitted At' => (string) $claims['submittedAt'],
+                    'Website Interests' => implode(', ', $claims['interests']),
+                ];
+            } else {
+                $customFields += [
+                    'Migration Batch ID' => (string) $origin['migrationBatchId'],
+                    'Migration Source Rows' => mb_substr(implode('; ', $origin['sourceRows']), 0, 100),
+                ];
+            }
+            (new PersonCustomFieldService())->upsertByName((int) $person->getId(), $customFields, $connection);
             $connection->commit();
             return (int) $person->getId();
         } catch (\Throwable $error) {

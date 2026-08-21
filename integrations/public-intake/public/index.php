@@ -28,6 +28,7 @@ use function Iskcon\WebsiteIntegration\websiteFrameAncestorsPolicy;
 use function Iskcon\WebsiteIntegration\withCurrentWebsiteOrigin;
 
 require dirname(__DIR__) . '/src/Intake.php';
+require dirname(__DIR__) . '/src/ContactMigration.php';
 require dirname(__DIR__) . '/src/Review.php';
 require dirname(__DIR__, 2) . '/shared/Secrets.php';
 require dirname(__DIR__, 2) . '/shared/WebsiteIntegration.php';
@@ -180,7 +181,7 @@ if ($route === '/admin/sso' && $method === 'POST') {
         renderReviewAccessMessage(
             403,
             'Review access was not accepted',
-            'Return to ChurchCRM and open Website signups again.',
+            'Return to ChurchCRM and open Contact intake again.',
             $crmReviewUrl
         );
     } catch (Throwable $error) {
@@ -265,7 +266,7 @@ if ($route === '/admin/review/import-result' && $method === 'POST') {
             $submissions
         );
         if (!in_array($claims['submissionId'], $knownSubmissionIds, true)) {
-            throw new ContactImportException('The imported website submission no longer exists.');
+            throw new ContactImportException('The imported contact intake record no longer exists.');
         }
         (new JsonlContactImportReceiptStore($importReceiptPath))->append($claims);
 
@@ -279,14 +280,14 @@ if ($route === '/admin/review/import-result' && $method === 'POST') {
         ) {
             $_SESSION['review_flash'] = $claims['outcome'] === 'created'
                 ? 'The approved contact was created in ChurchCRM.'
-                : 'The approved submission was linked to an existing ChurchCRM person.';
+                : 'The approved intake record was linked to an existing ChurchCRM person.';
             header('Location: /admin/review?status=imported', true, 303);
             exit;
         }
         renderReviewAccessMessage(
             200,
             'ChurchCRM link recorded',
-            'The import was saved. Open Website signups from ChurchCRM to continue.',
+            'The import was saved. Open Contact intake from ChurchCRM to continue.',
             $crmReviewUrl
         );
     } catch (ContactImportException $error) {
@@ -294,7 +295,7 @@ if ($route === '/admin/review/import-result' && $method === 'POST') {
         renderReviewAccessMessage(
             409,
             'ChurchCRM link could not be recorded',
-            'Return to Website signups and check whether this contact already appears as imported.',
+            'Return to Contact intake and check whether this contact already appears as imported.',
             $crmReviewUrl
         );
     } catch (Throwable $error) {
@@ -302,7 +303,7 @@ if ($route === '/admin/review/import-result' && $method === 'POST') {
         renderReviewAccessMessage(
             500,
             'ChurchCRM link could not be recorded',
-            'The CRM record may have been saved. Return to Website signups and run the duplicate check before trying again.',
+            'The CRM record may have been saved. Return to Contact intake and run the duplicate check before trying again.',
             $crmReviewUrl
         );
     }
@@ -376,7 +377,7 @@ if ($route === '/admin/logout' && $method === 'POST') {
     session_regenerate_id(true);
     renderReviewAccessMessage(
         200,
-        'Signed out of website-signup review',
+        'Signed out of contact-intake review',
         'Your ChurchCRM login is unchanged.',
         $crmReviewUrl
     );
@@ -489,7 +490,7 @@ function requireReviewer(string $crmReviewUrl): int
         renderReviewAccessMessage(
             401,
             'ChurchCRM sign-in required',
-            'Open Website signups from ChurchCRM to verify your nominated access.',
+            'Open Contact intake from ChurchCRM to verify your nominated access.',
             $crmReviewUrl
         );
     }
@@ -619,6 +620,7 @@ function renderReviewDashboard(
     );
     $filter = normalizeReviewFilter((string) ($_GET['status'] ?? 'pending'));
     $counts = reviewCounts($submissions, $latestDecisions, $latestImports);
+    $approvedWebsiteCount = count(approvedIntakeExportRows($submissions, $latestDecisions, $latestImports));
     $visible = array_values(array_filter(
         $submissions,
         static fn (array $submission): bool => $filter === 'all'
@@ -632,11 +634,11 @@ function renderReviewDashboard(
     header('Cache-Control: no-store');
     echo '<!doctype html><html lang="en"><head><meta charset="utf-8">';
     echo '<meta name="viewport" content="width=device-width, initial-scale=1">';
-    echo '<title>Website signups | ISKCON of Round Rock</title>';
+    echo '<title>Contact intake | ISKCON of Round Rock</title>';
     echo '<link rel="stylesheet" href="/assets/review.css"></head><body>';
     echo '<main class="review-shell"><header class="review-header"><div>';
     echo '<div class="review-eyebrow">ISKCON of Round Rock · Private staff area</div>';
-    echo '<h1>Website signups</h1><p>Review each submission, check for duplicates, and deliberately link approved contacts to ChurchCRM.</p></div>';
+    echo '<h1>Contact intake</h1><p>Review website signups and prepared migration contacts, check for duplicates, and deliberately link approved contacts to ChurchCRM.</p></div>';
     echo '<div class="header-actions"><a href="' . h($crmReviewUrl) . '">ChurchCRM</a>';
     echo '<form method="post" action="/admin/logout"><input type="hidden" name="_csrf" value="' . h($csrf) . '">';
     echo '<button class="quiet-button" type="submit">Sign out of review</button></form></div></header>';
@@ -667,10 +669,10 @@ function renderReviewDashboard(
 
     echo '<section class="review-toolbar"><div><h2>' . h(ucfirst($filter === 'all' ? 'all submissions' : $filter)) . '</h2>';
     echo '<p>' . h((string) count($visible)) . ' shown · Reviewer account #' . h((string) $reviewerId) . '</p></div>';
-    if ($counts['approved'] > 0) {
-        echo '<a class="primary-link" href="/admin/review/export.csv">Download approved CSV</a>';
+    if ($approvedWebsiteCount > 0) {
+        echo '<a class="primary-link" href="/admin/review/export.csv">Download approved website CSV</a>';
     } else {
-        echo '<span class="disabled-link" aria-disabled="true">No approved contacts to export</span>';
+        echo '<span class="disabled-link" aria-disabled="true">No approved website contacts to export</span>';
     }
     echo '</section>';
 
@@ -690,16 +692,28 @@ function renderReviewDashboard(
         $consent = is_array($submission['consent'] ?? null) ? $submission['consent'] : [];
         $interests = is_array($submission['interests'] ?? null) ? $submission['interests'] : [];
         $flags = is_array($submission['reviewFlags'] ?? null) ? $submission['reviewFlags'] : [];
+        $metadata = is_array($submission['metadata'] ?? null) ? $submission['metadata'] : [];
+        $isMigration = ($submission['source'] ?? '') === 'contact_migration';
+        $sourceLabel = $isMigration ? 'Prepared migration contact' : 'Website signup';
         $fullName = trim((string) ($contact['firstName'] ?? '') . ' ' . (string) ($contact['lastName'] ?? ''));
 
         echo '<article class="review-card submission-card"><header class="submission-heading"><div>';
         echo '<div class="status-badge status-badge--' . h($status) . '">' . h($status === 'hold' ? 'On hold' : ucfirst($status)) . '</div>';
         echo '<h2>' . h($fullName === '' ? 'Unnamed submission' : $fullName) . '</h2>';
-        echo '<p>Received ' . h(formatReviewDate((string) ($submission['submittedAt'] ?? ''))) . '</p></div>';
+        echo '<p>' . h($sourceLabel) . ' · ' . h($isMigration ? 'Prepared ' : 'Received ')
+            . h(formatReviewDate((string) ($submission['submittedAt'] ?? ''))) . '</p></div>';
         echo '<code title="Submission ID">' . h(substr($id, 0, 8)) . '</code></header>';
 
         if ($flags !== []) {
-            echo '<div class="flag" role="note"><strong>Review flag:</strong> ' . h(implode(', ', $flags));
+            $flagLabels = array_map(
+                static fn (mixed $flag): string => ucfirst(str_replace('_', ' ', preg_replace(
+                    '/^migration_/',
+                    '',
+                    (string) $flag
+                ) ?? (string) $flag)),
+                $flags
+            );
+            echo '<div class="flag" role="note"><strong>Review flag:</strong> ' . h(implode(', ', $flagLabels));
             if (!empty($submission['possibleDuplicateOf'])) {
                 echo ' of ' . h(substr((string) $submission['possibleDuplicateOf'], 0, 8));
             }
@@ -713,6 +727,16 @@ function renderReviewDashboard(
 
         echo '<div class="submission-detail"><strong>Interests</strong><p>';
         echo h($interests === [] ? 'None selected' : implode(', ', $interests)) . '</p></div>';
+        if ($isMigration) {
+            $contactSources = is_array($metadata['contactSources'] ?? null) ? $metadata['contactSources'] : [];
+            $sourceRows = is_array($metadata['sourceRows'] ?? null) ? $metadata['sourceRows'] : [];
+            echo '<div class="submission-detail"><strong>Migration provenance</strong><p>';
+            echo h($contactSources === [] ? 'Source unavailable' : implode(', ', $contactSources));
+            if ($sourceRows !== []) {
+                echo ' · ' . h(implode(', ', $sourceRows));
+            }
+            echo '</p></div>';
+        }
         if (trim((string) ($submission['notes'] ?? '')) !== '') {
             echo '<div class="submission-detail"><strong>Visitor note</strong><p>' . h($submission['notes']) . '</p></div>';
         }
@@ -754,7 +778,7 @@ function renderReviewDashboard(
         echo '<input type="hidden" name="submissionId" value="' . h($id) . '">';
         echo '<input type="hidden" name="returnFilter" value="' . h($filter) . '">';
         echo '<label>Coordinator note (optional)<textarea name="note" maxlength="500" rows="2" placeholder="Reason for a hold or duplicate decision"></textarea></label>';
-        echo '<div class="decision-actions"><button class="approve-button" type="submit" name="decision" value="approved">Approve for export</button>';
+        echo '<div class="decision-actions"><button class="approve-button" type="submit" name="decision" value="approved">Approve for import</button>';
         echo '<button class="hold-button" type="submit" name="decision" value="hold">Place on hold</button></div></form>';
         echo '</article>';
     }
