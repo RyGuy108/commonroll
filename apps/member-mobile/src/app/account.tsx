@@ -1,4 +1,6 @@
-import { Text, View } from 'react-native';
+import type { Href } from 'expo-router';
+import { useRouter } from 'expo-router';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   ActionButton,
@@ -8,78 +10,113 @@ import {
   SectionHeading,
   StatusBanner,
   SurfaceCard,
+  Tag,
   memberStyles,
 } from '@/components/member-ui';
-import { Brand, Fonts, Spacing } from '@/constants/theme';
-import { joinUrl, memberAuthUrl, websiteUrl } from '@/features/operations/api';
+import { Brand, Fonts, Radius, Spacing } from '@/constants/theme';
+import { useMemberAuth } from '@/features/member/member-auth';
+import { useMemberData } from '@/features/member/member-data';
+import { joinUrl, websiteUrl } from '@/features/operations/api';
 
 export default function AccountScreen() {
-  const identityReady = memberAuthUrl !== '';
+  const router = useRouter();
+  const auth = useMemberAuth();
+  const { snapshot, source, error, loading, refresh } = useMemberData();
+  const registrations = snapshot.activity.filter((item) => item.kind === 'registration').length;
+  const seva = snapshot.activity.filter((item) => item.kind === 'volunteer_signup').length;
 
   return (
-    <Screen>
+    <Screen refreshing={loading} onRefresh={refresh}>
       <BrandHeader
-        eyebrow="YOUR TEMPLE CONNECTION"
-        title="Member account"
-        description="A private place for your registrations, seva commitments, preferences, and contribution history."
+        eyebrow="PRIVATE MEMBER HUB"
+        title="My temple"
+        description="Your household, Vidya updates, registrations, seva, preferences, contributions, and privacy requests in one place."
       />
 
-      {!identityReady ? (
-        <StatusBanner kind="notice">
-          Member sign-in is intentionally disabled until the production identity and privacy review
-          is complete.
-        </StatusBanner>
+      <StatusBanner kind={source === 'live' ? 'live' : 'preview'}>
+        {source === 'live'
+          ? `Signed in as ${snapshot.member.name}. Only information linked to this account is shown.`
+          : 'Showing fictional member preview data. Sign-in and changes remain locked until production identity is configured.'}
+      </StatusBanner>
+      {error || auth.error ? (
+        <StatusBanner kind="notice">{error || auth.error}</StatusBanner>
       ) : null}
 
-      <View style={memberStyles.stack}>
-        <SectionHeading eyebrow="Private to you" title="What your account will include" />
-        <SurfaceCard>
-          <MetaLine symbol="✓">Your mutually approved household group</MetaLine>
-          <MetaLine symbol="✓">Updates and resources from your linked Vidya classes</MetaLine>
-          <MetaLine symbol="✓">Your program and festival registrations</MetaLine>
-          <MetaLine symbol="✓">Your seva commitments and completed service</MetaLine>
-          <MetaLine symbol="✓">Your contact and communication preferences</MetaLine>
-          <MetaLine symbol="✓">Your contribution history and available receipts</MetaLine>
-          <MetaLine symbol="✓">Your family information after safety review</MetaLine>
-        </SurfaceCard>
+      <View style={styles.summaryGrid}>
+        <SummaryMetric value={snapshot.household.approved.length} label="Household" />
+        <SummaryMetric value={snapshot.classUpdates.length} label="Class updates" />
+        <SummaryMetric value={registrations} label="Registrations" />
+        <SummaryMetric value={seva} label="Seva records" />
       </View>
 
       <View style={memberStyles.stack}>
-        <SectionHeading eyebrow="Security preview" title="Family connections" />
-        <SurfaceCard accent>
-          <Text style={styles.signInTitle}>No one is added silently</Text>
-          <Text style={memberStyles.cardText}>
-            An adult member sends an invitation, the other adult accepts from their own account, and
-            a nominated devotee-care coordinator reviews it. Child and guardianship changes remain a
-            staff-only process.
-          </Text>
-          <View style={memberStyles.tagRow}>
-            <MetaLine symbol="1">Signed-in request</MetaLine>
-            <MetaLine symbol="2">Family member consent</MetaLine>
-            <MetaLine symbol="3">Staff approval</MetaLine>
-          </View>
-        </SurfaceCard>
+        <SectionHeading eyebrow="Member services" title="Everything connected to you" />
+        <FeatureLink
+          symbol="⌂"
+          title="My household"
+          description="Invite an adult family member, respond to requests, and see approved connections."
+          badge={`${snapshot.household.incoming.length} waiting`}
+          onPress={() => router.push('/household' as Href)}
+        />
+        <FeatureLink
+          symbol="◇"
+          title="Classes and updates"
+          description="Announcements, assignments, schedule changes, and approved resources from linked Vidya classes."
+          badge={`${snapshot.classUpdates.length} updates`}
+          onPress={() => router.push('/learning')}
+        />
+        <FeatureLink
+          symbol="▤"
+          title="My activity"
+          description="Program registrations, seva commitments and hours, contributions, and receipt references."
+          badge={`${snapshot.activity.length} records`}
+          onPress={() => router.push('/activity' as Href)}
+        />
+        <FeatureLink
+          symbol="◉"
+          title="Reminder preferences"
+          description="Choose which in-app class, event, seva, and household reminders you want."
+          onPress={() => router.push('/preferences' as Href)}
+        />
+        <FeatureLink
+          symbol="?"
+          title="Profile, privacy, and help"
+          description="Request a correction, ask a privacy question, or begin an account-deletion review."
+          badge={`${snapshot.serviceRequests.length} requests`}
+          onPress={() => router.push('/support' as Href)}
+        />
       </View>
 
       <SurfaceCard accent>
-        <Text style={styles.signInTitle}>{identityReady ? 'Member sign-in' : 'Sign-in coming next'}</Text>
-        <Text style={memberStyles.cardText}>
-          The app will use a dedicated secure member login. It will not reuse nominated staff
-          sessions or expose the administrative CRM.
+        <View style={memberStyles.tagRow}>
+          <Tag>{auth.configured ? 'PKCE protected' : 'Configuration required'}</Tag>
+          <Tag>No staff access</Tag>
+        </View>
+        <Text style={styles.signInTitle}>
+          {auth.status === 'signed_in' ? 'Secure member session active' : 'Member sign-in'}
         </Text>
-        <ActionButton
-          label={identityReady ? 'Sign in securely' : 'Not available yet'}
-          href={memberAuthUrl || undefined}
-          disabled={!identityReady}
-        />
+        <Text style={memberStyles.cardText}>
+          The app uses a dedicated OpenID Connect authorization-code flow with PKCE and encrypted
+          device storage. It never reuses a nominated staff session or embeds an administrator key.
+        </Text>
+        <View style={memberStyles.buttonRow}>
+          {auth.status === 'signed_in' ? (
+            <ActionButton label="Sign out" onPress={() => void auth.signOut()} variant="secondary" />
+          ) : (
+            <ActionButton
+              label={auth.status === 'signing_in' ? 'Opening secure sign-in…' : 'Sign in securely'}
+              onPress={() => void auth.signIn()}
+              disabled={!auth.configured || auth.status === 'signing_in'}
+            />
+          )}
+        </View>
       </SurfaceCard>
 
       <View style={memberStyles.stack}>
-        <SectionHeading eyebrow="Stay connected" title="Before sign-in launches" />
+        <SectionHeading eyebrow="Public connections" title="Stay connected" />
         <SurfaceCard>
-          <Text style={memberStyles.cardText}>
-            You can still join temple email or WhatsApp updates and use all approved public forms.
-          </Text>
+          <MetaLine symbol="✓">Join approved temple email or WhatsApp updates</MetaLine>
+          <MetaLine symbol="✓">Open the public temple website and registration forms</MetaLine>
           <View style={memberStyles.buttonRow}>
             <ActionButton label="Stay Connected" href={joinUrl} />
             <ActionButton label="Temple website" href={websiteUrl} variant="quiet" />
@@ -90,12 +127,90 @@ export default function AccountScreen() {
   );
 }
 
-const styles = {
+function SummaryMetric({ value, label }: { value: number; label: string }) {
+  return (
+    <View style={styles.metric}>
+      <Text style={styles.metricValue}>{value}</Text>
+      <Text style={styles.metricLabel}>{label}</Text>
+    </View>
+  );
+}
+
+function FeatureLink({
+  symbol,
+  title,
+  description,
+  badge,
+  onPress,
+}: {
+  symbol: string;
+  title: string;
+  description: string;
+  badge?: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${description}`}
+      onPress={onPress}
+      style={({ pressed }) => [styles.featureLink, pressed && styles.pressed]}>
+      <Text style={styles.featureSymbol}>{symbol}</Text>
+      <View style={styles.featureCopy}>
+        <Text style={styles.featureTitle}>{title}</Text>
+        <Text style={styles.featureDescription}>{description}</Text>
+      </View>
+      <View style={styles.featureAside}>
+        {badge ? <Text style={styles.featureBadge}>{badge}</Text> : null}
+        <Text style={styles.featureArrow}>→</Text>
+      </View>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  summaryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.three },
+  metric: {
+    minWidth: 145,
+    flexGrow: 1,
+    flexBasis: '44%',
+    backgroundColor: Brand.paper,
+    borderColor: Brand.line,
+    borderWidth: 1,
+    borderRadius: Radius.medium,
+    padding: Spacing.four,
+  },
+  metricValue: { color: Brand.maroon, fontFamily: Fonts.serif, fontSize: 30, fontWeight: '700' },
+  metricLabel: { color: Brand.muted, fontFamily: Fonts.sans, fontSize: 12, fontWeight: '700' },
+  featureLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    padding: Spacing.four,
+    backgroundColor: Brand.paper,
+    borderWidth: 1,
+    borderColor: Brand.line,
+    borderRadius: Radius.medium,
+  },
+  pressed: { opacity: 0.76, transform: [{ scale: 0.995 }] },
+  featureSymbol: {
+    width: 38,
+    color: Brand.saffron,
+    fontFamily: Fonts.serif,
+    fontSize: 26,
+    textAlign: 'center',
+  },
+  featureCopy: { flex: 1, gap: 3 },
+  featureTitle: { color: Brand.maroon, fontFamily: Fonts.serif, fontSize: 21, fontWeight: '700' },
+  featureDescription: { color: Brand.muted, fontFamily: Fonts.sans, fontSize: 13, lineHeight: 19 },
+  featureAside: { alignItems: 'flex-end', gap: Spacing.two },
+  featureBadge: { color: Brand.warning, fontFamily: Fonts.sans, fontSize: 10, fontWeight: '800' },
+  featureArrow: { color: Brand.maroon, fontSize: 20, fontWeight: '700' },
   signInTitle: {
     color: Brand.maroon,
     fontFamily: Fonts.serif,
     fontSize: 27,
-    fontWeight: '700' as const,
+    fontWeight: '700',
     marginBottom: Spacing.one,
   },
-};
+});

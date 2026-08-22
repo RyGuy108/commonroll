@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\Plugins\IskconTempleOperations\IskconTempleOperationsPlugin;
+use ChurchCRM\Plugins\IskconTempleOperations\MobileMemberAuthenticationException;
+use ChurchCRM\Plugins\IskconTempleOperations\MobileMemberConfigurationException;
 use ChurchCRM\Utils\CSRFUtils;
 use ChurchCRM\Utils\LoggerUtils;
 use ChurchCRM\view\PageHeader;
@@ -15,12 +17,16 @@ use Slim\Views\PhpRenderer;
 
 use function Iskcon\TempleOperations\buildRecord;
 use function Iskcon\TempleOperations\canManageKind;
+use function Iskcon\TempleOperations\memberSnapshot;
+use function Iskcon\TempleOperations\normalizeEmail;
 use function Iskcon\TempleOperations\recordDefinitions;
 use function Iskcon\TempleOperations\renderMemberBody;
 use function Iskcon\TempleOperations\respondToFamilyLinkRequest;
 use function Iskcon\TempleOperations\renderStaffBody;
 use function Iskcon\TempleOperations\updateRecord;
 use function Iskcon\TempleOperations\websiteStarterTemplates;
+
+require_once dirname(__DIR__) . '/src/MobileMemberTokenVerifier.php';
 
 $plugin = IskconTempleOperationsPlugin::getInstance();
 if ($plugin === null) {
@@ -162,6 +168,272 @@ $renderMember = static function (
         [['label' => 'Public temple page', 'url' => $publicUrl, 'icon' => 'fa-arrow-up-right-from-square', 'adminOnly' => false]]
     );
 };
+
+$memberApiBase = '/iskcon-temple-operations/api/member/v1';
+$memberApiOriginAllowed = static function (Request $request) use ($plugin): bool {
+    $origin = rtrim($request->getHeaderLine('Origin'), '/');
+    return $origin === '' || in_array($origin, $plugin->mobileMemberAllowedOrigins(), true);
+};
+$memberApiJson = static function (
+    Request $request,
+    Response $response,
+    array $payload,
+    int $status = 200
+) use ($plugin, $memberApiOriginAllowed): Response {
+    $origin = rtrim($request->getHeaderLine('Origin'), '/');
+    if (!$memberApiOriginAllowed($request)) {
+        $payload = ['error' => 'origin_not_allowed', 'message' => 'This app origin is not allowed.'];
+        $status = 403;
+    }
+    try {
+        $encoded = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    } catch (JsonException) {
+        $encoded = '{"error":"response_failed","message":"The member response could not be encoded."}';
+        $status = 500;
+    }
+    $response->getBody()->write($encoded);
+    $response = $response->withStatus($status)
+        ->withHeader('Content-Type', 'application/json; charset=utf-8')
+        ->withHeader('Cache-Control', 'no-store')
+        ->withHeader('Pragma', 'no-cache')
+        ->withHeader('Referrer-Policy', 'no-referrer')
+        ->withHeader('X-Content-Type-Options', 'nosniff')
+        ->withHeader('Vary', 'Origin');
+    if ($origin !== '' && in_array($origin, $plugin->mobileMemberAllowedOrigins(), true)) {
+        $response = $response
+            ->withHeader('Access-Control-Allow-Origin', $origin)
+            ->withHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS')
+            ->withHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
+            ->withHeader('Access-Control-Max-Age', '600');
+    }
+    return $response;
+};
+$authenticateMobileMember = static function (Request $request) use ($plugin): array {
+    return $plugin->mobileMemberTokenVerifier()->verifyAuthorizationHeader(
+        $request->getHeaderLine('Authorization')
+    );
+};
+$mobileMemberError = static function (
+    Request $request,
+    Response $response,
+    Throwable $error
+) use ($memberApiJson): Response {
+    if ($error instanceof MobileMemberConfigurationException) {
+        return $memberApiJson($request, $response, [
+            'error' => 'member_api_disabled',
+            'message' => 'Mobile member access is not configured in this environment.',
+        ], 503);
+    }
+    if ($error instanceof MobileMemberAuthenticationException) {
+        return $memberApiJson($request, $response, [
+            'error' => 'invalid_token',
+            'message' => 'A valid member sign-in is required.',
+        ], 401)->withHeader('WWW-Authenticate', 'Bearer realm="iskcon-member", error="invalid_token"');
+    }
+    if ($error instanceof OperationsValidationException) {
+        return $memberApiJson($request, $response, [
+            'error' => 'validation_failed',
+            'message' => 'The member request was not changed.',
+            'fields' => $error->errors,
+        ], 422);
+    }
+    LoggerUtils::getAppLogger()->error('Mobile member API request failed', [
+        'plugin' => 'iskcon-temple-operations',
+        'exception' => $error::class,
+    ]);
+    return $memberApiJson($request, $response, [
+        'error' => 'request_failed',
+        'message' => 'The member request could not be completed.',
+    ], 500);
+};
+
+$app->options($memberApiBase . '/{routes:.+}', function (Request $request, Response $response) use (
+    $memberApiJson,
+    $memberApiOriginAllowed
+): Response {
+    if (!$memberApiOriginAllowed($request)) {
+        return $memberApiJson($request, $response, [], 403);
+    }
+    return $memberApiJson($request, $response, [], 204);
+});
+
+$app->get($memberApiBase . '/snapshot', function (Request $request, Response $response) use (
+    $store,
+    $authenticateMobileMember,
+    $memberApiJson,
+    $mobileMemberError
+): Response {
+    try {
+        $identity = $authenticateMobileMember($request);
+        return $memberApiJson($request, $response, memberSnapshot($store()->all(), $identity));
+    } catch (Throwable $error) {
+        return $mobileMemberError($request, $response, $error);
+    }
+});
+
+$app->post($memberApiBase . '/household/invitations', function (Request $request, Response $response) use (
+    $plugin,
+    $store,
+    $authenticateMobileMember,
+    $memberApiJson,
+    $mobileMemberError
+): Response {
+    try {
+        $identity = $authenticateMobileMember($request);
+        $personId = (int) $identity['sub'];
+        if (!$plugin->allowMobileMemberAction('family-create', $personId, 6, 86400)) {
+            return $memberApiJson($request, $response, [
+                'error' => 'rate_limited',
+                'message' => 'Too many household invitations were attempted today.',
+            ], 429)->withHeader('Retry-After', '86400');
+        }
+        $body = is_array($request->getParsedBody()) ? $request->getParsedBody() : [];
+        if (($body['adultAccountConfirmed'] ?? null) !== true) {
+            throw new OperationsValidationException([
+                'adultAccountConfirmed' => 'Confirm that both people use their own adult member accounts.',
+            ]);
+        }
+        $requesterEmail = normalizeEmail($identity['email'] ?? '');
+        $inviteeEmail = normalizeEmail($body['inviteeEmail'] ?? '');
+        if ($requesterEmail === null || $inviteeEmail === null || $requesterEmail === '' || $inviteeEmail === '') {
+            throw new OperationsValidationException(['email' => 'Both member accounts need valid email addresses.']);
+        }
+        $operationsStore = $store();
+        $record = buildRecord('family_link_request', [
+            'requesterCrmPersonId' => $personId,
+            'requesterName' => (string) $identity['name'],
+            'requesterEmail' => $requesterEmail,
+            'inviteeEmail' => $inviteeEmail,
+            'inviteeCrmPersonId' => '',
+            'inviteeName' => '',
+            'relationship' => $body['relationship'] ?? '',
+            'note' => $body['note'] ?? '',
+            'adultAccountConfirmed' => true,
+            'respondedAt' => '',
+            'staffNotes' => '',
+            'status' => 'pending_member',
+        ], (string) $personId, 'member-mobile');
+        $operationsStore->save($record, 'created');
+        return $memberApiJson($request, $response, memberSnapshot($operationsStore->all(), $identity), 201);
+    } catch (Throwable $error) {
+        return $mobileMemberError($request, $response, $error);
+    }
+});
+
+$app->post($memberApiBase . '/household/respond', function (Request $request, Response $response) use (
+    $plugin,
+    $store,
+    $authenticateMobileMember,
+    $memberApiJson,
+    $mobileMemberError
+): Response {
+    try {
+        $identity = $authenticateMobileMember($request);
+        $personId = (int) $identity['sub'];
+        if (!$plugin->allowMobileMemberAction('family-respond', $personId, 12, 86400)) {
+            return $memberApiJson($request, $response, [
+                'error' => 'rate_limited',
+                'message' => 'Too many household responses were attempted today.',
+            ], 429)->withHeader('Retry-After', '86400');
+        }
+        $body = is_array($request->getParsedBody()) ? $request->getParsedBody() : [];
+        $id = is_string($body['id'] ?? null) ? strtolower($body['id']) : '';
+        $operationsStore = $store();
+        $existing = preg_match('/^[a-f0-9-]{36}$/', $id) === 1 ? $operationsStore->find($id) : null;
+        if ($existing === null) {
+            throw new OperationsValidationException(['request' => 'The household request was not found.']);
+        }
+        $decision = is_string($body['decision'] ?? null) ? $body['decision'] : '';
+        $operationsStore->save(respondToFamilyLinkRequest($existing, $identity, $decision), 'updated');
+        return $memberApiJson($request, $response, memberSnapshot($operationsStore->all(), $identity));
+    } catch (Throwable $error) {
+        return $mobileMemberError($request, $response, $error);
+    }
+});
+
+$app->put($memberApiBase . '/preferences', function (Request $request, Response $response) use (
+    $plugin,
+    $store,
+    $authenticateMobileMember,
+    $memberApiJson,
+    $mobileMemberError
+): Response {
+    try {
+        $identity = $authenticateMobileMember($request);
+        $personId = (int) $identity['sub'];
+        if (!$plugin->allowMobileMemberAction('preferences', $personId, 30, 86400)) {
+            return $memberApiJson($request, $response, [
+                'error' => 'rate_limited',
+                'message' => 'Too many preference changes were attempted today.',
+            ], 429)->withHeader('Retry-After', '86400');
+        }
+        $body = is_array($request->getParsedBody()) ? $request->getParsedBody() : [];
+        $preferenceKeys = ['classReminders', 'eventReminders', 'sevaReminders', 'householdUpdates'];
+        foreach ($preferenceKeys as $key) {
+            if (!is_bool($body[$key] ?? null)) {
+                throw new OperationsValidationException([$key => 'Choose on or off for each reminder preference.']);
+            }
+        }
+        $operationsStore = $store();
+        $existing = null;
+        foreach ($operationsStore->all('member_preference') as $candidate) {
+            if ((int) ($candidate['data']['crmPersonId'] ?? 0) === $personId && ($candidate['data']['status'] ?? '') === 'active') {
+                $existing = $candidate;
+                break;
+            }
+        }
+        $values = [
+            'crmPersonId' => $personId,
+            'classReminders' => $body['classReminders'],
+            'eventReminders' => $body['eventReminders'],
+            'sevaReminders' => $body['sevaReminders'],
+            'householdUpdates' => $body['householdUpdates'],
+            'status' => 'active',
+        ];
+        if ($existing === null) {
+            $operationsStore->save(buildRecord('member_preference', $values, (string) $personId, 'member-mobile'), 'created');
+        } else {
+            $operationsStore->save(updateRecord($existing, $values, (string) $personId), 'updated');
+        }
+        return $memberApiJson($request, $response, memberSnapshot($operationsStore->all(), $identity));
+    } catch (Throwable $error) {
+        return $mobileMemberError($request, $response, $error);
+    }
+});
+
+$app->post($memberApiBase . '/service-requests', function (Request $request, Response $response) use (
+    $plugin,
+    $store,
+    $authenticateMobileMember,
+    $memberApiJson,
+    $mobileMemberError
+): Response {
+    try {
+        $identity = $authenticateMobileMember($request);
+        $personId = (int) $identity['sub'];
+        if (!$plugin->allowMobileMemberAction('service-request', $personId, 4, 86400)) {
+            return $memberApiJson($request, $response, [
+                'error' => 'rate_limited',
+                'message' => 'Too many account requests were submitted today.',
+            ], 429)->withHeader('Retry-After', '86400');
+        }
+        $body = is_array($request->getParsedBody()) ? $request->getParsedBody() : [];
+        $operationsStore = $store();
+        $record = buildRecord('member_service_request', [
+            'crmPersonId' => $personId,
+            'memberName' => (string) $identity['name'],
+            'memberEmail' => (string) $identity['email'],
+            'requestType' => $body['requestType'] ?? '',
+            'details' => $body['details'] ?? '',
+            'privateNotes' => '',
+            'status' => 'submitted',
+        ], (string) $personId, 'member-mobile');
+        $operationsStore->save($record, 'created');
+        return $memberApiJson($request, $response, memberSnapshot($operationsStore->all(), $identity), 201);
+    } catch (Throwable $error) {
+        return $mobileMemberError($request, $response, $error);
+    }
+});
 
 $app->get('/iskcon-temple-operations/staff', function (Request $request, Response $response) use (
     $plugin,

@@ -245,6 +245,54 @@ final class IskconTempleOperationsPlugin extends AbstractPlugin
         return $limiter->allow($scope . '|' . (string) $identity['sub'], $maximum, $windowSeconds);
     }
 
+    public function allowMobileMemberAction(string $scope, int $personId, int $maximum, int $windowSeconds): bool
+    {
+        if (preg_match('/^[a-z-]{3,40}$/', $scope) !== 1 || $personId < 1 || strlen($this->accessKey()) < 32) {
+            return false;
+        }
+        $path = dirname($this->operationsStoragePath()) . '/member-rate-limits.json';
+        $limiter = new \Iskcon\TempleOperations\FileRateLimiter($path, $this->accessKey());
+        return $limiter->allow('mobile-' . $scope . '|' . $personId, $maximum, $windowSeconds);
+    }
+
+    public function mobileMemberTokenVerifier(): MobileMemberTokenVerifier
+    {
+        return new MobileMemberTokenVerifier(
+            trim((string) getenv('ISKCON_MEMBER_API_ISSUER')),
+            trim((string) getenv('ISKCON_MEMBER_API_AUDIENCE')),
+            trim((string) getenv('ISKCON_MEMBER_API_PUBLIC_KEY_FILE')),
+            trim((string) getenv('ISKCON_MEMBER_API_KEY_ID')),
+            (string) (getenv('ISKCON_OPERATIONS_ENV') ?: 'development')
+        );
+    }
+
+    /** @return string[] */
+    public function mobileMemberAllowedOrigins(): array
+    {
+        $environment = (string) (getenv('ISKCON_OPERATIONS_ENV') ?: 'development');
+        $origins = [];
+        foreach (explode(',', (string) getenv('ISKCON_MEMBER_API_ALLOWED_ORIGINS')) as $candidate) {
+            $candidate = rtrim(trim($candidate), '/');
+            if ($candidate === '' || filter_var($candidate, FILTER_VALIDATE_URL) === false) {
+                continue;
+            }
+            $parts = parse_url($candidate);
+            if (!is_array($parts) || isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment']) || ($parts['path'] ?? '') !== '') {
+                continue;
+            }
+            $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+            $host = strtolower((string) ($parts['host'] ?? ''));
+            $safe = $scheme === 'https' && $host !== '';
+            if ($environment !== 'production') {
+                $safe = $safe || ($scheme === 'http' && ($host === 'localhost' || $host === '127.0.0.1' || str_ends_with($host, '.ddev.site')));
+            }
+            if ($safe) {
+                $origins[$candidate] = true;
+            }
+        }
+        return array_keys($origins);
+    }
+
     /** @return array<string, mixed> */
     public function currentIdentity(): array
     {

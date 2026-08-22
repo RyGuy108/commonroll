@@ -192,6 +192,35 @@ function recordDefinitions(): array
                 'status' => field('Review status', 'select', true, 0, ['pending_member', 'pending_staff', 'approved', 'declined_by_member', 'rejected', 'cancelled']),
             ],
         ],
+        'member_preference' => [
+            'label' => 'Member app preference',
+            'plural' => 'Member app preferences',
+            'role' => 'care',
+            'statuses' => ['active'],
+            'fields' => [
+                'crmPersonId' => field('CRM person ID', 'integer', true, 0, [], 1, 2000000000),
+                'classReminders' => field('Class update reminders', 'checkbox'),
+                'eventReminders' => field('Event reminders', 'checkbox'),
+                'sevaReminders' => field('Seva reminders', 'checkbox'),
+                'householdUpdates' => field('Household request updates', 'checkbox'),
+                'status' => field('Status', 'select', true, 0, ['active']),
+            ],
+        ],
+        'member_service_request' => [
+            'label' => 'Member privacy or account request',
+            'plural' => 'Member privacy and account requests',
+            'role' => 'care',
+            'statuses' => ['submitted', 'in_review', 'completed', 'declined'],
+            'fields' => [
+                'crmPersonId' => field('CRM person ID', 'integer', true, 0, [], 1, 2000000000),
+                'memberName' => field('Member name', 'text', true, 120),
+                'memberEmail' => field('Member email', 'email', true, 254),
+                'requestType' => field('Request type', 'select', true, 0, ['profile_correction', 'privacy_question', 'account_deletion']),
+                'details' => field('Member-provided details', 'textarea', true, 1200),
+                'privateNotes' => field('Private staff notes', 'textarea', false, 2000),
+                'status' => field('Status', 'select', true, 0, ['submitted', 'in_review', 'completed', 'declined']),
+            ],
+        ],
         'volunteer_signup' => [
             'label' => 'Seva signup',
             'plural' => 'Seva assignments and hours',
@@ -448,7 +477,10 @@ function updateRecord(array $record, array $changes, string $actorId, ?DateTimeI
             ]);
         }
     }
-    $allowedChanges = ['status', 'assignee', 'followUpOn', 'privateNotes', 'staffNotes', 'crmPersonId', 'hours', 'receiptReference'];
+    $allowedChanges = [
+        'status', 'assignee', 'followUpOn', 'privateNotes', 'staffNotes', 'crmPersonId', 'hours',
+        'receiptReference', 'classReminders', 'eventReminders', 'sevaReminders', 'householdUpdates',
+    ];
     $merged = $record['data'];
     foreach ($allowedChanges as $key) {
         if (array_key_exists($key, $changes) && isset($definitions[$kind]['fields'][$key])) {
@@ -524,6 +556,187 @@ function respondToFamilyLinkRequest(
     return $rebuilt;
 }
 
+/**
+ * Build the narrow member-only API projection shared by the mobile app.
+ * Staff notes and records belonging to other CRM people never enter it.
+ *
+ * @param array<int, array<string, mixed>> $records
+ * @param array<string, mixed> $identity
+ * @return array<string, mixed>
+ */
+function memberSnapshot(array $records, array $identity): array
+{
+    $personId = filter_var($identity['sub'] ?? null, FILTER_VALIDATE_INT);
+    $email = normalizeEmail($identity['email'] ?? '');
+    $name = cleanText($identity['name'] ?? '', 120);
+    if (!is_int($personId) || $personId < 1 || $email === null || $email === '') {
+        throw new OperationsValidationException(['identity' => 'A member account with a valid email is required.']);
+    }
+
+    $approvedHousehold = [];
+    $incomingHousehold = [];
+    $outgoingHousehold = [];
+    $registeredProgramIds = [];
+    $activity = [];
+    $classUpdates = [];
+    $serviceRequests = [];
+    $preferences = [
+        'classReminders' => true,
+        'eventReminders' => true,
+        'sevaReminders' => true,
+        'householdUpdates' => true,
+    ];
+    $preferenceUpdatedAt = '';
+
+    foreach ($records as $record) {
+        $kind = (string) ($record['kind'] ?? '');
+        $data = is_array($record['data'] ?? null) ? $record['data'] : [];
+        $recordId = (string) ($record['id'] ?? '');
+        $updatedAt = (string) ($record['updatedAt'] ?? '');
+
+        if (in_array($kind, ['registration', 'volunteer_signup', 'pledge'], true)
+            && (int) ($data['crmPersonId'] ?? 0) === $personId
+        ) {
+            $title = (string) ($data['offeringTitle'] ?? $data['shiftTitle'] ?? $data['campaignTitle'] ?? 'Temple activity');
+            $item = [
+                'id' => $recordId,
+                'kind' => $kind,
+                'title' => $title,
+                'status' => (string) ($data['status'] ?? ''),
+                'updatedAt' => $updatedAt,
+            ];
+            if ($kind === 'registration') {
+                $item['offeringId'] = (string) ($data['offeringId'] ?? '');
+                if (($data['status'] ?? '') !== 'cancelled' && $item['offeringId'] !== '') {
+                    $registeredProgramIds[$item['offeringId']] = true;
+                }
+            } elseif ($kind === 'volunteer_signup') {
+                $item['hours'] = (float) ($data['hours'] ?? 0);
+            } else {
+                $item['amount'] = (float) ($data['amount'] ?? 0);
+                $item['currency'] = (string) ($data['currency'] ?? 'USD');
+                $item['receiptReference'] = (string) ($data['receiptReference'] ?? '');
+            }
+            $activity[] = $item;
+            continue;
+        }
+
+        if ($kind === 'family_link_request') {
+            $requesterIsCurrent = (int) ($data['requesterCrmPersonId'] ?? 0) === $personId;
+            $inviteePersonId = (int) ($data['inviteeCrmPersonId'] ?? 0);
+            $inviteeIsCurrent = $inviteePersonId > 0
+                ? $inviteePersonId === $personId
+                : hash_equals((string) ($data['inviteeEmail'] ?? ''), $email);
+            if (!$requesterIsCurrent && !$inviteeIsCurrent) {
+                continue;
+            }
+            $status = (string) ($data['status'] ?? '');
+            $relationship = (string) ($data['relationship'] ?? 'other');
+            $displayRelationship = $requesterIsCurrent ? $relationship : match ($relationship) {
+                'parent' => 'adult-child',
+                'adult-child' => 'parent',
+                default => $relationship,
+            };
+            if ($status === 'approved') {
+                $approvedHousehold[] = [
+                    'id' => $recordId,
+                    'name' => $requesterIsCurrent
+                        ? (string) ($data['inviteeName'] ?? 'Family member')
+                        : (string) ($data['requesterName'] ?? 'Family member'),
+                    'relationship' => $displayRelationship,
+                    'status' => $status,
+                    'updatedAt' => $updatedAt,
+                ];
+            } elseif ($status === 'pending_member' && !$requesterIsCurrent && $inviteeIsCurrent) {
+                $incomingHousehold[] = [
+                    'id' => $recordId,
+                    'name' => (string) ($data['requesterName'] ?? 'A member'),
+                    'relationship' => $displayRelationship,
+                    'note' => (string) ($data['note'] ?? ''),
+                    'status' => $status,
+                    'updatedAt' => $updatedAt,
+                ];
+            } elseif ($requesterIsCurrent && in_array($status, ['pending_member', 'pending_staff'], true)) {
+                $outgoingHousehold[] = [
+                    'id' => $recordId,
+                    'name' => (string) (($data['inviteeName'] ?? '') ?: 'Invited family member'),
+                    'relationship' => $displayRelationship,
+                    'status' => $status,
+                    'updatedAt' => $updatedAt,
+                ];
+            }
+            continue;
+        }
+
+        if ($kind === 'member_preference'
+            && (int) ($data['crmPersonId'] ?? 0) === $personId
+            && ($data['status'] ?? '') === 'active'
+            && $updatedAt >= $preferenceUpdatedAt
+        ) {
+            foreach (array_keys($preferences) as $preference) {
+                $preferences[$preference] = (bool) ($data[$preference] ?? false);
+            }
+            $preferenceUpdatedAt = $updatedAt;
+            continue;
+        }
+
+        if ($kind === 'member_service_request' && (int) ($data['crmPersonId'] ?? 0) === $personId) {
+            $serviceRequests[] = [
+                'id' => $recordId,
+                'requestType' => (string) ($data['requestType'] ?? ''),
+                'status' => (string) ($data['status'] ?? ''),
+                'updatedAt' => $updatedAt,
+            ];
+        }
+    }
+
+    foreach ($records as $record) {
+        $data = is_array($record['data'] ?? null) ? $record['data'] : [];
+        if (($record['kind'] ?? '') !== 'class_update'
+            || ($data['status'] ?? '') !== 'published'
+            || !isset($registeredProgramIds[(string) ($data['programId'] ?? '')])
+        ) {
+            continue;
+        }
+        $classUpdates[] = [
+            'id' => (string) ($record['id'] ?? ''),
+            'programId' => (string) ($data['programId'] ?? ''),
+            'programTitle' => (string) ($data['programTitle'] ?? ''),
+            'title' => (string) ($data['title'] ?? ''),
+            'summary' => (string) ($data['summary'] ?? ''),
+            'updateType' => (string) ($data['updateType'] ?? 'announcement'),
+            'dueOn' => (string) ($data['dueOn'] ?? ''),
+            'resourceUrl' => (string) ($data['resourceUrl'] ?? ''),
+            'updatedAt' => (string) ($record['updatedAt'] ?? ''),
+        ];
+    }
+
+    $sortNewest = static fn (array $left, array $right): int => strcmp(
+        (string) ($right['updatedAt'] ?? ''),
+        (string) ($left['updatedAt'] ?? '')
+    );
+    usort($approvedHousehold, $sortNewest);
+    usort($incomingHousehold, $sortNewest);
+    usort($outgoingHousehold, $sortNewest);
+    usort($classUpdates, $sortNewest);
+    usort($activity, $sortNewest);
+    usort($serviceRequests, $sortNewest);
+
+    return [
+        'schemaVersion' => 1,
+        'member' => ['crmPersonId' => $personId, 'name' => $name, 'email' => $email],
+        'household' => [
+            'approved' => $approvedHousehold,
+            'incoming' => $incomingHousehold,
+            'outgoing' => $outgoingHousehold,
+        ],
+        'classUpdates' => $classUpdates,
+        'activity' => $activity,
+        'preferences' => $preferences,
+        'serviceRequests' => $serviceRequests,
+    ];
+}
+
 final class JsonlOperationsStore
 {
     public function __construct(private readonly string $path)
@@ -576,6 +789,34 @@ final class JsonlOperationsStore
                     );
                     if ($samePair && in_array($existingData['status'] ?? '', ['pending_member', 'pending_staff', 'approved'], true)) {
                         throw new OperationsValidationException(['duplicate' => 'An active or approved household request already exists between these accounts.']);
+                    }
+                }
+            }
+            if ($action === 'created' && ($record['kind'] ?? '') === 'member_preference') {
+                $newPersonId = (int) ($record['data']['crmPersonId'] ?? 0);
+                foreach ($projection as $existing) {
+                    if (($existing['kind'] ?? '') === 'member_preference'
+                        && (int) ($existing['data']['crmPersonId'] ?? 0) === $newPersonId
+                        && ($existing['data']['status'] ?? '') === 'active'
+                    ) {
+                        throw new OperationsValidationException([
+                            'preference' => 'Member app preferences already exist for this account.',
+                        ]);
+                    }
+                }
+            }
+            if ($action === 'created' && ($record['kind'] ?? '') === 'member_service_request') {
+                $newPersonId = (int) ($record['data']['crmPersonId'] ?? 0);
+                $newType = (string) ($record['data']['requestType'] ?? '');
+                foreach ($projection as $existing) {
+                    if (($existing['kind'] ?? '') === 'member_service_request'
+                        && (int) ($existing['data']['crmPersonId'] ?? 0) === $newPersonId
+                        && ($existing['data']['requestType'] ?? '') === $newType
+                        && in_array($existing['data']['status'] ?? '', ['submitted', 'in_review'], true)
+                    ) {
+                        throw new OperationsValidationException([
+                            'requestType' => 'An active request of this type already exists for this account.',
+                        ]);
                     }
                 }
             }

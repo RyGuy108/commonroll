@@ -11,6 +11,7 @@ use function Iskcon\TempleOperations\base64UrlEncode;
 use function Iskcon\TempleOperations\buildRecord;
 use function Iskcon\TempleOperations\canManageKind;
 use function Iskcon\TempleOperations\donorWallEntries;
+use function Iskcon\TempleOperations\memberSnapshot;
 use function Iskcon\TempleOperations\reportSummary;
 use function Iskcon\TempleOperations\renderPublicHome;
 use function Iskcon\TempleOperations\renderMemberBody;
@@ -61,6 +62,9 @@ $ids = [
     '66666666-6666-4666-8666-666666666666',
     '77777777-7777-4777-8777-777777777777',
     '88888888-8888-4888-8888-888888888888',
+    '99999999-9999-4999-8999-999999999999',
+    'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+    'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff',
 ];
 
 try {
@@ -135,7 +139,7 @@ try {
         'campaignId' => $ids[2], 'campaignTitle' => 'Temple Renovation Seva', 'name' => 'Test Donor',
         'email' => 'donor@example.org', 'amount' => 6000, 'currency' => 'USD', 'paymentMethod' => 'Check',
         'corporateMatch' => false, 'donorWallConsent' => true, 'receiptReference' => 'TEST-1',
-        'status' => 'received',
+        'crmPersonId' => 77, 'status' => 'received',
     ], '114', 'staff', $now, static fn (): string => $ids[3]);
     $summary = reportSummary([$event, $linkedRegistration, $campaign, $pledge]);
     templeOperationsAssert($summary['publishedOfferings'] === 1, 'Published offering report is incorrect.');
@@ -213,6 +217,49 @@ try {
         str_repeat('f', 64)
     );
     templeOperationsAssert(!str_contains($otherMemberHtml, 'Bring your workbook'), 'A member-only class update leaked to an unrelated member.');
+
+    $memberPreference = buildRecord('member_preference', [
+        'crmPersonId' => 77, 'classReminders' => true, 'eventReminders' => false,
+        'sevaReminders' => true, 'householdUpdates' => false, 'status' => 'active',
+    ], '77', 'member-mobile', $now, static fn (): string => $ids[8]);
+    $memberServiceRequest = buildRecord('member_service_request', [
+        'crmPersonId' => 77, 'memberName' => 'Requesting Member', 'memberEmail' => 'member@example.org',
+        'requestType' => 'privacy_question', 'details' => 'Please explain the retention policy.',
+        'privateNotes' => 'Private staff response draft.', 'status' => 'in_review',
+    ], '77', 'member-mobile', $now, static fn (): string => $ids[9]);
+    $otherServiceRequest = buildRecord('member_service_request', [
+        'crmPersonId' => 99, 'memberName' => 'Other Member', 'memberEmail' => 'other@example.org',
+        'requestType' => 'profile_correction', 'details' => 'Other member secret details.',
+        'privateNotes' => 'Other staff-only notes.', 'status' => 'submitted',
+    ], '99', 'member-mobile', $now, static fn (): string => $ids[10]);
+    $snapshot = memberSnapshot([
+        $gopalVidya, $classRegistration, $classUpdate, $approvedFamily, $pledge,
+        $memberPreference, $memberServiceRequest, $otherServiceRequest,
+    ], ['sub' => '77', 'name' => 'Requesting Member', 'email' => 'member@example.org']);
+    templeOperationsAssert($snapshot['schemaVersion'] === 1, 'The mobile member snapshot schema changed unexpectedly.');
+    templeOperationsAssert(count($snapshot['classUpdates']) === 1, 'Enrollment-scoped class updates were not projected.');
+    templeOperationsAssert(count($snapshot['activity']) === 2, 'Linked registration and contribution activity were not projected.');
+    templeOperationsAssert($snapshot['preferences']['eventReminders'] === false, 'Member reminder preferences were not projected.');
+    templeOperationsAssert(count($snapshot['serviceRequests']) === 1, 'Another member service request leaked into the snapshot.');
+    $snapshotJson = json_encode($snapshot, JSON_THROW_ON_ERROR);
+    templeOperationsAssert(!str_contains($snapshotJson, 'Private staff response draft'), 'Private staff notes leaked into the member API.');
+    templeOperationsAssert(!str_contains($snapshotJson, 'Other member secret details'), 'Another member details leaked into the member API.');
+    $inviteeSnapshot = memberSnapshot(
+        [$approvedFamily],
+        ['sub' => '88', 'name' => 'Invited Relative', 'email' => 'new-email@example.org']
+    );
+    templeOperationsAssert(
+        count($inviteeSnapshot['household']['approved']) === 1,
+        'An approved household link was not anchored to the invited CRM person ID.'
+    );
+    $reusedEmailSnapshot = memberSnapshot(
+        [$approvedFamily],
+        ['sub' => '99', 'name' => 'Unrelated Member', 'email' => 'relative@example.org']
+    );
+    templeOperationsAssert(
+        $reusedEmailSnapshot['household']['approved'] === [],
+        'A reused email address exposed an approved household link for another CRM person.'
+    );
 
     $staffHtml = renderStaffDashboard(
         [$event, $linkedRegistration, $campaign, $pledge],

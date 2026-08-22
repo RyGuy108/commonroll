@@ -12,7 +12,6 @@ export const websiteUrl = trimTrailingSlash(
   process.env.EXPO_PUBLIC_WEBSITE_URL || OFFICIAL_WEBSITE_URL,
 );
 export const joinUrl = process.env.EXPO_PUBLIC_JOIN_URL || LOCAL_JOIN_URL;
-export const memberAuthUrl = process.env.EXPO_PUBLIC_MEMBER_AUTH_URL?.trim() || '';
 
 function trimTrailingSlash(value: string): string {
   return value.trim().replace(/\/+$/, '');

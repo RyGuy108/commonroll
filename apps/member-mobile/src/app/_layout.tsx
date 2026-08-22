@@ -3,6 +3,8 @@ import { StyleSheet, Text, type ColorValue } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 
 import { Brand, Fonts } from '@/constants/theme';
+import { MemberAuthProvider } from '@/features/member/member-auth';
+import { MemberDataProvider } from '@/features/member/member-data';
 
 const memberTheme = {
   ...DefaultTheme,
@@ -24,52 +26,60 @@ function TabIcon({ symbol, color }: { symbol: string; color: ColorValue }) {
 export default function RootLayout() {
   return (
     <ThemeProvider value={memberTheme}>
-      <StatusBar style="light" />
-      <Tabs
-        screenOptions={{
-          headerShown: false,
-          tabBarActiveTintColor: Brand.maroon,
-          tabBarInactiveTintColor: Brand.muted,
-          tabBarStyle: styles.tabBar,
-          tabBarLabelStyle: styles.tabLabel,
-          tabBarHideOnKeyboard: true,
-        }}>
-        <Tabs.Screen
-          name="index"
-          options={{
-            title: 'Home',
-            tabBarIcon: ({ color }) => <TabIcon symbol="⌂" color={color} />,
-          }}
-        />
-        <Tabs.Screen
-          name="programs"
-          options={{
-            title: 'Programs',
-            tabBarIcon: ({ color }) => <TabIcon symbol="▦" color={color} />,
-          }}
-        />
-        <Tabs.Screen
-          name="seva"
-          options={{
-            title: 'Seva',
-            tabBarIcon: ({ color }) => <TabIcon symbol="♡" color={color} />,
-          }}
-        />
-        <Tabs.Screen
-          name="learning"
-          options={{
-            title: 'Vidya',
-            tabBarIcon: ({ color }) => <TabIcon symbol="◇" color={color} />,
-          }}
-        />
-        <Tabs.Screen
-          name="account"
-          options={{
-            title: 'Account',
-            tabBarIcon: ({ color }) => <TabIcon symbol="○" color={color} />,
-          }}
-        />
-      </Tabs>
+      <MemberAuthProvider>
+        <MemberDataProvider>
+          <StatusBar style="light" />
+          <Tabs
+            screenOptions={{
+              headerShown: false,
+              tabBarActiveTintColor: Brand.maroon,
+              tabBarInactiveTintColor: Brand.muted,
+              tabBarStyle: styles.tabBar,
+              tabBarLabelStyle: styles.tabLabel,
+              tabBarHideOnKeyboard: true,
+            }}>
+            <Tabs.Screen
+              name="index"
+              options={{
+                title: 'Home',
+                tabBarIcon: ({ color }) => <TabIcon symbol="⌂" color={color} />,
+              }}
+            />
+            <Tabs.Screen
+              name="programs"
+              options={{
+                title: 'Programs',
+                tabBarIcon: ({ color }) => <TabIcon symbol="▦" color={color} />,
+              }}
+            />
+            <Tabs.Screen
+              name="seva"
+              options={{
+                title: 'Seva',
+                tabBarIcon: ({ color }) => <TabIcon symbol="♡" color={color} />,
+              }}
+            />
+            <Tabs.Screen
+              name="learning"
+              options={{
+                title: 'Vidya',
+                tabBarIcon: ({ color }) => <TabIcon symbol="◇" color={color} />,
+              }}
+            />
+            <Tabs.Screen
+              name="account"
+              options={{
+                title: 'My Temple',
+                tabBarIcon: ({ color }) => <TabIcon symbol="○" color={color} />,
+              }}
+            />
+            <Tabs.Screen name="household" options={{ href: null }} />
+            <Tabs.Screen name="activity" options={{ href: null }} />
+            <Tabs.Screen name="preferences" options={{ href: null }} />
+            <Tabs.Screen name="support" options={{ href: null }} />
+          </Tabs>
+        </MemberDataProvider>
+      </MemberAuthProvider>
     </ThemeProvider>
   );
 }

@@ -233,6 +233,68 @@ function validateProductionConfiguration(array $config, bool $checkFilesystem = 
         }
     }
 
+    $memberApiKeys = [
+        'ISKCON_MEMBER_API_ISSUER',
+        'ISKCON_MEMBER_API_AUDIENCE',
+        'ISKCON_MEMBER_API_KEY_ID',
+        'ISKCON_MEMBER_API_ALLOWED_ORIGINS',
+    ];
+    $memberApiConfigured = false;
+    foreach ($memberApiKeys as $key) {
+        if (trim($config[$key] ?? '') !== '') {
+            $memberApiConfigured = true;
+            break;
+        }
+    }
+    if ($memberApiConfigured) {
+        foreach (['ISKCON_MEMBER_API_ISSUER', 'ISKCON_MEMBER_API_AUDIENCE', 'ISKCON_MEMBER_API_ALLOWED_ORIGINS'] as $key) {
+            if (trim($config[$key] ?? '') === '') {
+                $errors[] = "Member API configuration is incomplete: {$key} is required.";
+            }
+        }
+        $issuer = trim($config['ISKCON_MEMBER_API_ISSUER'] ?? '');
+        $issuerParts = parse_url($issuer);
+        if (
+            !is_array($issuerParts)
+            || ($issuerParts['scheme'] ?? '') !== 'https'
+            || !productionDomainIsValid(strtolower((string) ($issuerParts['host'] ?? '')))
+            || isset($issuerParts['user'])
+            || isset($issuerParts['pass'])
+            || isset($issuerParts['query'])
+            || isset($issuerParts['fragment'])
+        ) {
+            $errors[] = 'ISKCON_MEMBER_API_ISSUER must be a real HTTPS identity-provider URL.';
+        }
+        $audience = trim($config['ISKCON_MEMBER_API_AUDIENCE'] ?? '');
+        if ($audience !== '' && (strlen($audience) > 240 || preg_match('/\s/', $audience) === 1)) {
+            $errors[] = 'ISKCON_MEMBER_API_AUDIENCE must be a single value no longer than 240 characters.';
+        }
+        $keyId = trim($config['ISKCON_MEMBER_API_KEY_ID'] ?? '');
+        if ($keyId !== '' && preg_match('/^[A-Za-z0-9._:-]{1,160}$/', $keyId) !== 1) {
+            $errors[] = 'ISKCON_MEMBER_API_KEY_ID contains unsupported characters.';
+        }
+        $memberOrigins = array_values(array_unique(array_filter(array_map(
+            'trim',
+            explode(',', $config['ISKCON_MEMBER_API_ALLOWED_ORIGINS'] ?? '')
+        ))));
+        foreach ($memberOrigins as $origin) {
+            $parts = parse_url($origin);
+            if (
+                !is_array($parts)
+                || ($parts['scheme'] ?? '') !== 'https'
+                || !productionDomainIsValid(strtolower((string) ($parts['host'] ?? '')))
+                || isset($parts['user'])
+                || isset($parts['pass'])
+                || isset($parts['query'])
+                || isset($parts['fragment'])
+                || !in_array($parts['path'] ?? '', ['', '/'], true)
+            ) {
+                $errors[] = 'Every member API origin must be a real HTTPS origin with no path, query, or credentials.';
+                break;
+            }
+        }
+    }
+
     $adminIds = productionUserIds($config['ISKCON_ADMIN_USER_IDS'] ?? '', 'Administrator nominees', $errors);
     $reviewerIds = productionUserIds($config['ISKCON_REVIEW_ALLOWED_USER_IDS'] ?? '', 'Website reviewer nominees', $errors);
     $coordinatorIds = productionUserIds(
@@ -319,6 +381,27 @@ function validateProductionConfiguration(array $config, bool $checkFilesystem = 
         || !str_starts_with($identity, 'AGE-SECRET-KEY-1')
     ) {
         $errors[] = 'backup_age_identity must be a private age identity file.';
+    }
+
+    if ($memberApiConfigured) {
+        $publicKeyPath = rtrim(trim($config['STATE_DIR'] ?? ''), '/') . '/operations/member-api-public.pem';
+        if (is_link($publicKeyPath) || !is_file($publicKeyPath) || !is_readable($publicKeyPath)) {
+            $errors[] = 'Member API public key must exist at STATE_DIR/operations/member-api-public.pem.';
+        } else {
+            $size = filesize($publicKeyPath);
+            $pem = file_get_contents($publicKeyPath);
+            $publicKey = is_string($pem) ? openssl_pkey_get_public($pem) : false;
+            $details = $publicKey === false ? false : openssl_pkey_get_details($publicKey);
+            if (!is_int($size)
+                || $size < 256
+                || $size > 65536
+                || !is_array($details)
+                || ($details['type'] ?? null) !== OPENSSL_KEYTYPE_RSA
+                || (int) ($details['bits'] ?? 0) < 2048
+            ) {
+                $errors[] = 'Member API public key is not a readable RSA public key.';
+            }
+        }
     }
 
     return $errors;

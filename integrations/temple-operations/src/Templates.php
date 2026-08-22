@@ -483,7 +483,8 @@ function renderPledgeForm(array $campaign, string $csrf, ?array $errors = null, 
 function renderStaffRecordRow(array $record, array $definition, string $csrf, array $allRecords, string $updateAction = '/staff/records/update'): string
 {
     $data = $record['data'];
-    $title = $data['title'] ?? $data['offeringTitle'] ?? $data['shiftTitle'] ?? $data['campaignTitle'] ?? $data['subject'] ?? $data['name'] ?? $record['id'];
+    $title = $data['title'] ?? $data['offeringTitle'] ?? $data['shiftTitle'] ?? $data['campaignTitle']
+        ?? $data['subject'] ?? $data['memberName'] ?? $data['name'] ?? $record['id'];
     $details = [];
     foreach (['participantName', 'name', 'email', 'phone', 'schedule', 'startAt', 'eventName', 'category', 'amount', 'paymentMethod'] as $field) {
         if (($data[$field] ?? '') !== '' && $data[$field] !== null) {
@@ -504,6 +505,8 @@ function renderStaffRecordRow(array $record, array $definition, string $csrf, ar
         'program' => ['summary', 'learningTrack', 'ageRange', 'term', 'instructor', 'resourceUrl', 'capacity', 'waitlistEnabled'],
         'class_update' => ['programId', 'programTitle', 'summary', 'updateType', 'dueOn', 'resourceUrl'],
         'family_link_request' => ['requesterName', 'requesterCrmPersonId', 'requesterEmail', 'inviteeName', 'inviteeCrmPersonId', 'inviteeEmail', 'relationship', 'note', 'adultAccountConfirmed', 'respondedAt', 'staffNotes'],
+        'member_preference' => ['crmPersonId', 'classReminders', 'eventReminders', 'sevaReminders', 'householdUpdates'],
+        'member_service_request' => ['crmPersonId', 'memberEmail', 'requestType', 'details', 'privateNotes'],
         'volunteer_shift' => ['eventName', 'skill', 'capacity', 'endAt'],
         'fundraising_campaign' => ['summary', 'goal', 'allowedMethods', 'donorWallThreshold'],
         'site_content' => ['summary', 'contentType', 'linkUrl', 'publishStart', 'publishEnd'],

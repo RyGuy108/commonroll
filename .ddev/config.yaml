@@ -46,7 +46,7 @@ web_environment:
   - ISKCON_OPERATIONS_SSO_KEY=local-operations-sso-key-do-not-use-in-production-2026
   - ISKCON_OPERATIONS_STAFF_URL=http://iskcon-round-rock-crm.ddev.site:8085/staff/sso
   - ISKCON_OPERATIONS_MEMBER_URL=http://iskcon-round-rock-crm.ddev.site:8085/member/sso
-  - ISKCON_OPERATIONS_ALLOWED_ORIGINS=http://iskcon-round-rock-crm.ddev.site:8085,https://www.roundrockiskcon.com,https://roundrockiskcon.com
+  - ISKCON_OPERATIONS_ALLOWED_ORIGINS=http://iskcon-round-rock-crm.ddev.site:8085,http://localhost:19006,http://localhost:19007,https://www.roundrockiskcon.com,https://roundrockiskcon.com
   - ISKCON_OPERATIONS_EMBED_ORIGINS=http://iskcon-round-rock-crm.ddev.site:8087,https://www.roundrockiskcon.com,https://roundrockiskcon.com
   - ISKCON_OPERATIONS_PUBLIC_ORIGIN=http://iskcon-round-rock-crm.ddev.site:8085
   - ISKCON_WIX_PREVIEW_OPERATIONS_URL=http://iskcon-round-rock-crm.ddev.site:8085/?embed=wix
@@ -57,6 +57,9 @@ web_environment:
   - ISKCON_OPERATIONS_CARE_USER_IDS=1
   - ISKCON_OPERATIONS_FINANCE_USER_IDS=1
   - ISKCON_OPERATIONS_PUBLISHER_USER_IDS=1
+  # The member API stays disabled locally until a real OIDC issuer and test
+  # public key are intentionally configured. These are exact web-preview origins.
+  - ISKCON_MEMBER_API_ALLOWED_ORIGINS=http://localhost:19006,http://localhost:19007
 
 # Public website intake stays on a separate HTTP surface from the staff CRM.
 # DDEV terminates local HTTPS on 8082 and forwards it to the PHP intake service.

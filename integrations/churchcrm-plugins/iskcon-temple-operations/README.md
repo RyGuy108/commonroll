@@ -17,6 +17,13 @@ duplicating accounting: public seva campaigns and pledge references remain in
 Operations, while received payments, deposits, funds, statements, and finance
 reports remain in ChurchCRM Finance.
 
+Version 1.2 also exposes a versioned private member API for the iOS, Android,
+and web member app. It accepts only short-lived RS256 bearer tokens with the
+configured issuer, audience, `temple:member` scope, and staff-verified
+`crm_person_id`. The API returns only that person's household, enrolled-class
+updates, linked activity, reminder preferences, and request statuses. Staff
+notes and another person's records never enter the response.
+
 ## Access groups
 
 Configure comma-separated positive ChurchCRM person/user IDs:
@@ -37,6 +44,18 @@ Also configure a unique 32-byte-or-longer `ISKCON_OPERATIONS_SSO_KEY` (or the
 `ISKCON_OPERATIONS_STORAGE_PATH`. Production accepts HTTPS addresses only. The
 CRM and public Operations containers mount the same private Operations state
 directory; append-only writes use an exclusive lock.
+
+Mobile access remains disabled until all of the following are configured:
+
+- `ISKCON_MEMBER_API_ISSUER`
+- `ISKCON_MEMBER_API_AUDIENCE`
+- `ISKCON_MEMBER_API_PUBLIC_KEY_FILE`
+- optional pinned `ISKCON_MEMBER_API_KEY_ID`
+- exact browser origins in `ISKCON_MEMBER_API_ALLOWED_ORIGINS`
+
+The public key must be an RSA key of at least 2,048 bits. Production issuer and
+browser origins must use HTTPS. Native clients normally omit the browser Origin
+header, but still require the same signed access token.
 
 The plugin's CSS applies the public Operations maroon, saffron, cream, paper,
 typography, cards, forms, tables, and navigation styling across authenticated

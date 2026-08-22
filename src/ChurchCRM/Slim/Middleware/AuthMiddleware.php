@@ -22,8 +22,15 @@ class AuthMiddleware implements MiddlewareInterface
         // Construct the full public API path including any subdirectory installation
         // Examples: '/api/public' (root install), '/crm/api/public' (subdirectory install)
         $publicApiPath = SystemURLs::getRootPath() . '/api/public';
-        
-        if (!str_starts_with($request->getUri()->getPath(), $publicApiPath)) {
+        $memberApiPath = SystemURLs::getRootPath() . '/plugins/iskcon-temple-operations/api/member/v1';
+        $requestPath = $request->getUri()->getPath();
+        $isIndependentMemberApi = $requestPath === $memberApiPath
+            || str_starts_with($requestPath, $memberApiPath . '/');
+
+        // The mobile member API authenticates its own short-lived RS256 bearer
+        // token inside the plugin route. This exact versioned prefix is the only
+        // plugin surface exempt from the normal ChurchCRM browser/API session.
+        if (!str_starts_with($requestPath, $publicApiPath) && !$isIndependentMemberApi) {
             $apiKey = $request->getHeader('x-api-key');
             if (!empty($apiKey)) {
                 $logger = LoggerUtils::getAppLogger();

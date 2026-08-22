@@ -50,6 +50,12 @@ export default function HomeScreen() {
           subtitle="Volunteer opportunities"
           onPress={() => router.push('/seva')}
         />
+        <QuickAction
+          symbol="○"
+          title="My temple"
+          subtitle="Private member hub"
+          onPress={() => router.push('/account')}
+        />
       </View>
 
       <View style={memberStyles.stack}>
@@ -133,9 +139,11 @@ function QuickAction({
 }
 
 const styles = StyleSheet.create({
-  quickGrid: { flexDirection: 'row', gap: Spacing.three },
+  quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.three },
   quickAction: {
     flex: 1,
+    flexBasis: '29%',
+    minWidth: 150,
     minHeight: 152,
     backgroundColor: Brand.paper,
     borderColor: Brand.line,

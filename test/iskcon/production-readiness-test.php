@@ -131,6 +131,22 @@ try {
         'An unapproved Wix embed origin was accepted.'
     );
 
+    $partialMemberApi = $config;
+    $partialMemberApi['ISKCON_MEMBER_API_ISSUER'] = 'https://identity.roundrockiskcon.com';
+    productionReadinessAssert(
+        str_contains(implode(' ', validateProductionConfiguration($partialMemberApi, false)), 'Member API configuration is incomplete'),
+        'An incomplete member API identity configuration was accepted.'
+    );
+
+    $insecureMemberApi = $config;
+    $insecureMemberApi['ISKCON_MEMBER_API_ISSUER'] = 'http://identity.roundrockiskcon.com';
+    $insecureMemberApi['ISKCON_MEMBER_API_AUDIENCE'] = 'iskcon-round-rock-member';
+    $insecureMemberApi['ISKCON_MEMBER_API_ALLOWED_ORIGINS'] = 'http://portal.roundrockiskcon.com';
+    productionReadinessAssert(
+        str_contains(implode(' ', validateProductionConfiguration($insecureMemberApi, false)), 'HTTPS'),
+        'An insecure member API identity or browser origin was accepted.'
+    );
+
     copy($secretDirectory . '/review_sso_key', $secretDirectory . '/campaign_sso_key');
     chmod($secretDirectory . '/campaign_sso_key', 0600);
     productionReadinessAssert(
@@ -180,6 +196,11 @@ try {
         str_contains($compose, 'ISKCON_INTAKE_PUBLIC_ORIGIN: https://${INTAKE_DOMAIN:')
         && str_contains($compose, 'ISKCON_OPERATIONS_PUBLIC_ORIGIN: https://${OPERATIONS_DOMAIN:'),
         'Production public forms do not use canonical service origins.'
+    );
+    productionReadinessAssert(
+        str_contains($compose, 'ISKCON_MEMBER_API_PUBLIC_KEY_FILE: /var/lib/iskcon/operations/member-api-public.pem')
+        && str_contains($compose, 'ISKCON_MEMBER_API_ALLOWED_ORIGINS: ${ISKCON_MEMBER_API_ALLOWED_ORIGINS:-}'),
+        'The private member API production boundary is not configured.'
     );
 
     echo "ISKCON production readiness tests passed.\n";

@@ -13,6 +13,7 @@ import {
   memberStyles,
 } from '@/components/member-ui';
 import { useOperationsFeed } from '@/features/operations/use-operations-feed';
+import { useMemberData } from '@/features/member/member-data';
 
 const vidyaTracks = [
   { key: 'gopal-vidya', label: 'Gopal Vidya' },
@@ -22,10 +23,15 @@ const vidyaTracks = [
 
 export default function LearningScreen() {
   const { feed, source, message, isLoading, refresh } = useOperationsFeed();
+  const member = useMemberData();
   const programs = feed.offerings.filter((record) => record.kind === 'program');
 
+  const refreshAll = async () => {
+    await Promise.all([refresh(), member.refresh()]);
+  };
+
   return (
-    <Screen refreshing={isLoading} onRefresh={refresh}>
+    <Screen refreshing={isLoading || member.loading} onRefresh={() => void refreshAll()}>
       <BrandHeader
         eyebrow="BHAKTI VIDYA"
         title="Learn together"
@@ -70,15 +76,33 @@ export default function LearningScreen() {
 
       <View style={memberStyles.stack}>
         <SectionHeading eyebrow="Private to enrolled families" title="My class updates" />
-        <SurfaceCard>
-          <Tag>Sign-in protected</Tag>
-          <Text style={memberStyles.cardTitle}>Announcements, assignments, and resources</Text>
-          <Text style={memberStyles.cardText}>
-            After secure member sign-in launches, this area will show only updates for classes linked
-            to your member account. Public visitors cannot see enrolled-family messages.
-          </Text>
-          <ActionButton label="Member sign-in coming next" disabled />
-        </SurfaceCard>
+        <StatusBanner kind={member.source === 'live' ? 'live' : 'preview'}>
+          {member.source === 'live'
+            ? 'Showing updates only from classes linked to your verified member account.'
+            : 'Showing fictional enrolled-family updates. Real updates require secure member sign-in.'}
+        </StatusBanner>
+        {member.error ? <StatusBanner kind="notice">{member.error}</StatusBanner> : null}
+        {member.snapshot.classUpdates.length ? (
+          member.snapshot.classUpdates.map((update) => (
+            <SurfaceCard key={update.id} accent>
+              <View style={memberStyles.tagRow}>
+                <Tag>{update.programTitle}</Tag>
+                <Tag>{update.updateType}</Tag>
+              </View>
+              <Text style={memberStyles.cardTitle}>{update.title}</Text>
+              <Text style={memberStyles.cardText}>{update.summary}</Text>
+              {update.dueOn ? <MetaLine symbol="◷">Due {update.dueOn}</MetaLine> : null}
+              {update.resourceUrl ? (
+                <ActionButton label="Open approved resource" href={update.resourceUrl} variant="secondary" />
+              ) : null}
+            </SurfaceCard>
+          ))
+        ) : (
+          <EmptyState
+            title="No class updates right now"
+            message="New announcements, assignments, schedule changes, and resources will appear here."
+          />
+        )}
       </View>
     </Screen>
   );
