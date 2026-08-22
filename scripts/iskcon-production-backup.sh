@@ -72,6 +72,7 @@ tar -C "$state_directory" -czf "$temporary_directory/private-state.tar.gz" \
     crm/community-plugins \
     intake \
     campaigns \
+    communications \
     operations
 docker compose --env-file "$env_file" -f "$compose_file" unpause crm intake campaigns operations >/dev/null
 paused=false

@@ -20,6 +20,7 @@ use function Iskcon\TempleOperations\renderPublicHome;
 use function Iskcon\TempleOperations\renderRegistrationForm;
 use function Iskcon\TempleOperations\renderStaffDashboard;
 use function Iskcon\TempleOperations\renderVolunteerForm;
+use function Iskcon\TempleOperations\respondToFamilyLinkRequest;
 use function Iskcon\TempleOperations\updateRecord;
 use function Iskcon\TempleOperations\verifyAccessAssertion;
 use function Iskcon\TempleOperations\websiteStarterTemplates;
@@ -246,7 +247,7 @@ if ($path === '/api/v1/site-feed' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === '
     $publicFields = static function (array $record): array {
         $safeFields = [
             'event' => ['title', 'summary', 'startAt', 'endAt', 'location', 'recurrence', 'capacity', 'parkingNotes', 'prasadamPlan', 'status'],
-            'program' => ['title', 'summary', 'ageRange', 'term', 'schedule', 'location', 'capacity', 'waitlistEnabled', 'status'],
+            'program' => ['title', 'summary', 'learningTrack', 'ageRange', 'term', 'schedule', 'location', 'instructor', 'resourceUrl', 'capacity', 'waitlistEnabled', 'status'],
             'volunteer_shift' => ['title', 'eventName', 'startAt', 'endAt', 'location', 'skill', 'capacity', 'status'],
             'fundraising_campaign' => ['title', 'summary', 'goal', 'currency', 'allowedMethods', 'donorWallThreshold', 'status'],
             'site_content' => ['title', 'summary', 'contentType', 'linkUrl', 'publishStart', 'publishEnd', 'status'],
@@ -305,7 +306,95 @@ if ($path === '/staff' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
 
 if ($path === '/member' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
     $identity = requireMember();
-    sendHtml(renderMemberDashboard($store->all(), $identity));
+    sendHtml(renderMemberDashboard($store->all(), $identity, csrfToken(), takeFlash()));
+}
+
+if ($path === '/member/family/invitations' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    $identity = requireMember();
+    $records = $store->all();
+    if (!validCsrf($_POST)) {
+        sendHtml(renderMemberDashboard($records, $identity, csrfToken(), null, ['security' => 'The form expired. Reload the member portal and try again.']), 403);
+    }
+    if (!$rateLimiter->allow('member-family-create|' . (string) $identity['sub'], 6, 86400)) {
+        sendHtml(renderMemberDashboard($records, $identity, csrfToken(), null, ['rate' => 'Too many household invitations were attempted today. Please contact the temple if help is needed.']), 429);
+    }
+    try {
+        $requesterEmail = \Iskcon\TempleOperations\normalizeEmail($identity['email'] ?? '');
+        $inviteeEmail = \Iskcon\TempleOperations\normalizeEmail($_POST['inviteeEmail'] ?? '');
+        if ($requesterEmail === null || $requesterEmail === '' || $inviteeEmail === null || $inviteeEmail === '') {
+            throw new OperationsValidationException(['email' => 'Both member accounts need valid email addresses.']);
+        }
+        foreach ($records as $existing) {
+            if (($existing['kind'] ?? '') !== 'family_link_request' || !is_array($existing['data'] ?? null)) {
+                continue;
+            }
+            $data = $existing['data'];
+            $samePair = (
+                ($data['requesterEmail'] ?? '') === $requesterEmail
+                && ($data['inviteeEmail'] ?? '') === $inviteeEmail
+            ) || (
+                ($data['requesterEmail'] ?? '') === $inviteeEmail
+                && ($data['inviteeEmail'] ?? '') === $requesterEmail
+            );
+            if ($samePair && in_array($data['status'] ?? '', ['pending_member', 'pending_staff', 'approved'], true)) {
+                throw new OperationsValidationException(['duplicate' => 'An active or approved household request already exists between these accounts.']);
+            }
+        }
+        $record = buildRecord('family_link_request', [
+            'requesterCrmPersonId' => (string) $identity['sub'],
+            'requesterName' => (string) ($identity['name'] ?? ''),
+            'requesterEmail' => $requesterEmail,
+            'inviteeEmail' => $inviteeEmail,
+            'inviteeCrmPersonId' => '',
+            'inviteeName' => '',
+            'relationship' => $_POST['relationship'] ?? '',
+            'note' => $_POST['note'] ?? '',
+            'adultAccountConfirmed' => $_POST['adultAccountConfirmed'] ?? '',
+            'respondedAt' => '',
+            'staffNotes' => '',
+            'status' => 'pending_member',
+        ], (string) $identity['sub'], 'member');
+        $store->save($record, 'created');
+        $_SESSION['flash'] = 'The household invitation is ready. The other adult member must sign in and accept it before staff can review the connection.';
+        redirectTo('/member');
+    } catch (OperationsValidationException $error) {
+        sendHtml(renderMemberDashboard($records, $identity, csrfToken(), null, $error->errors), 422);
+    } catch (Throwable $error) {
+        error_log('Temple Operations family invitation failed: ' . $error::class);
+        sendHtml(renderMemberDashboard($records, $identity, csrfToken(), null, ['save' => 'The household invitation could not be saved. No partial change was made.']), 500);
+    }
+}
+
+if ($path === '/member/family/respond' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    $identity = requireMember();
+    $records = $store->all();
+    if (!validCsrf($_POST)) {
+        sendHtml(renderMemberDashboard($records, $identity, csrfToken(), null, ['security' => 'The form expired. Reload the member portal and try again.']), 403);
+    }
+    if (!$rateLimiter->allow('member-family-respond|' . (string) $identity['sub'], 12, 86400)) {
+        sendHtml(renderMemberDashboard($records, $identity, csrfToken(), null, ['rate' => 'Too many household responses were attempted today. Please contact the temple if help is needed.']), 429);
+    }
+    $id = is_string($_POST['id'] ?? null) ? strtolower($_POST['id']) : '';
+    $existing = preg_match('/^[a-f0-9-]{36}$/', $id) === 1 ? $store->find($id) : null;
+    try {
+        if ($existing === null) {
+            throw new OperationsValidationException(['request' => 'The household request was not found.']);
+        }
+        $decision = is_string($_POST['decision'] ?? null) ? $_POST['decision'] : '';
+        $updated = respondToFamilyLinkRequest($existing, $identity, $decision);
+        $store->save($updated, 'updated');
+        $_SESSION['flash'] = match ($decision) {
+            'accept' => 'You accepted the invitation. A nominated devotee-care coordinator must now review it.',
+            'decline' => 'The household invitation was declined.',
+            default => 'The household request was cancelled.',
+        };
+        redirectTo('/member');
+    } catch (OperationsValidationException $error) {
+        sendHtml(renderMemberDashboard($records, $identity, csrfToken(), null, $error->errors), 422);
+    } catch (Throwable $error) {
+        error_log('Temple Operations family response failed: ' . $error::class);
+        sendHtml(renderMemberDashboard($records, $identity, csrfToken(), null, ['save' => 'The household response could not be saved.']), 500);
+    }
 }
 
 if ($path === '/staff/records' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
@@ -318,7 +407,15 @@ if ($path === '/staff/records' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST')
         sendHtml(renderLayout('Access denied', '<section class="narrow"><h1>Access denied</h1><p>Your nominated role cannot create this record type.</p></section>', 'staff', $identity['roles']), 403);
     }
     try {
-        $record = buildRecord($kind, $_POST, (string) $identity['sub']);
+        $input = $_POST;
+        if ($kind === 'class_update') {
+            $program = $store->find((string) ($_POST['programId'] ?? ''));
+            if ($program === null || ($program['kind'] ?? '') !== 'program') {
+                throw new OperationsValidationException(['programId' => 'Choose an existing class or program record ID.']);
+            }
+            $input['programTitle'] = (string) ($program['data']['title'] ?? 'Class program');
+        }
+        $record = buildRecord($kind, $input, (string) $identity['sub']);
         $store->save($record, 'created');
         $_SESSION['flash'] = 'The ' . strtolower((string) (\Iskcon\TempleOperations\recordDefinitions()[$kind]['label'] ?? 'record')) . ' was created.';
         redirectTo('/staff');

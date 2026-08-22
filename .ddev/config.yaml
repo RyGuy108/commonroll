@@ -40,6 +40,8 @@ web_environment:
   - ISKCON_CAMPAIGN_CRM_URL=http://iskcon-round-rock-crm.ddev.site/plugins/iskcon-communications/campaigns/launch
   - ISKCON_CAMPAIGN_CRM_DRAFT_URL=http://iskcon-round-rock-crm.ddev.site/plugins/iskcon-communications/audiences
   - ISKCON_CAMPAIGN_CRM_EXPORT_URL=http://iskcon-round-rock-crm.ddev.site/plugins/iskcon-communications/campaigns/export
+  - ISKCON_COMMUNICATION_STATE_PATH=/var/www/html/.local/communication-delivery
+  - ISKCON_COMMUNICATION_DELIVERY_MODE=sandbox
   - ISKCON_OPERATIONS_ENV=development
   - ISKCON_OPERATIONS_SSO_KEY=local-operations-sso-key-do-not-use-in-production-2026
   - ISKCON_OPERATIONS_STAFF_URL=http://iskcon-round-rock-crm.ddev.site:8085/staff/sso

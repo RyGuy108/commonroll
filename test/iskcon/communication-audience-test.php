@@ -170,6 +170,17 @@ communicationAudienceAssert($events['summary']['eligibleRecipients'] === 1, 'The
 communicationAudienceAssert($events['recipients'][0]['personIds'] === [1], 'The wrong person passed the events filter.');
 communicationAudienceAssert($events['summary']['interestFilteredRecipients'] === 2, 'Filtered email contact points were not counted.');
 
+$suppressionBuilder = new AudienceBuilder(
+    static fn (string $channel, string $contact): bool => $channel === 'email'
+        && $contact === 'anaya@example.invalid'
+);
+$suppressedEmail = $suppressionBuilder->build($people, 'email');
+communicationAudienceAssert($suppressedEmail['summary']['suppressedRecipients'] === 1, 'A delivery suppression was not counted.');
+communicationAudienceAssert(
+    !in_array('anaya@example.invalid', array_column($suppressedEmail['recipients'], 'contact'), true),
+    'A delivery-suppressed contact remained in the audience.'
+);
+
 $whatsApp = $builder->build($people, 'whatsapp');
 communicationAudienceAssert($whatsApp['summary']['eligibleRecipients'] === 2, 'The WhatsApp audience count is wrong.');
 communicationAudienceAssert($whatsApp['summary']['consentBlockedRecipients'] === 2, 'WhatsApp consent conflicts were not blocked.');

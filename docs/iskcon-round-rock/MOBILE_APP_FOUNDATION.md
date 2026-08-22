@@ -7,7 +7,7 @@ TypeScript project. The staff CRM remains a protected browser application.
 ## Implemented in the foundation
 
 - [x] Created an Expo SDK 57 project with iOS and Android application IDs.
-- [x] Added branded Home, Programs, Seva, and Account tabs.
+- [x] Added branded Home, Programs, Vidya, Seva, and Account tabs.
 - [x] Connected read-only screens to the existing PII-free
   `/api/v1/site-feed` contract.
 - [x] Validated the feed schema before rendering remote content.
@@ -17,6 +17,10 @@ TypeScript project. The staff CRM remains a protected browser application.
 - [x] Kept the member account button disabled until dedicated mobile identity
   is approved and configured.
 - [x] Added internal-preview and production EAS build profiles.
+- [x] Added separate Gopal Vidya, Govinda Vidya, and Gauranga Vidya discovery
+  with an explicit lock around future private class updates.
+- [x] Added an account preview explaining the mutual-consent and staff-review
+  household workflow.
 
 ## Security boundary
 
@@ -48,8 +52,9 @@ not hard-coded into the release process.
 1. Approve the app name, icon, privacy wording, and initial member eligibility.
 2. Select the production host and identity provider.
 3. Add the dedicated member sign-in and account-deletion flow.
-4. Add member-only endpoints for personal registrations, seva, preferences,
-   family data, and contribution history.
+4. Expose the existing narrow member endpoints to the app for personal
+   registrations, seva, household requests, Vidya updates, preferences, and
+   contribution history.
 5. Test on physical iPhone and Android devices with fictional accounts.
 6. Create internal TestFlight and Android testing builds before store review.
 

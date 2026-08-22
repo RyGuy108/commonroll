@@ -6,7 +6,7 @@
     ["Church Info", "Temple Details"],
     ["Church Information", "Temple Information"],
     ["Add Church Event", "Add Temple Event"],
-    ["Sunday School", "Bhakti Vidya"],
+    ["Sunday School", "Vidya Classes"],
     ["Pastoral Care", "Devotee Care"],
     ["Finance", "Seva Contributions"],
     ["Finance Dashboard", "Seva Contributions Dashboard"],

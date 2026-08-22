@@ -14,8 +14,11 @@ export type PublicRecordData = {
   location?: string;
   recurrence?: string;
   ageRange?: string;
+  learningTrack?: 'general' | 'gopal-vidya' | 'govinda-vidya' | 'gauranga-vidya';
   term?: string;
   schedule?: string;
+  instructor?: string;
+  resourceUrl?: string;
   eventName?: string;
   skill?: string;
   capacity?: number;

@@ -51,6 +51,8 @@ services:
       ISKCON_CAMPAIGN_CRM_URL: https://${CRM_DOMAIN}/plugins/iskcon-communications/campaigns/launch
       ISKCON_CAMPAIGN_CRM_DRAFT_URL: https://${CRM_DOMAIN}/plugins/iskcon-communications/audiences
       ISKCON_CAMPAIGN_CRM_EXPORT_URL: https://${CRM_DOMAIN}/plugins/iskcon-communications/campaigns/export
+      ISKCON_COMMUNICATION_STATE_PATH: /var/lib/iskcon/communications
+      ISKCON_COMMUNICATION_DELIVERY_MODE: disabled
       ISKCON_OPERATIONS_ENV: production
       ISKCON_OPERATIONS_SSO_KEY_FILE: /run/secrets/operations_sso_key
       ISKCON_OPERATIONS_LIBRARY_PATH: /opt/iskcon/temple-operations
@@ -76,6 +78,7 @@ services:
       - ${STATE_DIR}/crm/logs:/var/www/html/logs
       - ${STATE_DIR}/crm/attachments:/var/www/html/tmp_attach
       - ${STATE_DIR}/crm/community-plugins:/var/www/html/plugins/community
+      - ${STATE_DIR}/communications:/var/lib/iskcon/communications
       - ${STATE_DIR}/operations:/var/lib/iskcon/operations
     tmpfs:
       - /tmp:mode=1777

@@ -56,6 +56,13 @@ export default function RootLayout() {
           }}
         />
         <Tabs.Screen
+          name="learning"
+          options={{
+            title: 'Vidya',
+            tabBarIcon: ({ color }) => <TabIcon symbol="◇" color={color} />,
+          }}
+        />
+        <Tabs.Screen
           name="account"
           options={{
             title: 'Account',

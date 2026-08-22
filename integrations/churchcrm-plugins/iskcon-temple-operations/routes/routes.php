@@ -17,6 +17,7 @@ use function Iskcon\TempleOperations\buildRecord;
 use function Iskcon\TempleOperations\canManageKind;
 use function Iskcon\TempleOperations\recordDefinitions;
 use function Iskcon\TempleOperations\renderMemberBody;
+use function Iskcon\TempleOperations\respondToFamilyLinkRequest;
 use function Iskcon\TempleOperations\renderStaffBody;
 use function Iskcon\TempleOperations\updateRecord;
 use function Iskcon\TempleOperations\websiteStarterTemplates;
@@ -33,6 +34,7 @@ if ($libraryPath !== null) {
 }
 
 $csrfFormId = 'iskcon-temple-operations';
+$memberCsrfFormId = 'iskcon-temple-member';
 $staffPath = SystemURLs::getRootPath() . '/plugins/iskcon-temple-operations/staff';
 $memberPath = SystemURLs::getRootPath() . '/plugins/iskcon-temple-operations/member';
 $publicUrl = $plugin->isConfigured() ? $plugin->publicOperationsUrl() : '#';
@@ -131,6 +133,35 @@ $renderStaff = static function (
         $staffButtons()
     );
 };
+$memberRoutes = static fn (): array => [
+    'familyCreate' => $memberPath . '/family/invitations',
+    'familyRespond' => $memberPath . '/family/respond',
+];
+$renderMember = static function (
+    Response $response,
+    JsonlOperationsStore $operationsStore,
+    ?string $notice = null,
+    ?array $errors = null,
+    int $status = 200
+) use ($plugin, $publicUrl, $memberCsrfFormId, $renderPage, $memberRoutes): Response {
+    $content = renderMemberBody(
+        $operationsStore->all(),
+        $plugin->currentIdentity(),
+        $publicUrl,
+        CSRFUtils::generateToken($memberCsrfFormId),
+        $notice,
+        $errors,
+        $memberRoutes()
+    );
+    return $renderPage(
+        $response,
+        'My temple',
+        'Your household, class updates, registrations, seva, and contributions',
+        $content,
+        $status,
+        [['label' => 'Public temple page', 'url' => $publicUrl, 'icon' => 'fa-arrow-up-right-from-square', 'adminOnly' => false]]
+    );
+};
 
 $app->get('/iskcon-temple-operations/staff', function (Request $request, Response $response) use (
     $plugin,
@@ -162,7 +193,8 @@ $app->get('/iskcon-temple-operations/member', function (Request $request, Respon
     $libraryPath,
     $store,
     $publicUrl,
-    $renderPage,
+    $takeFlash,
+    $renderMember,
     $renderUnavailable
 ): Response {
     if ($libraryPath === null) {
@@ -172,20 +204,131 @@ $app->get('/iskcon-temple-operations/member', function (Request $request, Respon
         return $renderUnavailable($response, 403, 'Member access unavailable', 'Your account cannot open the member portal from this CRM session.');
     }
     try {
-        return $renderPage(
-            $response,
-            'My temple',
-            'Your registrations, seva, and contribution acknowledgements',
-            renderMemberBody($store()->all(), $plugin->currentIdentity(), $publicUrl),
-            200,
-            [['label' => 'Public temple page', 'url' => $publicUrl, 'icon' => 'fa-arrow-up-right-from-square', 'adminOnly' => false]]
-        );
+        return $renderMember($response, $store(), $takeFlash());
     } catch (Throwable $error) {
         LoggerUtils::getAppLogger()->error('Temple member workspace failed', [
             'plugin' => $plugin->getId(),
             'exception' => $error->getMessage(),
         ]);
         return $renderUnavailable($response, 503, 'Member portal unavailable', 'Please try again later.');
+    }
+});
+
+$app->post('/iskcon-temple-operations/member/family/invitations', function (Request $request, Response $response) use (
+    $plugin,
+    $store,
+    $memberCsrfFormId,
+    $setFlash,
+    $redirect,
+    $memberPath,
+    $renderMember,
+    $renderUnavailable
+): Response {
+    if (!$plugin->canCurrentUserUseMemberPortal()) {
+        return $renderUnavailable($response, 403, 'Member access unavailable', 'Your CRM account cannot create a household request.');
+    }
+    $body = is_array($request->getParsedBody()) ? $request->getParsedBody() : [];
+    $operationsStore = $store();
+    if (!CSRFUtils::validateToken((string) ($body['csrf_token'] ?? ''), $memberCsrfFormId)) {
+        return $renderMember($response, $operationsStore, null, ['security' => 'The form expired. Reload My temple and try again.'], 403);
+    }
+    if (!$plugin->allowCurrentMemberAction('family-create', 6, 86400)) {
+        return $renderMember($response, $operationsStore, null, ['rate' => 'Too many household invitations were attempted today. Please contact the temple if help is needed.'], 429);
+    }
+    $identity = $plugin->currentIdentity();
+    try {
+        $requesterEmail = \Iskcon\TempleOperations\normalizeEmail($identity['email'] ?? '');
+        $inviteeEmail = \Iskcon\TempleOperations\normalizeEmail($body['inviteeEmail'] ?? '');
+        if ($requesterEmail === null || $requesterEmail === '' || $inviteeEmail === null || $inviteeEmail === '') {
+            throw new OperationsValidationException(['email' => 'Both member accounts need valid email addresses.']);
+        }
+        foreach ($operationsStore->all('family_link_request') as $existing) {
+            $data = is_array($existing['data'] ?? null) ? $existing['data'] : [];
+            $samePair = (
+                ($data['requesterEmail'] ?? '') === $requesterEmail
+                && ($data['inviteeEmail'] ?? '') === $inviteeEmail
+            ) || (
+                ($data['requesterEmail'] ?? '') === $inviteeEmail
+                && ($data['inviteeEmail'] ?? '') === $requesterEmail
+            );
+            if ($samePair && in_array($data['status'] ?? '', ['pending_member', 'pending_staff', 'approved'], true)) {
+                throw new OperationsValidationException(['duplicate' => 'An active or approved household request already exists between these accounts.']);
+            }
+        }
+        $record = buildRecord('family_link_request', [
+            'requesterCrmPersonId' => (string) $identity['sub'],
+            'requesterName' => (string) ($identity['name'] ?? ''),
+            'requesterEmail' => $requesterEmail,
+            'inviteeEmail' => $inviteeEmail,
+            'inviteeCrmPersonId' => '',
+            'inviteeName' => '',
+            'relationship' => $body['relationship'] ?? '',
+            'note' => $body['note'] ?? '',
+            'adultAccountConfirmed' => $body['adultAccountConfirmed'] ?? '',
+            'respondedAt' => '',
+            'staffNotes' => '',
+            'status' => 'pending_member',
+        ], (string) $identity['sub'], 'member');
+        $operationsStore->save($record, 'created');
+        $setFlash('The household invitation is ready. The other adult member must sign in and accept it before staff can review the connection.');
+        return $redirect($response, $memberPath);
+    } catch (OperationsValidationException $error) {
+        return $renderMember($response, $operationsStore, null, $error->errors, 422);
+    } catch (Throwable $error) {
+        LoggerUtils::getAppLogger()->error('Temple member household invitation failed', [
+            'plugin' => $plugin->getId(),
+            'exception' => $error->getMessage(),
+        ]);
+        return $renderMember($response, $operationsStore, null, ['save' => 'The household invitation could not be saved. No partial change was made.'], 500);
+    }
+});
+
+$app->post('/iskcon-temple-operations/member/family/respond', function (Request $request, Response $response) use (
+    $plugin,
+    $store,
+    $memberCsrfFormId,
+    $setFlash,
+    $redirect,
+    $memberPath,
+    $renderMember,
+    $renderUnavailable
+): Response {
+    if (!$plugin->canCurrentUserUseMemberPortal()) {
+        return $renderUnavailable($response, 403, 'Member access unavailable', 'Your CRM account cannot respond to this household request.');
+    }
+    $body = is_array($request->getParsedBody()) ? $request->getParsedBody() : [];
+    $operationsStore = $store();
+    if (!CSRFUtils::validateToken((string) ($body['csrf_token'] ?? ''), $memberCsrfFormId)) {
+        return $renderMember($response, $operationsStore, null, ['security' => 'The form expired. Reload My temple and try again.'], 403);
+    }
+    if (!$plugin->allowCurrentMemberAction('family-respond', 12, 86400)) {
+        return $renderMember($response, $operationsStore, null, ['rate' => 'Too many household responses were attempted today. Please contact the temple if help is needed.'], 429);
+    }
+    $id = is_string($body['id'] ?? null) ? strtolower($body['id']) : '';
+    $existing = preg_match('/^[a-f0-9-]{36}$/', $id) === 1 ? $operationsStore->find($id) : null;
+    try {
+        if ($existing === null) {
+            throw new OperationsValidationException(['request' => 'The household request was not found.']);
+        }
+        $decision = is_string($body['decision'] ?? null) ? $body['decision'] : '';
+        $operationsStore->save(
+            respondToFamilyLinkRequest($existing, $plugin->currentIdentity(), $decision),
+            'updated'
+        );
+        $setFlash(match ($decision) {
+            'accept' => 'You accepted the invitation. A nominated devotee-care coordinator must now review it.',
+            'decline' => 'The household invitation was declined.',
+            default => 'The household request was cancelled.',
+        });
+        return $redirect($response, $memberPath);
+    } catch (OperationsValidationException $error) {
+        return $renderMember($response, $operationsStore, null, $error->errors, 422);
+    } catch (Throwable $error) {
+        LoggerUtils::getAppLogger()->error('Temple member household response failed', [
+            'plugin' => $plugin->getId(),
+            'exception' => $error->getMessage(),
+        ]);
+        return $renderMember($response, $operationsStore, null, ['save' => 'The household response could not be saved.'], 500);
     }
 });
 
@@ -213,6 +356,13 @@ $app->post('/iskcon-temple-operations/staff/records', function (Request $request
     }
     $operationsStore = $store();
     try {
+        if ($kind === 'class_update') {
+            $program = $operationsStore->find((string) ($body['programId'] ?? ''));
+            if ($program === null || ($program['kind'] ?? '') !== 'program') {
+                throw new OperationsValidationException(['programId' => 'Choose an existing class or program record ID.']);
+            }
+            $body['programTitle'] = (string) ($program['data']['title'] ?? 'Class program');
+        }
         $record = buildRecord($kind, $body, (string) $identity['sub']);
         $operationsStore->save($record, 'created');
         $setFlash('The ' . strtolower((string) (recordDefinitions()[$kind]['label'] ?? 'record')) . ' was created.');

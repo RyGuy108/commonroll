@@ -13,8 +13,10 @@ use function Iskcon\TempleOperations\canManageKind;
 use function Iskcon\TempleOperations\donorWallEntries;
 use function Iskcon\TempleOperations\reportSummary;
 use function Iskcon\TempleOperations\renderPublicHome;
+use function Iskcon\TempleOperations\renderMemberBody;
 use function Iskcon\TempleOperations\renderStaffBody;
 use function Iskcon\TempleOperations\renderStaffDashboard;
+use function Iskcon\TempleOperations\respondToFamilyLinkRequest;
 use function Iskcon\TempleOperations\updateRecord;
 use function Iskcon\TempleOperations\verifyAccessAssertion;
 
@@ -55,6 +57,10 @@ $ids = [
     '22222222-2222-4222-8222-222222222222',
     '33333333-3333-4333-8333-333333333333',
     '44444444-4444-4444-8444-444444444444',
+    '55555555-5555-4555-8555-555555555555',
+    '66666666-6666-4666-8666-666666666666',
+    '77777777-7777-4777-8777-777777777777',
+    '88888888-8888-4888-8888-888888888888',
 ];
 
 try {
@@ -137,6 +143,76 @@ try {
     templeOperationsAssert(count(donorWallEntries([$campaign], [$pledge])) === 1, 'Approved donor-wall entry was not published.');
     $pledge['data']['donorWallConsent'] = false;
     templeOperationsAssert(donorWallEntries([$campaign], [$pledge]) === [], 'Donor-wall opt-out was ignored.');
+
+    $gopalVidya = buildRecord('program', [
+        'title' => 'Gopal Vidya', 'summary' => 'Fictional learning track for tests.',
+        'learningTrack' => 'gopal-vidya', 'ageRange' => 'Placement required', 'term' => 'Fall',
+        'schedule' => 'Sundays', 'location' => 'ISKCON of Round Rock', 'instructor' => 'Test Teacher',
+        'resourceUrl' => 'https://example.org/gopal', 'capacity' => 25, 'waitlistEnabled' => true,
+        'status' => 'published',
+    ], '108', 'staff', $now, static fn (): string => $ids[4]);
+    $classRegistration = buildRecord('registration', [
+        'offeringId' => $ids[4], 'offeringTitle' => 'Gopal Vidya', 'participantName' => 'Test Member',
+        'birthDate' => '', 'guardianName' => '', 'email' => 'member@example.org', 'phone' => '+1 512 555 0199',
+        'emergencyContact' => 'Test Contact +1 512 555 0198', 'allergies' => '', 'pickupAuthorized' => '',
+        'waiverAccepted' => true, 'photoConsent' => false, 'crmPersonId' => 77, 'status' => 'enrolled',
+    ], '108', 'staff', $now, static fn (): string => $ids[5]);
+    $classUpdate = buildRecord('class_update', [
+        'programId' => $ids[4], 'programTitle' => 'Gopal Vidya', 'title' => 'Bring your workbook',
+        'summary' => 'This is a fictional member-only class update.', 'updateType' => 'assignment',
+        'dueOn' => '2026-08-30', 'resourceUrl' => 'https://example.org/gopal/workbook', 'status' => 'published',
+    ], '108', 'staff', $now, static fn (): string => $ids[6]);
+    $familyRequest = buildRecord('family_link_request', [
+        'requesterCrmPersonId' => 77, 'requesterName' => 'Requesting Member',
+        'requesterEmail' => 'member@example.org', 'inviteeEmail' => 'relative@example.org',
+        'inviteeCrmPersonId' => '', 'inviteeName' => '', 'relationship' => 'sibling',
+        'note' => 'Fictional test request', 'adultAccountConfirmed' => true,
+        'respondedAt' => '', 'staffNotes' => '', 'status' => 'pending_member',
+    ], '77', 'member', $now, static fn (): string => $ids[7]);
+    $store->save($familyRequest, 'created');
+    $duplicateFamilyRequest = $familyRequest;
+    $duplicateFamilyRequest['id'] = '99999999-9999-4999-8999-999999999999';
+    try {
+        $store->save($duplicateFamilyRequest, 'created');
+        throw new RuntimeException('The store accepted a duplicate active household pair.');
+    } catch (OperationsValidationException $error) {
+        templeOperationsAssert(isset($error->errors['duplicate']), 'The duplicate household pair failed for an unexpected reason.');
+    }
+    try {
+        updateRecord($familyRequest, ['status' => 'approved'], '112', $now);
+        throw new RuntimeException('Staff approved a household request before invited-member consent.');
+    } catch (OperationsValidationException) {
+    }
+    $acceptedFamily = respondToFamilyLinkRequest(
+        $familyRequest,
+        ['sub' => '88', 'name' => 'Invited Relative', 'email' => 'relative@example.org'],
+        'accept',
+        $now->modify('+10 minutes')
+    );
+    templeOperationsAssert($acceptedFamily['data']['status'] === 'pending_staff', 'Member acceptance did not require staff review.');
+    $approvedFamily = updateRecord(
+        $acceptedFamily,
+        ['status' => 'approved', 'staffNotes' => 'Fictional identities reviewed.'],
+        '112',
+        $now->modify('+15 minutes')
+    );
+    templeOperationsAssert($approvedFamily['data']['status'] === 'approved', 'Staff could not approve a mutually accepted household link.');
+    $memberHtml = renderMemberBody(
+        [$gopalVidya, $classRegistration, $classUpdate, $approvedFamily],
+        ['sub' => '77', 'name' => 'Requesting Member', 'email' => 'member@example.org', 'roles' => ['member']],
+        '/',
+        str_repeat('e', 64)
+    );
+    templeOperationsAssert(str_contains($memberHtml, 'My household group'), 'The member household group did not render.');
+    templeOperationsAssert(str_contains($memberHtml, 'Invited Relative'), 'The approved family connection did not render for the member.');
+    templeOperationsAssert(str_contains($memberHtml, 'Bring your workbook'), 'A linked class update did not render for the enrolled member.');
+    $otherMemberHtml = renderMemberBody(
+        [$gopalVidya, $classRegistration, $classUpdate],
+        ['sub' => '99', 'name' => 'Other Member', 'email' => 'other@example.org', 'roles' => ['member']],
+        '/',
+        str_repeat('f', 64)
+    );
+    templeOperationsAssert(!str_contains($otherMemberHtml, 'Bring your workbook'), 'A member-only class update leaked to an unrelated member.');
 
     $staffHtml = renderStaffDashboard(
         [$event, $linkedRegistration, $campaign, $pledge],

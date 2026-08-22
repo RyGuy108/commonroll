@@ -58,13 +58,32 @@ function recordDefinitions(): array
             'fields' => [
                 'title' => field('Program name', 'text', true, 120),
                 'summary' => field('Public description', 'textarea', true, 1200),
+                'learningTrack' => field('Learning track', 'select', true, 0, ['general', 'gopal-vidya', 'govinda-vidya', 'gauranga-vidya']),
                 'ageRange' => field('Age or placement guidance', 'text', false, 120),
                 'term' => field('Term', 'text', false, 100),
                 'schedule' => field('Schedule', 'text', true, 180),
                 'location' => field('Location', 'text', true, 160),
+                'instructor' => field('Teacher or coordinator', 'text', false, 120),
+                'resourceUrl' => field('Approved resource page', 'url', false, 500),
                 'capacity' => field('Capacity', 'integer', false, 0, [], 0, 2000),
                 'waitlistEnabled' => field('Enable a waitlist', 'checkbox'),
                 'status' => field('Publishing status', 'select', true, 0, ['draft', 'published', 'closed', 'completed']),
+            ],
+        ],
+        'class_update' => [
+            'label' => 'Member class update',
+            'plural' => 'Member class updates',
+            'role' => 'programs',
+            'statuses' => ['draft', 'published', 'archived'],
+            'fields' => [
+                'programId' => field('Program record ID', 'text', true, 36),
+                'programTitle' => field('Program name', 'text', true, 120),
+                'title' => field('Update title', 'text', true, 140),
+                'summary' => field('Message for enrolled members', 'textarea', true, 2000),
+                'updateType' => field('Update type', 'select', true, 0, ['announcement', 'assignment', 'resource', 'schedule', 'cancellation']),
+                'dueOn' => field('Optional due date', 'date'),
+                'resourceUrl' => field('Optional resource link', 'url', false, 500),
+                'status' => field('Member publishing status', 'select', true, 0, ['draft', 'published', 'archived']),
             ],
         ],
         'volunteer_shift' => [
@@ -151,6 +170,26 @@ function recordDefinitions(): array
                 'photoConsent' => field('Photo consent', 'checkbox'),
                 'crmPersonId' => field('Linked CRM person ID', 'integer', false, 0, [], 1, 2000000000),
                 'status' => field('Status', 'select', true, 0, ['submitted', 'waitlisted', 'enrolled', 'checked_in', 'attended', 'cancelled']),
+            ],
+        ],
+        'family_link_request' => [
+            'label' => 'Member household request',
+            'plural' => 'Member household requests',
+            'role' => 'care',
+            'statuses' => ['pending_member', 'pending_staff', 'approved', 'declined_by_member', 'rejected', 'cancelled'],
+            'fields' => [
+                'requesterCrmPersonId' => field('Requesting CRM person ID', 'integer', true, 0, [], 1, 2000000000),
+                'requesterName' => field('Requesting member', 'text', true, 120),
+                'requesterEmail' => field('Requesting member email', 'email', true, 254),
+                'inviteeEmail' => field('Invited member email', 'email', true, 254),
+                'inviteeCrmPersonId' => field('Invited CRM person ID', 'integer', false, 0, [], 1, 2000000000),
+                'inviteeName' => field('Invited member', 'text', false, 120),
+                'relationship' => field('Relationship', 'select', true, 0, ['spouse', 'parent', 'adult-child', 'sibling', 'guardian', 'other']),
+                'note' => field('Optional note to the invited member', 'textarea', false, 500),
+                'adultAccountConfirmed' => field('Both people use their own adult member accounts', 'checkbox', true),
+                'respondedAt' => field('Member response time', 'text', false, 40),
+                'staffNotes' => field('Private staff review notes', 'textarea', false, 1000),
+                'status' => field('Review status', 'select', true, 0, ['pending_member', 'pending_staff', 'approved', 'declined_by_member', 'rejected', 'cancelled']),
             ],
         ],
         'volunteer_signup' => [
@@ -263,6 +302,13 @@ function buildRecord(
     if (!isset($definitions[$kind])) {
         throw new OperationsValidationException(['kind' => 'Choose a supported record type.']);
     }
+    if ($kind === 'program') {
+        $input += [
+            'learningTrack' => 'general',
+            'instructor' => '',
+            'resourceUrl' => '',
+        ];
+    }
     $data = [];
     $errors = [];
     foreach ($definitions[$kind]['fields'] as $key => $schema) {
@@ -341,6 +387,17 @@ function buildRecord(
     if (in_array($kind, ['inquiry'], true) && ($data['email'] ?? '') === '' && ($data['phone'] ?? '') === '') {
         $errors['contact'] = 'Provide an email address or phone number.';
     }
+    if ($kind === 'family_link_request') {
+        if (($data['requesterEmail'] ?? '') === ($data['inviteeEmail'] ?? '')) {
+            $errors['inviteeEmail'] = 'Invite another adult member account, not your own account.';
+        }
+        if (
+            ($data['inviteeCrmPersonId'] ?? null) !== null
+            && ($data['inviteeCrmPersonId'] ?? null) === ($data['requesterCrmPersonId'] ?? null)
+        ) {
+            $errors['inviteeCrmPersonId'] = 'A member cannot link their account to itself.';
+        }
+    }
     if (isset($data['startAt'], $data['endAt']) && $data['startAt'] !== '' && $data['endAt'] !== '') {
         if (strtotime((string) $data['endAt']) <= strtotime((string) $data['startAt'])) {
             $errors['endAt'] = 'The end must be after the start.';
@@ -377,7 +434,21 @@ function updateRecord(array $record, array $changes, string $actorId, ?DateTimeI
     if (!isset($definitions[$kind]) || !is_array($record['data'] ?? null)) {
         throw new OperationsValidationException(['record' => 'The selected record is invalid.']);
     }
-    $allowedChanges = ['status', 'assignee', 'followUpOn', 'privateNotes', 'crmPersonId', 'hours', 'receiptReference'];
+    if ($kind === 'family_link_request') {
+        $currentStatus = (string) ($record['data']['status'] ?? '');
+        $nextStatus = cleanText($changes['status'] ?? '', 40);
+        if ($currentStatus !== 'pending_staff' || !in_array($nextStatus, ['approved', 'rejected'], true)) {
+            throw new OperationsValidationException([
+                'status' => 'Staff may approve or reject only after the invited member has accepted.',
+            ]);
+        }
+        if ((int) ($record['data']['inviteeCrmPersonId'] ?? 0) < 1) {
+            throw new OperationsValidationException([
+                'identity' => 'The invited member identity must be verified before staff approval.',
+            ]);
+        }
+    }
+    $allowedChanges = ['status', 'assignee', 'followUpOn', 'privateNotes', 'staffNotes', 'crmPersonId', 'hours', 'receiptReference'];
     $merged = $record['data'];
     foreach ($allowedChanges as $key) {
         if (array_key_exists($key, $changes) && isset($definitions[$kind]['fields'][$key])) {
@@ -385,6 +456,68 @@ function updateRecord(array $record, array $changes, string $actorId, ?DateTimeI
         }
     }
     $rebuilt = buildRecord($kind, $merged, $actorId, (string) ($record['source'] ?? 'staff'), $now, static fn (): string => (string) $record['id']);
+    $rebuilt['revision'] = (int) ($record['revision'] ?? 1) + 1;
+    $rebuilt['createdAt'] = (string) $record['createdAt'];
+    $rebuilt['createdBy'] = (string) $record['createdBy'];
+    return $rebuilt;
+}
+
+/** @param array<string, mixed> $record
+ *  @param array<string, mixed> $identity
+ *  @return array<string, mixed>
+ */
+function respondToFamilyLinkRequest(
+    array $record,
+    array $identity,
+    string $decision,
+    ?DateTimeImmutable $now = null
+): array {
+    if (($record['kind'] ?? '') !== 'family_link_request' || !is_array($record['data'] ?? null)) {
+        throw new OperationsValidationException(['request' => 'The household request is invalid.']);
+    }
+    $data = $record['data'];
+    $personId = filter_var($identity['sub'] ?? null, FILTER_VALIDATE_INT);
+    $email = normalizeEmail($identity['email'] ?? '');
+    $name = cleanText($identity['name'] ?? '', 120);
+    if (!is_int($personId) || $personId < 1 || $email === null || $email === '') {
+        throw new OperationsValidationException(['identity' => 'A CRM account with a valid email is required.']);
+    }
+    $currentStatus = (string) ($data['status'] ?? '');
+    if ($decision === 'cancel') {
+        if ((int) ($data['requesterCrmPersonId'] ?? 0) !== $personId || !in_array($currentStatus, ['pending_member', 'pending_staff'], true)) {
+            throw new OperationsValidationException(['request' => 'This household request cannot be cancelled by this account.']);
+        }
+        $data['status'] = 'cancelled';
+    } else {
+        if ($currentStatus !== 'pending_member' || !hash_equals((string) ($data['inviteeEmail'] ?? ''), $email)) {
+            throw new OperationsValidationException(['request' => 'This invitation is not pending for your verified account email.']);
+        }
+        if ($personId === (int) ($data['requesterCrmPersonId'] ?? 0)) {
+            throw new OperationsValidationException(['identity' => 'The requesting member cannot accept their own invitation.']);
+        }
+        if ($decision === 'accept') {
+            $data['inviteeCrmPersonId'] = $personId;
+            $data['inviteeName'] = $name;
+            $data['status'] = 'pending_staff';
+        } elseif ($decision === 'decline') {
+            $data['inviteeCrmPersonId'] = $personId;
+            $data['inviteeName'] = $name;
+            $data['status'] = 'declined_by_member';
+        } else {
+            throw new OperationsValidationException(['decision' => 'Choose accept, decline, or cancel.']);
+        }
+    }
+    $instant = ($now ?? new DateTimeImmutable('now', new DateTimeZone('UTC')))
+        ->setTimezone(new DateTimeZone('UTC'));
+    $data['respondedAt'] = $instant->format(DATE_ATOM);
+    $rebuilt = buildRecord(
+        'family_link_request',
+        $data,
+        (string) $personId,
+        (string) ($record['source'] ?? 'member'),
+        $instant,
+        static fn (): string => (string) $record['id']
+    );
     $rebuilt['revision'] = (int) ($record['revision'] ?? 1) + 1;
     $rebuilt['createdAt'] = (string) $record['createdAt'];
     $rebuilt['createdBy'] = (string) $record['createdBy'];
@@ -424,6 +557,27 @@ final class JsonlOperationsStore
             }
             if ($action === 'updated' && !isset($projection[$id])) {
                 throw new RuntimeException('The temple-operations record no longer exists.');
+            }
+            if ($action === 'created' && ($record['kind'] ?? '') === 'family_link_request') {
+                $newData = is_array($record['data'] ?? null) ? $record['data'] : [];
+                $newRequester = (string) ($newData['requesterEmail'] ?? '');
+                $newInvitee = (string) ($newData['inviteeEmail'] ?? '');
+                foreach ($projection as $existing) {
+                    if (($existing['kind'] ?? '') !== 'family_link_request' || !is_array($existing['data'] ?? null)) {
+                        continue;
+                    }
+                    $existingData = $existing['data'];
+                    $samePair = (
+                        ($existingData['requesterEmail'] ?? '') === $newRequester
+                        && ($existingData['inviteeEmail'] ?? '') === $newInvitee
+                    ) || (
+                        ($existingData['requesterEmail'] ?? '') === $newInvitee
+                        && ($existingData['inviteeEmail'] ?? '') === $newRequester
+                    );
+                    if ($samePair && in_array($existingData['status'] ?? '', ['pending_member', 'pending_staff', 'approved'], true)) {
+                        throw new OperationsValidationException(['duplicate' => 'An active or approved household request already exists between these accounts.']);
+                    }
+                }
             }
             $event = [
                 'schemaVersion' => OPERATIONS_SCHEMA_VERSION,
@@ -766,22 +920,37 @@ function websiteStarterTemplates(): array
             'parkingNotes' => '', 'prasadamPlan' => 'Enter the expected prasadam count.', 'status' => 'draft',
         ]],
         ['kind' => 'program', 'data' => [
-            'title' => 'Bhakti Vidya',
-            'summary' => 'Krishna-conscious learning for children and youth. Confirm age groups, teachers, and term dates before publishing.',
-            'ageRange' => 'Confirm current age groups', 'term' => 'Upcoming term', 'schedule' => 'Confirm current Sunday schedule',
-            'location' => 'ISKCON of Round Rock', 'capacity' => 0, 'waitlistEnabled' => true, 'status' => 'draft',
+            'title' => 'Gopal Vidya',
+            'summary' => 'Foundational Krishna-conscious learning. Confirm placement guidance, teachers, and term dates before publishing.',
+            'learningTrack' => 'gopal-vidya', 'ageRange' => 'Confirm Gopal Vidya placement guidance', 'term' => 'Upcoming term',
+            'schedule' => 'Confirm current Sunday schedule', 'location' => 'ISKCON of Round Rock',
+            'instructor' => 'Confirm teacher', 'resourceUrl' => '', 'capacity' => 0, 'waitlistEnabled' => true, 'status' => 'draft',
+        ]],
+        ['kind' => 'program', 'data' => [
+            'title' => 'Govinda Vidya',
+            'summary' => 'Intermediate Krishna-conscious study and practice. Confirm placement guidance, teachers, and term dates before publishing.',
+            'learningTrack' => 'govinda-vidya', 'ageRange' => 'Confirm Govinda Vidya placement guidance', 'term' => 'Upcoming term',
+            'schedule' => 'Confirm current Sunday schedule', 'location' => 'ISKCON of Round Rock',
+            'instructor' => 'Confirm teacher', 'resourceUrl' => '', 'capacity' => 0, 'waitlistEnabled' => true, 'status' => 'draft',
+        ]],
+        ['kind' => 'program', 'data' => [
+            'title' => 'Gauranga Vidya',
+            'summary' => 'Advanced Krishna-conscious study, discussion, and service. Confirm placement guidance, teachers, and term dates before publishing.',
+            'learningTrack' => 'gauranga-vidya', 'ageRange' => 'Confirm Gauranga Vidya placement guidance', 'term' => 'Upcoming term',
+            'schedule' => 'Confirm current Sunday schedule', 'location' => 'ISKCON of Round Rock',
+            'instructor' => 'Confirm teacher', 'resourceUrl' => '', 'capacity' => 0, 'waitlistEnabled' => true, 'status' => 'draft',
         ]],
         ['kind' => 'program', 'data' => [
             'title' => 'Discover Yourself — Bhagavad-gita Course',
             'summary' => 'Introductory Bhagavad-gita course. Confirm the next cohort dates and facilitator before publishing.',
-            'ageRange' => 'Adults and older youth', 'term' => 'Next cohort', 'schedule' => 'Confirm course schedule',
-            'location' => 'ISKCON of Round Rock', 'capacity' => 0, 'waitlistEnabled' => true, 'status' => 'draft',
+            'learningTrack' => 'general', 'ageRange' => 'Adults and older youth', 'term' => 'Next cohort', 'schedule' => 'Confirm course schedule',
+            'location' => 'ISKCON of Round Rock', 'instructor' => 'Confirm facilitator', 'resourceUrl' => '', 'capacity' => 0, 'waitlistEnabled' => true, 'status' => 'draft',
         ]],
         ['kind' => 'program', 'data' => [
             'title' => 'Bharatanatyam Classes',
             'summary' => 'Class registration and attendance tracking. Confirm instructor, age guidance, fees, and term dates before publishing.',
-            'ageRange' => 'Confirm placement guidance', 'term' => 'Upcoming term', 'schedule' => 'Confirm class schedule',
-            'location' => 'ISKCON of Round Rock', 'capacity' => 0, 'waitlistEnabled' => true, 'status' => 'draft',
+            'learningTrack' => 'general', 'ageRange' => 'Confirm placement guidance', 'term' => 'Upcoming term', 'schedule' => 'Confirm class schedule',
+            'location' => 'ISKCON of Round Rock', 'instructor' => 'Confirm instructor', 'resourceUrl' => '', 'capacity' => 0, 'waitlistEnabled' => true, 'status' => 'draft',
         ]],
         ['kind' => 'fundraising_campaign', 'data' => [
             'title' => 'Temple Renovation Seva',

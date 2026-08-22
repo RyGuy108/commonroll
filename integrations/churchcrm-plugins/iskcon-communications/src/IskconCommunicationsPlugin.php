@@ -70,6 +70,7 @@ final class IskconCommunicationsPlugin extends AbstractPlugin
         return $this->coordinatorUserIds() !== []
             && $this->approverUserIds() !== []
             && strlen($this->campaignKey()) >= 32
+            && $this->communicationStateDirectory() !== null
             && $this->campaignEndpoint() !== null
             && $this->safeEndpoint(trim((string) getenv('ISKCON_CAMPAIGN_DRAFT_URL'))) !== null;
     }
@@ -117,12 +118,20 @@ final class IskconCommunicationsPlugin extends AbstractPlugin
             return [];
         }
 
-        return [[
-            'parent' => 'people',
-            'label' => dgettext('iskcon-communications', 'Communication campaigns'),
-            'url' => 'plugins/iskcon-communications/campaigns/launch',
-            'icon' => 'fa-users-viewfinder',
-        ]];
+        return [
+            [
+                'parent' => 'people',
+                'label' => dgettext('iskcon-communications', 'Communication campaigns'),
+                'url' => 'plugins/iskcon-communications/campaigns/launch',
+                'icon' => 'fa-users-viewfinder',
+            ],
+            [
+                'parent' => 'people',
+                'label' => dgettext('iskcon-communications', 'Delivery safety center'),
+                'url' => 'plugins/iskcon-communications/delivery',
+                'icon' => 'fa-shield-halved',
+            ],
+        ];
     }
 
     public function getCampaignEndpoint(): string
@@ -252,7 +261,69 @@ final class IskconCommunicationsPlugin extends AbstractPlugin
             throw new RuntimeException('The current user is not nominated to manage communication audiences.');
         }
 
-        return (new AudienceBuilder())->build($this->loadPeople(), $channel, $interest);
+        $suppressions = $this->suppressionRegistry();
+        return (new AudienceBuilder(
+            static fn (string $candidateChannel, string $contact): bool => $suppressions->isSuppressed(
+                $candidateChannel,
+                $contact
+            )
+        ))->build($this->loadPeople(), $channel, $interest);
+    }
+
+    /** @return array{mode: string, suppressions: array<string, int|string>, sandbox: array<string, int|string>} */
+    public function deliveryStatus(): array
+    {
+        if (!$this->canCurrentUserAccessCampaigns()) {
+            throw new RuntimeException('The current user is not nominated for communication campaigns.');
+        }
+
+        return [
+            'mode' => $this->deliveryMode(),
+            'suppressions' => $this->suppressionRegistry()->summary(),
+            'sandbox' => $this->deliveryLedger()->summary(),
+        ];
+    }
+
+    /** @return array{created: bool, eventId: string, channel: string, recordedAt: string} */
+    public function suppressContact(string $channel, string $contact, string $reason): array
+    {
+        if (!$this->canCurrentUserCoordinate()) {
+            throw new RuntimeException('The current user is not nominated to manage communication suppressions.');
+        }
+
+        $result = $this->suppressionRegistry()->suppress(
+            $channel,
+            $contact,
+            $reason,
+            'nominated-coordinator:' . $this->currentUserId()
+        );
+        LoggerUtils::getAppLogger()->notice('Communication contact suppression recorded', [
+            'plugin' => $this->getId(),
+            'eventId' => $result['eventId'],
+            'channel' => $channel,
+            'coordinatorUserId' => $this->currentUserId(),
+            'created' => $result['created'],
+        ]);
+
+        return $result;
+    }
+
+    /** @return array{duplicate: bool, channel: string, status: string, recordedAt: string} */
+    public function runDeliverySelfCheck(string $channel): array
+    {
+        if (!$this->canCurrentUserCoordinate()) {
+            throw new RuntimeException('The current user is not nominated to run communication checks.');
+        }
+        $key = 'daily-self-check:' . gmdate('Y-m-d') . ':' . $channel;
+        $result = $this->deliveryLedger()->runSelfCheck($channel, $key);
+        LoggerUtils::getAppLogger()->notice('Communication sandbox delivery self-check completed', [
+            'plugin' => $this->getId(),
+            'channel' => $channel,
+            'coordinatorUserId' => $this->currentUserId(),
+            'duplicate' => $result['duplicate'],
+        ]);
+
+        return $result;
     }
 
     /** @param array<string, mixed> $approval */
@@ -409,6 +480,50 @@ final class IskconCommunicationsPlugin extends AbstractPlugin
     private function campaignKey(): string
     {
         return $this->secretValue('ISKCON_CAMPAIGN_SSO_KEY');
+    }
+
+    private function suppressionRegistry(): SuppressionRegistry
+    {
+        $directory = $this->communicationStateDirectory();
+        if ($directory === null) {
+            throw new RuntimeException('Communication state storage is unavailable.');
+        }
+        return new SuppressionRegistry($directory . '/suppressions.jsonl', $this->campaignKey());
+    }
+
+    private function deliveryLedger(): SandboxDeliveryLedger
+    {
+        $directory = $this->communicationStateDirectory();
+        if ($directory === null) {
+            throw new RuntimeException('Communication state storage is unavailable.');
+        }
+        return new SandboxDeliveryLedger(
+            $directory . '/delivery-events.jsonl',
+            $this->campaignKey(),
+            $this->deliveryMode()
+        );
+    }
+
+    private function communicationStateDirectory(): ?string
+    {
+        $directory = rtrim(trim((string) getenv('ISKCON_COMMUNICATION_STATE_PATH')), '/');
+        if (
+            $directory === ''
+            || !str_starts_with($directory, '/')
+            || str_contains($directory, "\0")
+            || preg_match('#(^|/)\.\.(/|$)#', $directory) === 1
+            || in_array($directory, ['/', '/etc', '/home', '/srv', '/tmp', '/var', '/var/tmp'], true)
+        ) {
+            return null;
+        }
+
+        return $directory;
+    }
+
+    private function deliveryMode(): string
+    {
+        $mode = strtolower(trim((string) (getenv('ISKCON_COMMUNICATION_DELIVERY_MODE') ?: 'disabled')));
+        return in_array($mode, ['disabled', 'sandbox'], true) ? $mode : 'disabled';
     }
 
     private function secretValue(string $name): string

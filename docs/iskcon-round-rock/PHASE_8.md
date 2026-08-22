@@ -87,12 +87,15 @@ Do not use real congregation data until all of these pass:
    Sheets, and WhatsApp exports; map consent; stage and deduplicate sanitized
    samples; approve counts; back up; then import real contacts in controlled
    batches.
-4. **Phase 12 — communications providers:** select approved email and WhatsApp
-   providers; add secrets, provider suppressions, unsubscribe/withdrawal handling,
-   rate limits, delivery receipts, webhook verification, and retry/reconciliation.
-5. **Phase 13 — launch and operations:** nominee training, user acceptance,
-   production sign-off, first controlled communication, monitoring review,
-   incident drill, security-update calendar, and ongoing access audits.
+4. **Phase 12 — communication safety:** provider-neutral suppressions,
+   withdrawal handling, idempotency, private delivery state, and sandbox-only
+   lifecycle checks. Real providers remain disabled pending selection.
+5. **Phase 13 — member households and Vidya:** mutual-consent adult household
+   grouping, staff review, separate Gopal/Govinda/Gauranga Vidya programs, and
+   registration-scoped class updates in the member portal and app preview.
+6. **Phase 14 — production activation:** select providers and hosting, configure
+   mobile member identity, finish controlled migration, train nominees, conduct
+   user acceptance and an incident drill, then complete production sign-off.
 
 A mobile app remains optional. The current separated services and APIs preserve
 that option without requiring any Phase 8 infrastructure change.

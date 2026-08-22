@@ -42,6 +42,9 @@ $renderPage = static function (Response $response, int $status, string $title, s
         . '.card span{font-size:.85rem;color:#665b50}table{width:100%;border-collapse:collapse;background:#fff;border-radius:.6rem;overflow:hidden}'
         . 'th,td{text-align:left;vertical-align:top;padding:.7rem;border-bottom:1px solid #e7e0d7}th{background:#eee5d6}'
         . 'td a{color:#722f37}.muted{color:#6d6256;font-size:.9rem}.actions{display:flex;gap:.7rem;flex-wrap:wrap;margin:1rem 0}'
+        . '.readiness{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:1rem}.readiness article{background:#fff;padding:1.2rem;border:1px solid #e7e0d7;border-radius:.7rem}'
+        . '.status{display:inline-block;padding:.25rem .55rem;border-radius:999px;background:#eee5d6;color:#5b5147;font-size:.78rem;font-weight:750}.status.safe{background:#e3f1e8;color:#28543e}'
+        . '.checklist{padding-left:1.25rem;line-height:1.7}.compact{max-width:680px}.compact input,.compact select{width:100%;box-sizing:border-box}'
         . '@media(max-width:720px){table{display:block;overflow-x:auto}.filters>*{width:100%}select{width:100%}}';
     $response->getBody()->write('<!doctype html><html lang="en"><head><meta charset="utf-8">'
         . '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' . $escapedTitle . '</title>'
@@ -156,7 +159,7 @@ $app->get('/iskcon-communications/audiences', function (Request $request, Respon
 
     $summary = $audience['summary'];
     $channelLabel = $channel === 'email' ? 'Email' : 'WhatsApp';
-    $body = '<p><a href="/plugins/iskcon-communications/campaigns/launch">← Campaigns</a></p><h1>Prepare a campaign</h1>'
+    $body = '<p><a href="/plugins/iskcon-communications/campaigns/launch">← Campaigns</a> · <a href="/plugins/iskcon-communications/delivery">Delivery safety center</a></p><h1>Prepare a campaign</h1>'
         . '<p class="lede">Select a consent-checked audience, write the exact message, and submit it for approval. This phase does not send anything.</p>'
         . '<div class="notice"><strong>Two-person checkpoint:</strong> a separately nominated approver must approve this exact message and audience before a private CSV can be created.</div>'
         . '<form class="filters" method="get" action="/plugins/iskcon-communications/audiences">'
@@ -180,6 +183,7 @@ $app->get('/iskcon-communications/audiences', function (Request $request, Respon
     if ($channel === 'email') {
         $body .= '<div class="card"><strong>' . $escape($summary['doNotEmailRecipients']) . '</strong><span>Do Not Email contact points</span></div>';
     }
+    $body .= '<div class="card"><strong>' . $escape($summary['suppressedRecipients']) . '</strong><span>delivery suppressions enforced</span></div>';
     if ($interest !== 'all') {
         $body .= '<div class="card"><strong>' . $escape($summary['interestFilteredRecipients']) . '</strong><span>outside this interest</span></div>';
     }
@@ -264,6 +268,125 @@ $app->get('/iskcon-communications/audiences.csv', function (Request $request, Re
         'Campaign approval required',
         '<h1>Campaign approval required</h1><p>Direct audience exports are disabled. Create a campaign draft and obtain approval from a separately nominated approver.</p><p><a class="button" href="/plugins/iskcon-communications/audiences">Prepare a campaign</a></p>'
     );
+});
+
+$app->get('/iskcon-communications/delivery', function (Request $request, Response $response) use (
+    $plugin,
+    $escape,
+    $renderPage,
+    $accessDeniedBody
+): Response {
+    if (!$plugin->canCurrentUserAccessCampaigns()) {
+        return $renderPage($response, 403, 'Delivery safety access denied', $accessDeniedBody);
+    }
+    try {
+        $status = $plugin->deliveryStatus();
+    } catch (Throwable $error) {
+        LoggerUtils::getAppLogger()->error('Communication delivery status failed', [
+            'plugin' => $plugin->getId(),
+            'exception' => $error->getMessage(),
+        ]);
+        return $renderPage($response, 503, 'Delivery safety center unavailable', '<h1>Delivery safety center unavailable</h1><p class="error">No delivery or suppression data was changed.</p>');
+    }
+
+    $query = $request->getQueryParams();
+    $notice = match ((string) ($query['result'] ?? '')) {
+        'suppressed' => '<div class="notice"><strong>Suppression saved.</strong> Future audiences for that channel will exclude the contact.</div>',
+        'already-suppressed' => '<div class="notice"><strong>Already suppressed.</strong> No duplicate record was added.</div>',
+        'sandbox-checked' => '<div class="notice"><strong>Sandbox check passed.</strong> The fictional delivery lifecycle was recorded; no message was sent.</div>',
+        'sandbox-duplicate' => '<div class="notice"><strong>Sandbox check already passed today.</strong> Idempotency prevented a duplicate.</div>',
+        default => '',
+    };
+    $mode = (string) $status['mode'];
+    $suppressions = $status['suppressions'];
+    $sandbox = $status['sandbox'];
+    $modeLabel = $mode === 'sandbox' ? 'Local sandbox' : 'Delivery disabled';
+    $csrfSuppression = CSRFUtils::generateToken('iskcon-communication-suppression');
+    $csrfSandbox = CSRFUtils::generateToken('iskcon-delivery-self-check');
+
+    $body = '<p><a href="/plugins/iskcon-communications/campaigns/launch">← Campaigns</a> · <a href="/plugins/iskcon-communications/audiences">Prepare an audience</a></p>'
+        . '<h1>Delivery safety center</h1><p class="lede">This phase enforces opt-outs and proves the provider handoff lifecycle without contacting anyone. Real email and WhatsApp delivery remains locked until the temple selects and configures approved providers.</p>'
+        . $notice
+        . '<div class="readiness">'
+        . '<article><span class="status safe">Active</span><h2>Suppression registry</h2><p><strong>' . $escape($suppressions['total']) . '</strong> contact points are blocked from future audiences.</p><p class="muted">' . $escape($suppressions['email']) . ' email · ' . $escape($suppressions['whatsapp']) . ' WhatsApp</p></article>'
+        . '<article><span class="status">' . $escape($modeLabel) . '</span><h2>Email delivery</h2><p>No real provider credentials are present. Approved CSV export remains the controlled fallback.</p></article>'
+        . '<article><span class="status">' . $escape($modeLabel) . '</span><h2>WhatsApp delivery</h2><p>No WhatsApp Business sender or webhook is connected. The CRM cannot send a WhatsApp message.</p></article>'
+        . '<article><span class="status safe">PII-free audit</span><h2>Sandbox checks</h2><p><strong>' . $escape($sandbox['checks']) . '</strong> accepted fictional checks recorded.</p><p class="muted">Recipient addresses and phone numbers are never written to this ledger.</p></article>'
+        . '</div>';
+
+    if ($plugin->canCurrentUserCoordinate()) {
+        $body .= '<h2>Record an opt-out</h2><p class="lede">Use this when a devotee asks not to receive a channel. Only a keyed identifier is stored; the address or phone number is not copied into the suppression log.</p>'
+            . '<form class="draft compact" method="post" action="/plugins/iskcon-communications/delivery/suppressions">'
+            . '<input type="hidden" name="csrf_token" value="' . $escape($csrfSuppression) . '">'
+            . '<label>Channel<select name="channel" required><option value="email">Email</option><option value="whatsapp">WhatsApp</option></select></label>'
+            . '<label>Email address or WhatsApp phone<input name="contact" maxlength="254" autocomplete="off" required></label>'
+            . '<label>Reason<input name="reason" maxlength="180" value="Contact requested opt-out" required></label>'
+            . '<button type="submit">Record suppression</button></form>';
+        if ($mode === 'sandbox') {
+            $body .= '<h2>Safe delivery self-check</h2><p class="lede">These checks use reserved fictional identifiers and write only hashed audit references. They do not connect to the internet or send messages.</p><div class="actions">'
+                . '<form method="post" action="/plugins/iskcon-communications/delivery/self-check"><input type="hidden" name="csrf_token" value="' . $escape($csrfSandbox) . '"><input type="hidden" name="channel" value="email"><button type="submit">Check email lifecycle</button></form>'
+                . '<form method="post" action="/plugins/iskcon-communications/delivery/self-check"><input type="hidden" name="csrf_token" value="' . $escape($csrfSandbox) . '"><input type="hidden" name="channel" value="whatsapp"><button type="submit">Check WhatsApp lifecycle</button></form></div>';
+        }
+    }
+
+    $body .= '<h2>Still required before real delivery</h2><ul class="checklist"><li>Select temple-controlled email and WhatsApp Business providers.</li><li>Complete data-processing, sender-verification, and privacy review.</li><li>Connect signed webhooks for delivery, failure, and unsubscribe events.</li><li>Run fictional end-to-end tests, then approve a limited production pilot.</li></ul>';
+    return $renderPage($response, 200, 'Delivery safety center', $body);
+});
+
+$app->post('/iskcon-communications/delivery/suppressions', function (Request $request, Response $response) use (
+    $plugin,
+    $escape,
+    $renderPage,
+    $accessDeniedBody
+): Response {
+    if (!$plugin->canCurrentUserCoordinate()) {
+        return $renderPage($response, 403, 'Suppression access denied', $accessDeniedBody);
+    }
+    try {
+        $body = $request->getParsedBody();
+        $body = is_array($body) ? $body : [];
+        if (!CSRFUtils::validateToken((string) ($body['csrf_token'] ?? ''), 'iskcon-communication-suppression')) {
+            throw new RuntimeException('The suppression form expired. Reload the safety center and try again.');
+        }
+        $result = $plugin->suppressContact(
+            strtolower(trim((string) ($body['channel'] ?? ''))),
+            trim((string) ($body['contact'] ?? '')),
+            trim((string) ($body['reason'] ?? ''))
+        );
+        $outcome = $result['created'] ? 'suppressed' : 'already-suppressed';
+        return $response->withStatus(303)->withHeader('Location', '/plugins/iskcon-communications/delivery?result=' . $outcome);
+    } catch (InvalidArgumentException|RuntimeException $error) {
+        return $renderPage($response, 400, 'Suppression not saved', '<h1>Suppression not saved</h1><p class="error">' . $escape($error->getMessage()) . '</p><p>No contact data was changed.</p><p><a class="button" href="/plugins/iskcon-communications/delivery">Return to delivery safety</a></p>');
+    } catch (Throwable $error) {
+        LoggerUtils::getAppLogger()->error('Communication suppression failed', ['plugin' => $plugin->getId(), 'exception' => $error->getMessage()]);
+        return $renderPage($response, 503, 'Suppression not saved', '<h1>Suppression not saved</h1><p class="error">No suppression was recorded. Please try again later.</p>');
+    }
+});
+
+$app->post('/iskcon-communications/delivery/self-check', function (Request $request, Response $response) use (
+    $plugin,
+    $escape,
+    $renderPage,
+    $accessDeniedBody
+): Response {
+    if (!$plugin->canCurrentUserCoordinate()) {
+        return $renderPage($response, 403, 'Delivery check access denied', $accessDeniedBody);
+    }
+    try {
+        $body = $request->getParsedBody();
+        $body = is_array($body) ? $body : [];
+        if (!CSRFUtils::validateToken((string) ($body['csrf_token'] ?? ''), 'iskcon-delivery-self-check')) {
+            throw new RuntimeException('The self-check form expired. Reload the safety center and try again.');
+        }
+        $result = $plugin->runDeliverySelfCheck(strtolower(trim((string) ($body['channel'] ?? ''))));
+        $outcome = $result['duplicate'] ? 'sandbox-duplicate' : 'sandbox-checked';
+        return $response->withStatus(303)->withHeader('Location', '/plugins/iskcon-communications/delivery?result=' . $outcome);
+    } catch (InvalidArgumentException|RuntimeException $error) {
+        return $renderPage($response, 400, 'Delivery self-check failed', '<h1>Delivery self-check failed</h1><p class="error">' . $escape($error->getMessage()) . '</p><p>No real message was sent.</p><p><a class="button" href="/plugins/iskcon-communications/delivery">Return to delivery safety</a></p>');
+    } catch (Throwable $error) {
+        LoggerUtils::getAppLogger()->error('Communication delivery self-check failed', ['plugin' => $plugin->getId(), 'exception' => $error->getMessage()]);
+        return $renderPage($response, 503, 'Delivery self-check failed', '<h1>Delivery self-check failed</h1><p class="error">No real message was sent. Please try again later.</p>');
+    }
 });
 
 $app->post('/iskcon-communications/campaigns/export', function (Request $request, Response $response) use (

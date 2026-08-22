@@ -164,7 +164,7 @@ final class IskconTempleOperationsPlugin extends AbstractPlugin
         }
         $root = rtrim(SystemURLs::getRootPath(), '/');
         return '<script src="' . $root
-            . '/plugins/community/iskcon-temple-operations/assets/iskcon-terminology.js?v=1.1.0" defer></script>';
+            . '/plugins/community/iskcon-temple-operations/assets/iskcon-terminology.js?v=1.2.0" defer></script>';
     }
 
     public function staffEndpointUrl(): string
@@ -232,6 +232,17 @@ final class IskconTempleOperationsPlugin extends AbstractPlugin
             throw new RuntimeException('The Temple Operations storage path is unavailable.');
         }
         return dirname($library, 3) . '/.local/temple-operations/events.jsonl';
+    }
+
+    public function allowCurrentMemberAction(string $scope, int $maximum, int $windowSeconds): bool
+    {
+        if (!$this->canCurrentUserUseMemberPortal() || preg_match('/^[a-z-]{3,40}$/', $scope) !== 1) {
+            return false;
+        }
+        $path = dirname($this->operationsStoragePath()) . '/member-rate-limits.json';
+        $identity = $this->currentIdentity();
+        $limiter = new \Iskcon\TempleOperations\FileRateLimiter($path, $this->accessKey());
+        return $limiter->allow($scope . '|' . (string) $identity['sub'], $maximum, $windowSeconds);
     }
 
     /** @return array<string, mixed> */

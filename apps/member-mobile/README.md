@@ -5,7 +5,7 @@ is intentionally separate from the nominated staff ChurchCRM interface.
 
 The first foundation includes:
 
-- branded Home, Programs, Seva, and Account tabs;
+- branded Home, Programs, Vidya, Seva, and Account tabs;
 - read-only consumption of the PII-free Temple Operations site feed;
 - links to the existing secure registration, seva, pledge, and website flows;
 - a visibly labelled preview-data fallback when the local or production feed
@@ -14,6 +14,10 @@ The first foundation includes:
 
 It does not yet authenticate members, expose private CRM records, store payment
 credentials, or send push notifications.
+
+The Vidya tab previews Gopal Vidya, Govinda Vidya, and Gauranga Vidya. Private
+teacher announcements, assignments, schedule changes, and household actions are
+shown as locked previews until the dedicated production member sign-in is built.
 
 ## Local setup
 

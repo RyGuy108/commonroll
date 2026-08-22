@@ -5,14 +5,18 @@ native ChurchCRM workspace. It keeps the private member directory in ChurchCRM
 while giving nominated teams a focused ISKCON workspace for:
 
 - festivals, recurring events, capacity, parking, and prasadam planning;
-- Bhakti Vidya and other class terms, age guidance, waitlists, and attendance;
+- separate Gopal Vidya, Govinda Vidya, and Gauranga Vidya tracks with instructor,
+  schedule, age guidance, waitlist, attendance, resources, and class updates;
 - child/guardian emergency, allergy, pickup, waiver, and photo-consent records;
 - seva shifts, skills, assignment, check-in, completion, and hours;
 - visitor/devotee inquiries, assignment, follow-up dates, and private notes;
 - seva campaigns, multi-method pledge/contribution references, receipts, and
   opt-in donor-wall recognition;
 - website announcements and a read-only JSON feed;
-- a member view of CRM-linked registrations, seva, and contributions;
+- a member view of CRM-linked registrations, seva, contributions, and private
+  updates for the member's linked Vidya classes;
+- adult household invitations with mutual member consent and nominated staff
+  approval, without self-editing safeguarding-sensitive CRM family records;
 - operational summary reporting.
 
 It does not process payments, send messages, or directly edit ChurchCRM data.
@@ -37,6 +41,8 @@ service isolation, troubleshooting, and backward-compatible sign-on.
 | `POST` | `/staff/records/update` | Nominated staff | Append a status/follow-up revision |
 | `POST` | `/member/sso` | CRM handoff | One-time member sign-on |
 | `GET` | `/member` | Signed-in member | CRM-person-linked activity |
+| `POST` | `/member/family/invitations` | Signed-in member | Invite an existing adult member account into a household group |
+| `POST` | `/member/family/respond` | Signed-in member | Accept, decline, or cancel a household request |
 | `GET` | `/health` | Monitor | Non-sensitive health response |
 
 ## Private configuration
@@ -64,3 +70,5 @@ See `docs/iskcon-round-rock/PHASE_9_TEMPLE_OPERATIONS.md` for scope and the
 human decisions required before real public use.
 See `docs/iskcon-round-rock/PHASE_10_WIX_INTEGRATION.md` for the public website
 integration and launch gate.
+See `docs/iskcon-round-rock/PHASE_13_MEMBER_HOUSEHOLDS_AND_VIDYA.md` for the
+household security model and Vidya member-update workflow.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ChurchCRM\Plugins\IskconCommunications;
 
+use Closure;
 use InvalidArgumentException;
 
 final class AudienceBuilder
@@ -19,6 +20,10 @@ final class AudienceBuilder
         'children-youth' => 'Children and youth programs',
         'bhakti-vriksha' => 'Bhakti Vriksha groups',
     ];
+
+    public function __construct(private readonly ?Closure $isSuppressed = null)
+    {
+    }
 
     /**
      * @param array<int, array<string, mixed>> $people
@@ -46,6 +51,7 @@ final class AudienceBuilder
             'missingContactPeople' => 0,
             'consentBlockedRecipients' => 0,
             'doNotEmailRecipients' => 0,
+            'suppressedRecipients' => 0,
             'interestFilteredRecipients' => 0,
             'duplicatesMerged' => 0,
         ];
@@ -56,8 +62,8 @@ final class AudienceBuilder
                 continue;
             }
             $contact = $channel === 'email'
-                ? $this->normalizeEmail($person['email'] ?? '')
-                : $this->normalizePhone($person['mobilePhone'] ?? '');
+                ? self::normalizeEmail($person['email'] ?? '')
+                : self::normalizePhone($person['mobilePhone'] ?? '');
             if ($contact === null || $contact === '') {
                 $summary['missingContactPeople']++;
                 continue;
@@ -86,6 +92,11 @@ final class AudienceBuilder
                 static fn (array $person): bool => ($person['doNotEmail'] ?? false) === true
             ) !== []) {
                 $summary['doNotEmailRecipients']++;
+                continue;
+            }
+
+            if ($this->isSuppressed !== null && ($this->isSuppressed)($channel, $contact) === true) {
+                $summary['suppressedRecipients']++;
                 continue;
             }
 
@@ -163,7 +174,16 @@ final class AudienceBuilder
         ];
     }
 
-    private function normalizeEmail(mixed $value): ?string
+    public static function normalizeContact(string $channel, mixed $value): ?string
+    {
+        if (!in_array($channel, self::CHANNELS, true)) {
+            throw new InvalidArgumentException('Select email or WhatsApp.');
+        }
+
+        return $channel === 'email' ? self::normalizeEmail($value) : self::normalizePhone($value);
+    }
+
+    private static function normalizeEmail(mixed $value): ?string
     {
         $email = strtolower(trim(is_scalar($value) ? (string) $value : ''));
         if ($email === '') {
@@ -172,7 +192,7 @@ final class AudienceBuilder
         return filter_var($email, FILTER_VALIDATE_EMAIL) === false ? null : $email;
     }
 
-    private function normalizePhone(mixed $value): ?string
+    private static function normalizePhone(mixed $value): ?string
     {
         $phone = trim(is_scalar($value) ? (string) $value : '');
         if ($phone === '') {

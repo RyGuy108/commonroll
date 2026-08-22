@@ -34,11 +34,30 @@ export default function AccountScreen() {
       <View style={memberStyles.stack}>
         <SectionHeading eyebrow="Private to you" title="What your account will include" />
         <SurfaceCard>
+          <MetaLine symbol="✓">Your mutually approved household group</MetaLine>
+          <MetaLine symbol="✓">Updates and resources from your linked Vidya classes</MetaLine>
           <MetaLine symbol="✓">Your program and festival registrations</MetaLine>
           <MetaLine symbol="✓">Your seva commitments and completed service</MetaLine>
           <MetaLine symbol="✓">Your contact and communication preferences</MetaLine>
           <MetaLine symbol="✓">Your contribution history and available receipts</MetaLine>
           <MetaLine symbol="✓">Your family information after safety review</MetaLine>
+        </SurfaceCard>
+      </View>
+
+      <View style={memberStyles.stack}>
+        <SectionHeading eyebrow="Security preview" title="Family connections" />
+        <SurfaceCard accent>
+          <Text style={styles.signInTitle}>No one is added silently</Text>
+          <Text style={memberStyles.cardText}>
+            An adult member sends an invitation, the other adult accepts from their own account, and
+            a nominated devotee-care coordinator reviews it. Child and guardianship changes remain a
+            staff-only process.
+          </Text>
+          <View style={memberStyles.tagRow}>
+            <MetaLine symbol="1">Signed-in request</MetaLine>
+            <MetaLine symbol="2">Family member consent</MetaLine>
+            <MetaLine symbol="3">Staff approval</MetaLine>
+          </View>
         </SurfaceCard>
       </View>
 
