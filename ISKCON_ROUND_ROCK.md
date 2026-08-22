@@ -109,3 +109,29 @@ checks.
 See [Phase 8 implementation](docs/iskcon-round-rock/PHASE_8.md) for the
 provider-neutral production stack, file-mounted secrets, health checks,
 encrypted backups, isolated restore rehearsal, and live-deployment gate.
+
+See [Phase 9 implementation](docs/iskcon-round-rock/PHASE_9_TEMPLE_OPERATIONS.md)
+for temple programs, Vidya, seva, campaigns, public publishing, and the
+nomination-gated Operations workspace.
+
+See [Phase 10 implementation](docs/iskcon-round-rock/PHASE_10_WIX_INTEGRATION.md)
+for the Wix boundary, public feeds and forms, safe embedding, and live-site
+acceptance gate.
+
+See [Phase 11 implementation](docs/iskcon-round-rock/PHASE_11_CONTACT_MIGRATION.md)
+for controlled email-list, Google Sheets, and consented WhatsApp migration.
+
+See [Phase 12 implementation](docs/iskcon-round-rock/PHASE_12_COMMUNICATION_SAFETY.md)
+for provider delivery, unsubscribe, suppression, webhook, retry, and
+reconciliation safeguards.
+
+See [Phase 13 implementation](docs/iskcon-round-rock/PHASE_13_MEMBER_HOUSEHOLDS_AND_VIDYA.md)
+for mutually approved adult household links and enrollment-scoped Gopal,
+Govinda, and Gauranga Vidya updates.
+
+See [Phase 14 implementation](docs/iskcon-round-rock/PHASE_14_MEMBER_APP.md) for
+the secure iOS, Android, and web member experience.
+
+See [Phase 15 implementation](docs/iskcon-round-rock/PHASE_15_PRE_HOSTING.md) for
+the consolidated pre-hosting status, renovated public-site reference, approval
+requirements, and explicit stop before hosting and address changes.

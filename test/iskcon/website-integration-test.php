@@ -84,5 +84,34 @@ websiteIntegrationAssert(
     is_file(dirname(__DIR__, 2) . '/integrations/wix-site/public/assets/wix-preview.css'),
     'The local Wix preview stylesheet is missing.'
 );
+websiteIntegrationAssert(
+    is_file(dirname(__DIR__, 2) . '/integrations/wix-site/public/assets/wix-preview.js'),
+    'The local Wix preview behavior is missing.'
+);
+websiteIntegrationAssert(
+    is_file(dirname(__DIR__, 2) . '/integrations/wix-site/public/assets/lotus-mark.svg'),
+    'The temporary public-site emblem is missing.'
+);
+foreach (['/visit', '/programs', '/vidya', '/seva', '/support', '/about', '/contact-us'] as $route) {
+    websiteIntegrationAssert(str_contains($preview, "'{$route}' =>"), "The renovated site is missing {$route}.");
+}
+foreach (['Gopal Vidya', 'Govinda Vidya', 'Gauranga Vidya', 'Member login', 'data-feed-url'] as $requiredCopy) {
+    websiteIntegrationAssert(str_contains($preview, $requiredCopy), "The renovated site is missing {$requiredCopy}.");
+}
+foreach (['iskconofroundrock@gmai.com', '11:00 PM', '2023', '2024', 'Zelle:', 'Venmo:'] as $staleOrUnapprovedCopy) {
+    websiteIntegrationAssert(
+        !str_contains($preview, $staleOrUnapprovedCopy),
+        "The renovated preview retained stale or unapproved public copy: {$staleOrUnapprovedCopy}."
+    );
+}
+
+$previewScript = (string) file_get_contents(dirname(__DIR__, 2) . '/integrations/wix-site/public/assets/wix-preview.js');
+websiteIntegrationAssert(str_contains($previewScript, "credentials: 'omit'"), 'The public feed may send ambient credentials.');
+websiteIntegrationAssert(str_contains($previewScript, 'textContent ='), 'Dynamic website content is not rendered as text.');
+websiteIntegrationAssert(!str_contains($previewScript, 'innerHTML'), 'Dynamic website content uses unsafe HTML insertion.');
+
+$redirects = (string) file_get_contents(dirname(__DIR__, 2) . '/integrations/wix-site/LEGACY_REDIRECTS.csv');
+websiteIntegrationAssert(str_contains($redirects, '/events,/programs'), 'The stale event URL has no planned redirect.');
+websiteIntegrationAssert(str_contains($redirects, '/temple-renovation,/support'), 'The legacy support URL has no planned redirect.');
 
 echo "ISKCON website integration tests passed.\n";

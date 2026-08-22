@@ -5,6 +5,10 @@ the CRM platform without exposing ChurchCRM, staff sessions, review queues, or
 private contact data. This repository phase creates and tests the integration;
 it does not sign in to Wix or publish the live site.
 
+Phase 15 expands this foundation into a complete responsive Wix Studio reference
+with Visit, Programs, Vidya, Seva, Support, About, Contact, and member-login
+routing. See `PHASE_15_PRE_HOSTING.md`; the security boundary below is unchanged.
+
 ## Implemented
 
 - [x] Added an explicit `?embed=wix` presentation for public Temple Operations
@@ -73,6 +77,9 @@ form with fictional information and verify that it appears only in the correct
 nominated queue. Confirm that direct non-embed pages send
 `frame-ancestors 'none'`, embed pages allow only the configured preview/Wix
 origins, and staff/private routes always remain non-embeddable.
+
+The main preview is now the proposed public website. Use
+`/integration-preview` for the original sandboxed-frame acceptance checks.
 
 ## Production Wix steps requiring approval
 

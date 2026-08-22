@@ -1,0 +1,17 @@
+old_path,new_path,reason
+/,/,Retain the main address
+/about,/about,Consolidate temple story and mission
+/founder-acharya,/about,Consolidate Founder-Acarya content
+/hare-krishna-movement,/about,Consolidate movement overview
+/round-rock-temple,/about,Consolidate local temple story
+/philosophy,/about,Consolidate philosophy overview
+/mission-statement,/about,Consolidate mission content
+/vedic-studies-sunday-school,/programs,Consolidate education overview
+/bhaktividya,/vidya,Use the three-track Vidya page
+/bharatnatyam,/programs,Use the current programs page
+/discover-yourself-course,/programs,Use the current programs page
+/events,/programs,Replace the stale event calendar with the approved live feed
+/janmashtami,/programs,Use a current approved festival record
+/ratha-yatra,/programs,Use a current approved festival record
+/temple-renovation,/support,Move construction and campaigns behind current approvals
+/contact-us,/contact-us,Retain contact path
