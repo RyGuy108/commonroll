@@ -1,6 +1,7 @@
 Demo event import files
 
 Files:
+
 - `events.csv` — event rows. Columns: `id`, `category`, `title`, `description`, `event_text`,
   `start_offset_days`, `start_time`, `duration_minutes`, `link_groups`, `attended_fraction`,
   `inactive`, `external_url`
@@ -11,20 +12,20 @@ Files:
 
 ## Column reference (`events.csv`)
 
-| Column | Description |
-|---|---|
-| `id` | Stable row identifier (not imported into DB) |
-| `category` | Maps to `event_types.type_name`; type is created if it doesn't exist |
-| `title` | Event title |
-| `description` | Short description (varchar 255) |
-| `event_text` | Rich HTML body |
+| Column              | Description                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `id`                | Stable row identifier (not imported into DB)                                                                        |
+| `category`          | Maps to `event_types.type_name`; type is created if it doesn't exist                                                |
+| `title`             | Event title                                                                                                         |
+| `description`       | Short description (varchar 255)                                                                                     |
+| `event_text`        | Rich HTML body                                                                                                      |
 | `start_offset_days` | Days from today (negative = past, 0 = today, positive = future). When present and numeric, overrides `start`/`end`. |
-| `start_time` | `HH:MM:SS` local start time (falls back to `09:00:00`) |
-| `duration_minutes` | Event length in minutes; `event_end = start + duration` |
-| `link_groups` | `;`-separated demo group names to link via `event_audience` |
-| `attended_fraction` | 0.0–1.0; fraction of each linked group's members to check in. Only applied to past events (`event_end < now`). |
-| `inactive` | `true` / `false` |
-| `external_url` | Optional external URL |
+| `start_time`        | `HH:MM:SS` local start time (falls back to `09:00:00`)                                                              |
+| `duration_minutes`  | Event length in minutes; `event_end = start + duration`                                                             |
+| `link_groups`       | `;`-separated demo group names to link via `event_audience`                                                         |
+| `attended_fraction` | 0.0–1.0; fraction of each linked group's members to check in. Only applied to past events (`event_end < now`).      |
+| `inactive`          | `true` / `false`                                                                                                    |
+| `external_url`      | Optional external URL                                                                                               |
 
 ## Attendance seeding
 
@@ -46,7 +47,7 @@ and cannot be linked to real person records; it is not read by the importer.
 Groups in `link_groups` must exist in `groups.json` and be imported:
 
 - **Sunday School groups** (`isSundaySchool: true` in `groups.json`, e.g. `Angels class`,
-  `Youth Meeting`) are only imported when the *Include Sunday School* option is checked.
+  `Youth Meeting`) are only imported when the _Include Sunday School_ option is checked.
   If the group is not found, a warning is logged and the link is skipped (no error).
 - **Non–Sunday-School groups** (`Worship Service`, `Boys Scouts`, `Girl Scouts`,
   `Church Board`, `Clergy`) are always imported.
