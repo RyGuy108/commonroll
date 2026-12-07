@@ -1,87 +1,23 @@
-# ChurchCRM
+# ISKCON Round Rock CRM
 
-## 🌟 **Welcome to ChurchCRM!** 🌟
+An internal CRM for ISKCON of Round Rock, based on [ChurchCRM](https://github.com/ChurchCRM/CRM). It brings people, households, groups, events, attendance, and finance records into one staff application. The public temple website is a separate system.
 
-Welcome to ChurchCRM — an open-source church management system. Visit [churchcrm.io](https://churchcrm.io) to learn more.
+## How it works
 
-## ⛪️ About ChurchCRM
+ChurchCRM provides the PHP application, Slim routes, and MariaDB-backed data model. The temple-specific layer covers local configuration, nominated staff roles, and a PHP tool that stages contact CSVs. It normalizes contact details, merges exact email or phone duplicates, and writes an administrative review file before anyone imports records.
 
-ChurchCRM exists to serve the Church — every congregation, in every country, in every language. We believe that God’s people deserve world-class tools without the burden of licensing fees, vendor lock-in, or data ownership concerns. This software is our ministry: open-source, community-built, freely given.
+ChurchCRM's custom staff roles can see the full directory. Use the [access matrix](docs/iskcon-round-rock/ACCESS_MATRIX.md) when deciding who needs staff access. See the [contact import guide](docs/iskcon-round-rock/CONTACT_IMPORT.md) for consent, deduplication, and review steps.
 
-Whether you’re a developer, designer, tester, or simply passionate about improving church management, there’s a place for you here!
+## Run locally
 
-[![Software License](https://img.shields.io/badge/license-MIT-brightgreen.svg)](LICENSE)
-[![GitHub All Releases](https://img.shields.io/github/downloads/ChurchCRM/CRM/total?color=blue&logo=github)](https://github.com/ChurchCRM/CRM/releases)
-[![Latest Release](https://img.shields.io/github/v/release/churchcrm/crm?label=Latest%20Release)](https://github.com/ChurchCRM/CRM/releases/latest)
-[![Latest Release Downloads](https://img.shields.io/github/downloads/ChurchCRM/CRM/latest/total?label=latest%20downloads&color=green)](https://github.com/ChurchCRM/CRM/releases/latest)
+Use Docker and DDEV. From the repository root:
 
-## 🚀 Get Started
+```bash
+ddev start
+ddev configure-iskcon
+ddev describe
+```
 
-If you're new to ChurchCRM, start with our **[Documentation](https://docs.churchcrm.io/)**.
-You'll find step-by-step installation instructions, configuration notes, and user guides there.
+[The DDEV configuration](.ddev/config.yaml) uses PHP 8.4, MariaDB 10.11, and the included demo database. Open the HTTPS URL reported by DDEV. Use synthetic records for development. Follow the [local foundation notes](docs/iskcon-round-rock/PHASE_1.md) for the production-install differences and the [configuration notes](docs/iskcon-round-rock/PHASE_2.md) for remaining organizational inputs.
 
-Quick start: see the "Quick Start" section in the Documentation for a fast setup.
-
-For detailed technical Documentation and developer guides, see our [Documentation](https://docs.churchcrm.io/).
-
-To test the demo, visit our official demo page:
-
--- Demo: [Demo site](https://churchcrm.io/demo.html) — NOTE: this is a shared, read-write demo that may be reset regularly and contains only sample data; do not use it for any sensitive or production data.
-
-## 🌐 Localization Support
-
-One of ChurchCRM's strengths is its commitment to inclusivity.
-ChurchCRM proudly supports localization in **40+ locales**, ensuring accessibility for diverse communities worldwide.
-Whether you speak English, Spanish, French, or another supported language, you can use ChurchCRM in a familiar way.
-
-Join our [localization team on poeditor.com](https://poeditor.com/join/project/RABdnDSqAt) to contribute to your language’s support.
-
-See the latest translation status and audit report: [locale/poeditor-audit.md](locale/poeditor-audit.md).
-
-## 💡 How to Contribute
-
-We welcome contributions from everyone! Whether it's bug reports, feature requests, or code contributions, your input is invaluable.
-
-[See the [contribution guidelines](CONTRIBUTING.md) for how to file issues and submit pull requests.]
-
-- Quick contributions: fork the repository, create a feature branch, run the test suite, and open a pull request; see CONTRIBUTING.md for details.
-
-[![GitHub contributors](https://img.shields.io/github/contributors/churchcrm/crm.svg)](https://github.com/ChurchCRM/CRM/graphs/contributors)
-[![Join the chat at Discord](https://img.shields.io/badge/Discord-ChurchCRM-5865F2?logo=discord&logoColor=white)](https://discord.gg/tuWyFzj3Nj)
-
-## 📚 Documentation
-
-Our [Documentation](https://docs.churchcrm.io) is your go-to resource for understanding ChurchCRM.
-If you notice anything missing or unclear, feel free to open an issue or submit a pull request.
-
-## 🤝 Community
-
-Join our [Discord community](https://discord.gg/tuWyFzj3Nj) to connect with other users, ask questions, and share your experiences.
-We believe in the power of a supportive community!
-
-## 🙏 Thank You
-
-A heartfelt thank you to all our contributors, past and present. Your efforts make ChurchCRM better with every release.
-
-### Recent Contribution History
-
-![Recent Contribution History](https://repobeats.axiom.co/api/embed/923dc0771aee335863075abad3967d24b57f39d2.svg "Repobeats analytics image for ChurchCRM")
-
-### Star History
-
-[![Star History Chart](https://star-history.dera.page/svg?repos=churchcrm/crm&type=Date)](https://star-history.dera.page/#churchcrm/crm&Date)
-
-## 🌐 Stay Connected
-
-Follow us for release announcements, tips, and community highlights:
-
-[![Website](https://img.shields.io/badge/Website-churchcrm.io-blue)](https://churchcrm.io/)
-[![X / Twitter](https://img.shields.io/badge/X-@getChurchCRM-black?logo=x)](https://x.com/getChurchCRM)
-[![Facebook](https://img.shields.io/badge/Facebook-getChurchCRM-1877F2?logo=facebook&logoColor=white)](https://www.facebook.com/getChurchCRM)
-[![Instagram](https://img.shields.io/badge/Instagram-@getchurchcrm-E4405F?logo=instagram&logoColor=white)](https://www.instagram.com/getchurchcrm/)
-[![LinkedIn](https://img.shields.io/badge/LinkedIn-ChurchCRM-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/company/getchurchcrm/)
-[![Discord Chat](https://img.shields.io/badge/Discord-Chat-5865F2?logo=discord&logoColor=white)](https://discord.gg/tuWyFzj3Nj)
-
-Happy coding and community building! 🎉
-
-— The ChurchCRM Team
+[ChurchCRM documentation](https://docs.churchcrm.io/) · [License](LICENSE).
