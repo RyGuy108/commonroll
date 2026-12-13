@@ -30,6 +30,11 @@ concurrency:
 
 jobs:
   download:
+    # This workflow syncs with ChurchCRM's own POEditor project (ID 77079,
+    # hardcoded in locale/scripts) and needs ChurchCRM's POEDITOR_TOKEN.
+    # Copies of ChurchCRM, like this one, get translations by merging upstream
+    # releases instead, so the job only runs in the upstream repository.
+    if: github.repository == 'ChurchCRM/CRM'
     timeout-minutes: 30
     runs-on: ubuntu-latest
     env:
