@@ -183,6 +183,14 @@
 /* Household member lists: denser rows so a whole family fits on one screen. */
 .member-table > :not(caption) > * > * {
   padding-block: 0.4rem;
+/* Initials avatars and tinted badges: ChurchCRM's bright fills and tinted text fall below 4.5:1, so use ink on a neutral or tinted ground. */
+:root:not([data-bs-theme="dark"]) .avatar.rounded-circle[style*="background-color"] {
+  background-color: var(--iskcon-sunken) !important;
+  color: var(--iskcon-accent);
+}
+
+:root:not([data-bs-theme="dark"]) .badge[class*="-lt"] {
+  color: var(--iskcon-ink) !important;
 }
 
 /* Floating add buttons: Add person and Add family live in page headers and the People menu. */
