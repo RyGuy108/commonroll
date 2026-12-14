@@ -9,10 +9,23 @@ const MAROON = "rgb(123, 30, 43)";
 const AXE = { axeCorePath: "node_modules/axe-core/axe.min.js" };
 const WCAG_AA = { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] } };
 
-// The terminal report prints these when a check fails.
-const logViolations = (violations) => {
-    violations.forEach((v) => {
-        cy.log(`${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+// Collect each violation's rule and elements so a failure names them in the CI report.
+const checkA11yNamed = (context) => {
+    const found = [];
+    cy.checkA11y(
+        context,
+        WCAG_AA,
+        (violations) => {
+            violations.forEach((v) => {
+                found.push(`${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+            });
+        },
+        true,
+    );
+    cy.then(() => {
+        if (found.length > 0) {
+            throw new Error(`axe WCAG 2.2 AA violations: ${found.join(" | ")}`);
+        }
     });
 };
 
@@ -93,7 +106,7 @@ describe("ISKCON staff UI: dashboard Today view", () => {
             cy.visit("/people/dashboard");
             cy.get("#peopleStatsDashboard").should("be.visible");
             cy.injectAxe(AXE);
-            cy.checkA11y(".page-body", WCAG_AA, logViolations);
+            checkA11yNamed(".page-body");
         });
     });
 });
