@@ -26,22 +26,30 @@ describe("Avatar Click Behavior", () => {
   // the seeded photo family (42) and photo people — entered in 2021/2025 —
   // no longer appear there. The Dashboard and Lightbox styling tests
   // therefore create a family with a member today, the way a user gets a
-  // photo into Latest, and upload a photo to each.
+  // photo into Latest, and upload a photo to each. A second family created
+  // today without a photo gives the initials test a row that does not depend
+  // on how old the seeded families are.
   const createdFamilyIds = [];
 
-  before(() => {
-    cy.setupStandardSession();
-    const familyName = "AvatarLatest" + Cypress._.random(0, 1e6);
+  const createFamilyToday = (prefix) => {
     cy.visit("/FamilyEditor.php");
     cy.contains("Family Info");
-    cy.get("#FamilyName").type(familyName);
+    cy.get("#FamilyName").type(prefix + Cypress._.random(0, 1e6));
     cy.get('input[name="FirstName1"]').type("Avatar");
     cy.get('select[name="Classification1"]').select("1", { force: true });
     cy.get('button[name="FamilySubmit"]').click();
     cy.location("pathname").should("include", "/people/family/");
-    cy.location("pathname").then((pathname) => {
+    return cy.location("pathname").then((pathname) => {
       const familyId = Number(pathname.split("/").pop());
       createdFamilyIds.push(familyId);
+      return familyId;
+    });
+  };
+
+  before(() => {
+    cy.setupStandardSession();
+    createFamilyToday("AvatarInitials");
+    createFamilyToday("AvatarLatest").then((familyId) => {
       cy.wrap(buildBlankPng(200, 300)).then((imgBase64) => {
         cy.request("POST", `/api/family/${familyId}/photo`, { imgBase64 });
       });
