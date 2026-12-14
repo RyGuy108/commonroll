@@ -195,6 +195,24 @@
   color: var(--iskcon-ink) !important;
 }
 
+/* Ghost buttons on profiles: tinted text falls below 4.5:1 on white, so use ink; hover keeps the tint. */
+:root:not([data-bs-theme="dark"]) .btn-ghost-secondary,
+:root:not([data-bs-theme="dark"]) .btn-ghost-info,
+:root:not([data-bs-theme="dark"]) .btn-ghost-success,
+:root:not([data-bs-theme="dark"]) .btn-ghost-warning {
+  color: var(--iskcon-ink);
+}
+
+/* Call and text links beside a phone number: at least 24 by 24 px to tap. */
+a[href^="sms:"],
+a[href^="tel:"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+}
+
 /* Floating add buttons: Add person and Add family live in page headers and the People menu. */
 #fab-container {
   display: none;

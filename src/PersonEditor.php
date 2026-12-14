@@ -942,7 +942,7 @@ require_once __DIR__ . '/Include/Header.php';
                 </div>
                 <div class="mb-3 col-12 col-sm-6 col-md-4">
                     <label for="familyId"><?= gettext('Family') ?>:</label>
-                    <select name="Family" id="familyId" class="form-select">
+                    <select name="Family" id="familyId" class="form-select" aria-label="<?= InputUtils::escapeAttribute(gettext('Family')) ?>">
                         <option value="0" selected><?= gettext('Unassigned') ?></option>
                         <option value="-1"><?= gettext('Create a new family (using last name)') ?></option>
                         <option value="" disabled>-----------------------</option>

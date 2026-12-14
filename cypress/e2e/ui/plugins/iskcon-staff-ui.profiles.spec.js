@@ -66,8 +66,8 @@ describe("ISKCON staff UI: profiles and editors", () => {
 
     it("names the household arrows and row menus", () => {
         cy.visit("/people/family/1");
-        cy.get("#lastFamily").should("have.attr", "aria-label");
-        cy.get("#nextFamily").should("have.attr", "aria-label");
+        cy.get("#lastFamily .visually-hidden").should("not.be.empty");
+        cy.get("#nextFamily .visually-hidden").should("not.be.empty");
         cy.get(".member-table [data-bs-toggle='dropdown']").each(($button) => {
             expect($button.attr("aria-label")).to.match(/\S+: \S+/);
         });

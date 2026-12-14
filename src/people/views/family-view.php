@@ -140,8 +140,8 @@ $taxEmailError = filter_input(INPUT_GET, 'TaxEmailError', FILTER_DEFAULT);
         <i class="fa-solid fa-arrow-left me-1"></i><?= gettext('Back to Families'); ?>
     </a>
     <div class="btn-group" role="group" aria-label="<?= gettext('Family Navigation'); ?>">
-        <a id="lastFamily" class="btn btn-outline-primary btn-sm" aria-label="<?= InputUtils::escapeAttribute(gettext('Previous')) ?>"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></a>
-        <a id="nextFamily" class="btn btn-outline-primary btn-sm" aria-label="<?= InputUtils::escapeAttribute(gettext('Next')) ?>"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
+        <a id="lastFamily" class="btn btn-outline-primary btn-sm"><span class="visually-hidden"><?= gettext('Previous') ?></span><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></a>
+        <a id="nextFamily" class="btn btn-outline-primary btn-sm"><span class="visually-hidden"><?= gettext('Next') ?></span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
     </div>
 </div>
 
