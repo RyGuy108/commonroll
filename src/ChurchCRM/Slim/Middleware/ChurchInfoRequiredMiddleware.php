@@ -3,6 +3,7 @@
 namespace ChurchCRM\Slim\Middleware;
 
 use ChurchCRM\Authentication\AuthenticationManager;
+use ChurchCRM\Authentication\AuthenticationProviders\LocalAuthentication;
 use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
 use Laminas\Diactoros\Response;
@@ -12,22 +13,18 @@ use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 
 /**
- * Middleware that enforces church name configuration on first run.
+ * Keeps an administrator on the Setup Dashboard until the church has a name.
  *
- * When sChurchName is empty (fresh install), browser requests from admin
- * users are redirected to the church-info setup page. API routes and the
- * church-info page itself are exempt from the redirect. Non-admin users
- * pass through since they cannot complete the setup.
+ * While sChurchName is empty (fresh install), browser requests from admin
+ * users go to the Setup Dashboard. Its three paths stay reachable: demo data,
+ * church information and restoring a backup. API routes pass through.
+ * Non-admin users pass through since they cannot complete the setup.
  */
 class ChurchInfoRequiredMiddleware implements MiddlewareInterface
 {
     use BrowserRequestTrait;
 
-    /**
-     * Admin path for the church-info setup page.
-     * Used both for the exempt-path check and the redirect target.
-     */
-    private const CHURCH_INFO_PATH = '/admin/system/church-info';
+    private const SETUP_PATH = '/admin/setup';
 
     /**
      * Admin paths (relative to root) exempt from the church-info redirect.
@@ -37,10 +34,11 @@ class ChurchInfoRequiredMiddleware implements MiddlewareInterface
      * @var string[]
      */
     private const EXEMPT_PATHS = [
-        self::CHURCH_INFO_PATH,
-        '/v2/user/current/changepassword',
-        '/v2/user/current/manage2fa',
-        '/v2/user/current/enroll2fa',
+        self::SETUP_PATH,
+        '/admin/system/church-info',
+        '/admin/system/restore',
+        LocalAuthentication::STAFF_PASSWORD_PATH,
+        LocalAuthentication::STAFF_TWO_FACTOR_PATH,
     ];
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
@@ -55,14 +53,14 @@ class ChurchInfoRequiredMiddleware implements MiddlewareInterface
             return $handler->handle($request);
         }
 
-        // Only admins can complete the church-info setup; let non-admins through.
-        try {
-            $user = AuthenticationManager::getCurrentUser();
-        } catch (\Throwable) {
+        // Only a signed-in admin can complete the church-info setup. A provider
+        // left by a timed-out or half-finished sign-in still names its user, and
+        // sending it to church-info from the /admin sign-in page would loop.
+        if (!AuthenticationManager::validateUserSessionIsActive(false)) {
             return $handler->handle($request);
         }
 
-        if (!$user->isAdmin()) {
+        if (!AuthenticationManager::getCurrentUser()->isAdmin()) {
             return $handler->handle($request);
         }
 
@@ -78,14 +76,6 @@ class ChurchInfoRequiredMiddleware implements MiddlewareInterface
             }
         }
 
-        return $this->redirectToChurchInfo();
-    }
-
-    private function redirectToChurchInfo(): ResponseInterface
-    {
-        $response    = new Response();
-        $redirectUrl = SystemURLs::getRootPath() . self::CHURCH_INFO_PATH;
-
-        return $response->withStatus(302)->withHeader('Location', $redirectUrl);
+        return (new Response())->withStatus(302)->withHeader('Location', $rootPath . self::SETUP_PATH);
     }
 }

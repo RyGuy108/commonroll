@@ -5,6 +5,7 @@ use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\model\ChurchCRM\CalendarQuery;
 use ChurchCRM\view\PageHeader;
+use ChurchCRM\Volunteer\Service\VolunteerCalendarService;
 use Propel\Runtime\ActiveQuery\Criteria;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -19,12 +20,13 @@ $app->get('/calendars', function (Request $request, Response $response) {
         ['label' => gettext('Calendars'), 'icon' => 'fa-layer-group', 'offcanvas' => '#calendarSidebar', 'adminOnly' => false],
     ];
     if ($isAdmin) {
-        $headerButtons[] = ['label' => gettext('Calendar Settings'), 'icon' => 'fa-sliders', 'collapse' => '#calendarSettings', 'adminOnly' => true];
+        $headerButtons[] = ['label' => gettext('Calendar Settings'), 'icon' => 'fa-sliders', 'url' => '/admin/settings#publicCalendarSettings', 'adminOnly' => true];
         $headerButtons[] = ['label' => gettext('Holiday Settings'), 'icon' => 'fa-calendar-days', 'url' => '/plugins/management/holidays', 'adminOnly' => true];
     }
 
     $calendarJSArgs = [
         'isModifiable'               => AuthenticationManager::getCurrentUser()->isAddEvent(),
+        'grantMinistries'            => (new VolunteerCalendarService())->grantableMinistries(AuthenticationManager::getCurrentUser()),
         'countCalendarAccessTokens'  => CalendarQuery::create()->filterByAccessToken(null, Criteria::NOT_EQUAL)->count(),
         'bEnableExternalCalendarAPI' => SystemConfig::getBooleanValue('bEnableExternalCalendarAPI'),
         'sTimeZone'                  => SystemConfig::getValue('sTimeZone'),
@@ -38,7 +40,6 @@ $app->get('/calendars', function (Request $request, Response $response) {
             [gettext('Calendar')],
         ]),
         'sPageHeaderButtons'   => PageHeader::buttons($headerButtons),
-        'sSettingsCollapseId'  => $isAdmin ? 'calendarSettings' : '',
         'isAdmin'              => $isAdmin,
         'calendarJSArgs'       => $calendarJSArgs,
     ]);

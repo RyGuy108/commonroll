@@ -1,5 +1,7 @@
 <?php
+use ChurchCRM\Authentication\AuthenticationManager;
 use ChurchCRM\dto\SystemURLs;
+use ChurchCRM\Service\DashboardLandingService;
 use ChurchCRM\Utils\InputUtils;
 
 require SystemURLs::getDocumentRoot() . '/Include/Header.php';
@@ -12,10 +14,11 @@ $roleDescriptions = [
     'EditRecords' => gettext('Edit records permission'),
     'DeleteRecords' => gettext('Delete records permission'),
     'AddRecords' => gettext('Add records permission'),
-    'MenuOptions' => gettext('Menu options access'),
     'Notes' => gettext('Notes access'),
     'AddEvent' => gettext('Add event permission'),
     'Authentication' => gettext('User authentication'),
+    'ManageMinistries' => gettext('Ministry management access'),
+    'VolunteerCoordinator' => gettext('Manage My Ministries access, with a ministry or team to manage'),
 ];
 
 $roleDescription = isset($roleDescriptions[$missingRole])
@@ -26,7 +29,7 @@ $roleDescription = isset($roleDescriptions[$missingRole])
 $code = 403;
 $title = gettext('Permission Required');
 $message = gettext('The page you tried to visit requires special permissions that your account does not currently have.');
-$returnUrl = SystemURLs::getRootPath() . '/v2/dashboard';
+$returnUrl = DashboardLandingService::urlFor(AuthenticationManager::getCurrentUser());
 $returnText = gettext('Go to Dashboard');
 
 // Add role callout as extra HTML when a role is present

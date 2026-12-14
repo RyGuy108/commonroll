@@ -1,19 +1,36 @@
 /// <reference types="cypress" />
 
 describe("Family Reg", () => {
+    // The family the registration test submits, so after() can remove it and
+    // its five members again (#9769). The id comes off the intercepted
+    // registration response — the UI only shows a confirmation dialog.
+    const registeredFamilyIds = [];
+
+    after(() => {
+        cy.cleanupFamilies(registeredFamilyIds);
+    });
+
     before(() => {
-        // Ensure church name is "Main St. Cathedral" regardless of what other tests may have set.
-        // admin.church-info.spec.js saves "Test Church" and does not restore it.
+        // Set the name through the config API: the church-info form also posts the country
+        // as its ISO code, which rewrites sChurchCountry for every later spec in the shard.
         cy.setupAdminSession();
-        cy.visit("admin/system/church-info");
-        cy.get("#sChurchCountry", { timeout: 10000 }).siblings(".ts-wrapper").should("exist");
-        cy.get("#sChurchName").clear().type("Main St. Cathedral");
-        cy.get("#church-info-form").submit();
-        cy.url({ timeout: 10000 }).should("include", "church-info");
+        cy.makePrivateAdminAPICall("POST", "admin/api/system/config/sChurchName", { value: "Main St. Cathedral" }, 200);
+    });
+
+    it("does not ask for a home phone", () => {
+        cy.visit("portal/register");
+        cy.get("#familyName").type("Nophone");
+        cy.get("#familyAddress1").clear().type("1 Main Street");
+        cy.get("#familyCity").clear().type("Springfield");
+        cy.get("#familyZip").type("99777");
+        cy.get("#familyHomePhone").should("not.have.attr", "required");
+        cy.get("#family-info-next").click();
+        cy.get("#step-members").should("have.class", "active");
     });
 
     it("Adam Family Registration", () => {
-        cy.visit("external/register/");
+        cy.intercept("POST", "**/api/public/register/family").as("registerFamily");
+        cy.visit("portal/register");
         cy.contains("Main St. Cathedral");
 
         // Step 1: Family Info
@@ -69,15 +86,21 @@ describe("Family Reg", () => {
         // Step 3: Review and Submit
         cy.get("#submit-registration").click();
 
-        // Verify success dialog with updated welcome message
-        cy.get(".bootbox-body").should("contain", "We're so glad your family has joined us!");
-        // Close the success dialog by clicking "Register another family" to stay on register page
-        cy.get('.bootbox').contains('Register another family').click({ force: true });
-        cy.url().should("contain", "external/register/");
+        cy.wait("@registerFamily").then((interception) => {
+            const familyId = interception.response?.body?.Id;
+            if (familyId) {
+                registeredFamilyIds.push(familyId);
+            }
+        });
+
+        cy.get("#registration-success").should("be.visible")
+            .and("contain", "We're so glad your family has joined us!");
+        cy.get("#registration-success").contains("Register another family").click();
+        cy.url().should("contain", "portal/register");
     });
 
     it("Phone No Format Checkbox", () => {
-        cy.visit("external/register/");
+        cy.visit("portal/register");
 
         // Step 1: Family Info - fill required fields and check family home phone functionality
         cy.get("#familyName").type("TestFamily");
@@ -160,7 +183,7 @@ describe("Family Reg", () => {
     });
 
     it("Remove Member", () => {
-        cy.visit("external/register/");
+        cy.visit("portal/register");
 
         // Step 1: fill minimum required fields to advance
         cy.get("#familyName").type("RemoveTest");

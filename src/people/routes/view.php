@@ -5,47 +5,33 @@ require_once __DIR__ . '/../../Include/PageInit.php';
 use ChurchCRM\Authentication\AuthenticationManager;
 use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
+use ChurchCRM\model\ChurchCRM\Group;
 use ChurchCRM\model\ChurchCRM\PersonCustomMasterQuery;
 use ChurchCRM\model\ChurchCRM\PersonQuery;
-use ChurchCRM\model\ChurchCRM\PersonVolunteerOpportunityQuery;
-use ChurchCRM\model\ChurchCRM\VolunteerOpportunityQuery;
-use ChurchCRM\Service\PersonService;
+use ChurchCRM\model\ChurchCRM\VolunteerPositionQuery;
+use ChurchCRM\model\ChurchCRM\VolunteerQualification;
+use ChurchCRM\Portal\Auth\LoginAsPerson;
+use ChurchCRM\Service\EmailLogService;
+use ChurchCRM\Service\LoginAsPersonHistoryService;
+use ChurchCRM\Service\PersonPortalAccessService;
+use ChurchCRM\Service\PersonSignInService;
+use ChurchCRM\Service\PortalGrantService;
 use ChurchCRM\Service\PropertyService;
+use ChurchCRM\Volunteer\Service\VolunteerAssignmentService;
+use ChurchCRM\Volunteer\Service\VolunteerScheduleService;
+use ChurchCRM\Volunteer\Service\VolunteerQualificationService;
 use ChurchCRM\Service\TimelineService;
 use ChurchCRM\Slim\SlimUtils;
+use ChurchCRM\Utils\CSRFUtils;
 use ChurchCRM\Utils\InputUtils;
+use ChurchCRM\model\ChurchCRM\VolunteerMinistryQuery;
+use ChurchCRM\model\ChurchCRM\VolunteerOccurrenceQuery;
+use ChurchCRM\model\ChurchCRM\VolunteerScheduleQuery;
 use ChurchCRM\view\PageHeader;
+use Propel\Runtime\ActiveQuery\Criteria;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Views\PhpRenderer;
-
-// ─── POST: assign volunteer opportunities (PRG pattern) ──────────────────────
-$app->post('/view/{personID:[0-9]+}', function (Request $request, Response $response, array $args): Response {
-    $iPersonID = (int) $args['personID'];
-    $currentUser = AuthenticationManager::getCurrentUser();
-
-    $person = PersonQuery::create()->findPk($iPersonID);
-    if (empty($person)) {
-        return SlimUtils::renderRedirect($response, SystemURLs::getRootPath() . '/people/person/not-found?id=' . $iPersonID);
-    }
-
-    if (!$currentUser->canEditPerson($iPersonID, $person->getFamId())) {
-        return SlimUtils::renderRedirect($response, SystemURLs::getRootPath() . '/v2/access-denied?role=PersonView');
-    }
-
-    if ($currentUser->isEditRecordsEnabled()) {
-        $personService = new PersonService();
-        $parsedBody    = $request->getParsedBody();
-        $volIDs        = is_array($parsedBody) ? ($parsedBody['VolunteerOpportunityIDs'] ?? []) : [];
-        if (!empty($volIDs)) {
-            foreach ($volIDs as $volID) {
-                $personService->addVolunteerOpportunity($iPersonID, (int) $volID);
-            }
-        }
-    }
-
-    return SlimUtils::renderRedirect($response, SystemURLs::getRootPath() . '/people/view/' . $iPersonID);
-});
 
 // ─── GET: main person view ───────────────────────────────────────────────────
 $app->get('/view/{personID:[0-9]+}', function (Request $request, Response $response, array $args): Response {
@@ -60,15 +46,6 @@ $app->get('/view/{personID:[0-9]+}', function (Request $request, Response $respo
     // GHSA-fcw7-mmfh-7vjm: Prevent IDOR - verify user has permission to view this person
     if (!$currentUser->canReadPerson($iPersonID)) {
         return SlimUtils::renderRedirect($response, SystemURLs::getRootPath() . '/v2/access-denied?role=PersonView');
-    }
-
-    // Handle volunteer-opportunity removal (RemoveVO query param)
-    $queryParams = $request->getQueryParams();
-    $iRemoveVO   = (int) ($queryParams['RemoveVO'] ?? 0);
-    if ($iRemoveVO > 0 && $currentUser->isEditRecordsEnabled()) {
-        $personService = new PersonService();
-        $personService->removeVolunteerOpportunity($iPersonID, $iRemoveVO);
-        return SlimUtils::renderRedirect($response, SystemURLs::getRootPath() . '/people/view/' . $iPersonID);
     }
 
     // ── Page header ─────────────────────────────────────────────────────────
@@ -88,10 +65,10 @@ $app->get('/view/{personID:[0-9]+}', function (Request $request, Response $respo
             $headerButtons[] = ['label' => gettext('Make User'), 'url' => '/admin/system/users/new?personId=' . $iPersonID, 'icon' => 'fa-person-chalkboard'];
         } else {
             $headerButtons[] = ['label' => gettext('Edit User'), 'url' => '/admin/system/users/' . $iPersonID . '/edit', 'icon' => 'fa-user-secret'];
-            $headerButtons[] = ['label' => gettext('View User'), 'url' => '/v2/user/' . $iPersonID, 'icon' => 'fa-eye'];
+            $headerButtons[] = ['label' => gettext('View User'), 'url' => '/admin/system/users/' . $iPersonID, 'icon' => 'fa-eye'];
         }
     } elseif ($person->isUser() && $person->getId() === $currentUser->getId()) {
-        $headerButtons[] = ['label' => gettext('View User'), 'url' => '/v2/user/' . $iPersonID, 'icon' => 'fa-eye', 'adminOnly' => false];
+        $headerButtons[] = ['label' => gettext('View User'), 'url' => '/account', 'icon' => 'fa-eye', 'adminOnly' => false];
     }
     $sPageHeaderButtons = PageHeader::buttons($headerButtons);
 
@@ -111,7 +88,8 @@ $app->get('/view/{personID:[0-9]+}', function (Request $request, Response $respo
     $personData = mysqli_fetch_array($rsPerson, MYSQLI_ASSOC);
 
     // ── Custom fields master (definitions) ───────────────────────────────────
-    $customFieldsMaster = PersonCustomMasterQuery::create()->orderByOrder()->find();
+    // Filter custom fields by field-level permissions (GHSA-p6xx-xx98-f323)
+    $visibleCustomFields = $person->getVisibleCustomFieldDefinitions();
 
     $sSQL       = 'SELECT * FROM person_custom WHERE per_ID = ' . $iPersonID;
     $rsCustomData = RunQuery($sSQL);
@@ -130,6 +108,7 @@ $app->get('/view/{personID:[0-9]+}', function (Request $request, Response $respo
     $rsAssignedGroups     = RunQuery($sSQL);
     $assignedGroupsData   = [];
     while ($row = mysqli_fetch_array($rsAssignedGroups, MYSQLI_ASSOC)) {
+        $row['viewUri'] = Group::getViewURIForId((int) $row['grp_ID'], (int) $row['grp_Type'] === 4);
         $assignedGroupsData[] = $row;
     }
 
@@ -144,23 +123,117 @@ $app->get('/view/{personID:[0-9]+}', function (Request $request, Response $respo
         $allGroupsData[] = $row;
     }
 
-    // ── Volunteer opportunities ──────────────────────────────────────────────
-    // Get IDs of opportunities assigned to this person (no FK relation in
-    // schema.xml, so a join isn't auto-generated — use a two-step query).
-    $assignedVolOppIds = [];
-    foreach (PersonVolunteerOpportunityQuery::create()->filterByPersonId($iPersonID)->find() as $pvo) {
-        $assignedVolOppIds[] = $pvo->getVolunteerOpportunityId();
-    }
-    $assignedVolunteerOppsData = empty($assignedVolOppIds)
-        ? []
-        : VolunteerOpportunityQuery::create()
-            ->filterById($assignedVolOppIds)
-            ->orderByOrder()
-            ->find();
+    // ── Volunteer pane ───────────────────────────────────────────────────────
+    // What this person is qualified for and what they are committed to next,
+    // read-only, linking into /volunteer. Gated by the permission that opened
+    // the record, not scoped to the viewer's ministries.
+    $volunteerQualifications = [];
+    $volunteerAssignments = [];
+    $qualificationService = new VolunteerQualificationService();
+    $assignmentService = new VolunteerAssignmentService();
+    $scheduleService = new VolunteerScheduleService();
 
-    $allVolunteerOppsData = VolunteerOpportunityQuery::create()
-        ->orderByOrder()
-        ->find();
+    $positionNames = [];
+    $positionMinistryIds = [];
+    $qualificationRows = array_values(array_filter(
+        $qualificationService->listQualificationsForPerson($iPersonID),
+        static fn (VolunteerQualification $row): bool => (bool) $row->getActive()
+    ));
+
+    $positionIds = array_values(array_unique(array_map(
+        static fn (VolunteerQualification $row): int => (int) $row->getPositionId(),
+        $qualificationRows
+    )));
+    if ($positionIds !== []) {
+        foreach (VolunteerPositionQuery::create()->filterById($positionIds, Criteria::IN)->find() as $position) {
+            $positionNames[(int) $position->getId()] = $position->getName();
+            $positionMinistryIds[(int) $position->getId()] = (int) $position->getMinistryId();
+        }
+    }
+
+    $upcoming = $assignmentService->listAssignmentsForPerson($iPersonID);
+    $occurrenceIds = array_values(array_unique(array_map(
+        static fn ($assignment): int => (int) $assignment->getOccurrenceId(),
+        $upcoming
+    )));
+
+    $occurrences = [];
+    $schedules = [];
+    if ($occurrenceIds !== []) {
+        foreach (VolunteerOccurrenceQuery::create()->filterById($occurrenceIds, Criteria::IN)->find() as $occurrence) {
+            $occurrences[(int) $occurrence->getId()] = $occurrence;
+        }
+        $scheduleIds = array_values(array_unique(array_map(
+            static fn ($occurrence): int => (int) $occurrence->getScheduleId(),
+            $occurrences
+        )));
+        if ($scheduleIds !== []) {
+            foreach (VolunteerScheduleQuery::create()->filterById($scheduleIds, Criteria::IN)->find() as $schedule) {
+                $schedules[(int) $schedule->getId()] = $schedule;
+            }
+        }
+    }
+
+    $ministryIds = array_values(array_unique(array_merge(
+        array_values($positionMinistryIds),
+        array_map(static fn ($schedule): int => (int) $schedule->getMinistryId(), $schedules)
+    )));
+    $ministryNames = [];
+    if ($ministryIds !== []) {
+        foreach (VolunteerMinistryQuery::create()->filterById($ministryIds, Criteria::IN)->find() as $ministry) {
+            $ministryNames[(int) $ministry->getId()] = $ministry->getName();
+        }
+    }
+
+    foreach ($qualificationRows as $row) {
+        $positionId = (int) $row->getPositionId();
+        $volunteerQualifications[] = [
+            'positionId' => $positionId,
+            'positionName' => $positionNames[$positionId] ?? null,
+            'ministryId' => $positionMinistryIds[$positionId] ?? null,
+            'ministryName' => $ministryNames[$positionMinistryIds[$positionId] ?? 0] ?? null,
+            'grantedDate' => $row->getGrantedDate('Y-m-d'),
+        ];
+    }
+
+    // Upcoming positions a person still holds. A cancelled or substituted-away
+    // row is history, not a commitment, so it is not a "what am I doing next"
+    // answer and is left out (§2.11.1).
+    foreach ($upcoming as $assignment) {
+        if (!in_array($assignment->getStatus(), ['pending', 'accepted'], true)) {
+            continue;
+        }
+
+        $occurrence = $occurrences[(int) $assignment->getOccurrenceId()] ?? null;
+        if ($occurrence === null) {
+            continue;
+        }
+
+        $schedule = $schedules[(int) $occurrence->getScheduleId()] ?? null;
+        // The one method allowed to decide an occurrence's time — for a linked
+        // occurrence it reads the event row (D4).
+        $window = $scheduleService->resolveOccurrenceWindow($occurrence);
+        $positionId = (int) $assignment->getPositionId();
+        $ministryId = $schedule === null ? null : (int) $schedule->getMinistryId();
+
+        $volunteerAssignments[] = [
+            'occurrenceId' => (int) $occurrence->getId(),
+            'occurrenceDate' => $occurrence->getOccurrenceDate('Y-m-d'),
+            'start' => $window['start'] === null ? null : $window['start']->format('Y-m-d H:i:s'),
+            'positionId' => $positionId,
+            'positionName' => $positionNames[$positionId]
+                ?? (VolunteerPositionQuery::create()->findPk($positionId)?->getName()),
+            'scheduleName' => $schedule === null ? null : $schedule->getName(),
+            'ministryId' => $ministryId,
+            'ministryName' => $ministryId === null ? null : ($ministryNames[$ministryId] ?? null),
+            'status' => $assignment->getStatus(),
+        ];
+    }
+
+    usort(
+        $volunteerAssignments,
+        static fn (array $a, array $b): int => ($a['occurrenceDate'] ?? '') <=> ($b['occurrenceDate'] ?? '')
+    );
 
     // ── Properties (ORM via PropertyService) ─
     $assignedPersonProperties = PropertyService::getAssigned($person);
@@ -187,11 +260,7 @@ $app->get('/view/{personID:[0-9]+}', function (Request $request, Response $respo
     $fam_Name = $personData['fam_Name'] ?? '';
 
     // Edit permission
-    $bOkToEdit = (
-        $currentUser->isEditRecordsEnabled() ||
-        ($currentUser->isEditSelfEnabled() && $iPersonID === $currentUser->getId()) ||
-        ($currentUser->isEditSelfEnabled() && $fam_ID !== '' && (int)$fam_ID === (int)$currentUser->getPerson()->getFamId())
-    );
+    $bOkToEdit = $currentUser->isEditRecordsEnabled();
 
     // ── Map configuration ────────────────────────────────────────────────────
     $personMapConfig = null;
@@ -207,6 +276,38 @@ $app->get('/view/{personID:[0-9]+}', function (Request $request, Response $respo
     // ── Timeline ─────────────────────────────────────────────────────────────
     $timelineService = new TimelineService();
     $personTimeline  = $timelineService->getForPerson($iPersonID);
+
+    // ── Portal sign-in card (member sign-in design §11.3) ───────────────────
+    $portalSignIn = $currentUser->isEditRecordsEnabled()
+        ? (new PersonSignInService())->statusFor($person, $currentUser->isAdmin())
+        : null;
+    // Its devices, passkeys and portal permissions: administrators only (§11.3, §8.6)
+    $portalAccess = $portalSignIn !== null && $currentUser->isAdmin() ? (new PersonPortalAccessService())->forPerson($person) : null;
+    $portalGrantChoices = $portalAccess === null ? [] : PortalGrantService::givableCapabilitiesFor($iPersonID);
+
+    // ── Login as Person (§6.5, §11.3): administrators only ───────────────────
+    $loginAsPerson = null;
+    $loginAsPersonHistory = null;
+    if ($currentUser->isAdmin()) {
+        if (LoginAsPerson::isEnabled()) {
+            $loginAsPersonRefusal = LoginAsPerson::refusalFor($person);
+            $loginAsPerson = [
+                'refusal' => $loginAsPersonRefusal === null ? null : LoginAsPerson::refusalMessage($loginAsPersonRefusal),
+                'label' => LoginAsPerson::menuLabel($person),
+                'csrfToken' => CSRFUtils::generateToken(),
+            ];
+        }
+        $loginAsPersonHistory = (new LoginAsPersonHistoryService())->forPerson($iPersonID);
+        if ($loginAsPersonHistory === [] && !LoginAsPerson::isEnabled()) {
+            $loginAsPersonHistory = null;
+        }
+    }
+
+    $convertToFamilyCsrfToken = $currentUser->isAdmin() && (int) $person->getFamId() === 0 ? CSRFUtils::generateToken() : null;
+
+    // PageInit.php (required above) took the previous request's message, e.g. why
+    // Login as Person ended, out of the session; Footer.php shows it.
+    global $sGlobalMessage, $sGlobalMessageClass;
 
     // ── Render ───────────────────────────────────────────────────────────────
     $renderer = new PhpRenderer(__DIR__ . '/../views/');
@@ -237,15 +338,15 @@ $app->get('/view/{personID:[0-9]+}', function (Request $request, Response $respo
         'plaintextMailingAddress' => $plaintextMailingAddress,
         'formattedMailingAddress' => $formattedMailingAddress,
         'bOkToEdit'              => $bOkToEdit,
-        // Custom fields
-        'customFieldsMaster'     => $customFieldsMaster,
+        // Custom fields (filtered by user's field-level permissions)
+        'customFieldsMaster'     => $visibleCustomFields,
         'aCustomData'            => $aCustomData,
         // Groups
         'assignedGroupsData'     => $assignedGroupsData,
         'allGroupsData'          => $allGroupsData,
-        // Volunteer opps
-        'assignedVolunteerOppsData' => $assignedVolunteerOppsData,
-        'allVolunteerOppsData'      => $allVolunteerOppsData,
+        // Volunteer pane: positions the person is qualified for and what they serve next
+        'volunteerQualifications'   => $volunteerQualifications,
+        'volunteerAssignments'      => $volunteerAssignments,
         // Properties (ORM)
         'assignedPersonProperties'  => $assignedPersonProperties,
         'allPersonProperties'       => $allPersonProperties,
@@ -253,7 +354,62 @@ $app->get('/view/{personID:[0-9]+}', function (Request $request, Response $respo
         'personMapConfig'        => $personMapConfig,
         'familyHasCoords'        => $familyHasCoords,
         'personTimeline'         => $personTimeline,
+        // Email history URL used by the person timeline
+        'emailHistoryUrl'        => SystemURLs::getRootPath() . '/people/view/' . (int) $iPersonID . '/emails',
+        // Portal sign-in card: null when the viewer lacks Edit Records
+        'portalSignIn'           => $portalSignIn,
+        'portalSignInCanManage'  => $currentUser->isAdmin(),
+        'portalSignInIsSelf'     => $iPersonID === (int) $currentUser->getPersonId(),
+        'portalSignInCsrfToken'  => $portalSignIn === null ? '' : CSRFUtils::generateToken(),
+        // Login as Person: the Actions item (null while off or for non-admins) and the history card
+        'loginAsPerson'          => $loginAsPerson,
+        'loginAsPersonHistory'   => $loginAsPersonHistory,
+        'convertToFamilyCsrfToken' => $convertToFamilyCsrfToken,
+        'portalAccess'           => $portalAccess,
+        'portalGrantChoices'     => $portalGrantChoices,
+        'sGlobalMessage'         => $sGlobalMessage ?? '',
+        'sGlobalMessageClass'    => $sGlobalMessageClass ?? 'success',
     ];
 
     return $renderer->render($response, 'person-view.php', $pageArgs);
+});
+
+// ─── GET: full email history for a person ───────────────────────────────────
+$app->get('/view/{personID:[0-9]+}/emails', function (Request $request, Response $response, array $args): Response {
+    $iPersonID   = (int) $args['personID'];
+    $currentUser = AuthenticationManager::getCurrentUser();
+
+    $person = PersonQuery::create()->findPk($iPersonID);
+    if (empty($person)) {
+        return SlimUtils::renderRedirect($response, SystemURLs::getRootPath() . '/people/person/not-found?id=' . $iPersonID);
+    }
+    if (!$currentUser->canReadPerson($iPersonID)) {
+        return SlimUtils::renderRedirect($response, SystemURLs::getRootPath() . '/v2/access-denied?role=PersonView');
+    }
+
+    $page = max(1, (int) ($request->getQueryParams()['page'] ?? 1));
+    $emailHistory = (new EmailLogService())->getForPerson($iPersonID, $page, EmailLogService::DEFAULT_PAGE_SIZE);
+
+    // Home / People / Family / Person / Email History — PageHeader takes [label, url] pairs.
+    $emailBreadcrumbs = [[gettext('People'), '/people/dashboard']];
+    if ($person->getFamId() !== '' && $person->getFamily() !== null) {
+        $emailBreadcrumbs[] = [InputUtils::escapeHTML($person->getFamily()->getName()), '/people/family/' . $person->getFamId()];
+    }
+    $emailBreadcrumbs[] = [InputUtils::escapeHTML($person->getFullName()), '/people/view/' . $iPersonID];
+    $emailBreadcrumbs[] = [gettext('Email History')];
+
+    $renderer = new PhpRenderer(__DIR__ . '/../views/');
+
+    return $renderer->render($response, 'person-emails.php', [
+        'sRootPath'     => SystemURLs::getRootPath(),
+        'sPageTitle'    => InputUtils::escapeHTML($person->getFullName()),
+        'sPageSubtitle' => gettext('Email History'),
+        'aBreadcrumbs'  => PageHeader::breadcrumbs($emailBreadcrumbs),
+        'sPageHeaderButtons' => PageHeader::buttons([
+            ['label' => gettext('Back to Person'), 'url' => '/people/view/' . $iPersonID, 'icon' => 'fa-arrow-left'],
+        ]),
+        'person'        => $person,
+        'iPersonID'     => $iPersonID,
+        'emailHistory'  => $emailHistory,
+    ]);
 });

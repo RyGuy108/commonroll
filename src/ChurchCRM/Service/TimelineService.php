@@ -3,6 +3,8 @@
 namespace ChurchCRM\Service;
 
 use ChurchCRM\Authentication\AuthenticationManager;
+use ChurchCRM\model\ChurchCRM\EmailLogQuery;
+use Propel\Runtime\ActiveQuery\Criteria;
 use ChurchCRM\model\ChurchCRM\EventAttendQuery;
 use ChurchCRM\model\ChurchCRM\Note;
 use ChurchCRM\model\ChurchCRM\NoteQuery;
@@ -51,12 +53,22 @@ class TimelineService
         return $this->sortTimeline($timeline);
     }
 
+    private function mayReadAttendance(int $personID): bool
+    {
+        $person = PersonQuery::create()->findPk($personID);
+
+        return $person !== null && $this->currentUser->canReadAttendance($personID, (int) $person->getFamId());
+    }
+
     /**
      * @return array<string, array<string, mixed>>
      */
     private function eventsForPerson(int $personID): array
     {
         $timeline = [];
+        if (!$this->mayReadAttendance($personID)) {
+            return $timeline;
+        }
         $eventsByPerson = EventAttendQuery::create()->findByPersonId($personID);
         foreach ($eventsByPerson as $personEvent) {
             $event = $personEvent->getEvent();
@@ -149,10 +161,66 @@ class TimelineService
     {
         $timeline = array_merge(
             $this->notesForPerson($personID, null),
-            $this->eventsForPerson($personID)
+            $this->eventsForPerson($personID),
+            $this->emailsForPerson($personID)
         );
 
         return $this->sortTimeline($timeline);
+    }
+
+    /**
+     * Email history rows (email_log_eml) as timeline items, category "email".
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private function emailsForPerson(int $personID): array
+    {
+        $timeline = [];
+        $rows = EmailLogQuery::create()
+            ->filterByPerId($personID)
+            ->orderByDateSent(Criteria::DESC)
+            ->limit(200)
+            ->find();
+        $senderIds = [];
+        foreach ($rows as $row) {
+            if ($row->getUsrId() !== null) {
+                $senderIds[(int) $row->getUsrId()] = true;
+            }
+        }
+        $senderNames = [];
+        if ($senderIds !== []) {
+            foreach (PersonQuery::create()->filterById(array_keys($senderIds), Criteria::IN)->find() as $sender) {
+                $senderNames[(int) $sender->getId()] = $sender->getFullName();
+            }
+        }
+        foreach ($rows as $row) {
+            $label = EmailLogService::kindLabel((string) $row->getKind());
+            $status = (string) $row->getStatus();
+            $header = match ($status) {
+                EmailLogService::STATUS_SENT => sprintf('%s: %s', $label, $row->getSubject()),
+                EmailLogService::STATUS_QUEUED, EmailLogService::STATUS_SENDING => sprintf(gettext('%s queued: %s'), $label, $row->getSubject()),
+                default => sprintf(gettext('%s not sent (%s): %s'), $label, $status, $row->getSubject()),
+            };
+            $item = $this->createTimeLineItem(
+                'email-' . $row->getId(),
+                'email',
+                (string) $row->getDateSent('Y-m-d H:i:s'),
+                (string) $row->getDateSent('Y'),
+                $header,
+                '',
+                '',
+                '',
+                ''
+            );
+            $item['emailLogId'] = (int) $row->getId();
+            $item['emailStatus'] = $status;
+            $item['emailSentBy'] = $row->getUsrId() === null
+                ? null
+                : ($senderNames[(int) $row->getUsrId()] ?? null);
+            $timeline[$item['key']] = $item;
+        }
+
+        return $timeline;
     }
 
     /**
@@ -176,8 +244,7 @@ class TimelineService
     public function noteToTimelineItem(Note $dbNote)
     {
         // isVisibleTo() handles: public→true, private-own→true, else→false.
-        // Notes=1 non-admin non-authors get nothing — no placeholder — so the test
-        // assertion "item is absent (not merely redacted)" holds (Issue #9039).
+        // Notes=1 non-admin non-authors get nothing, not a redacted placeholder (Issue #9039).
         if (!$dbNote->isVisibleTo($this->currentUser)) {
             return null;
         }
@@ -216,6 +283,12 @@ class TimelineService
         if ($dbNote->getDisplayEditedBy() === Person::SELF_VERIFY) {
             return gettext('Self Verification');
         }
+        if ($dbNote->getDisplayEditedBy() === Person::UPGRADE) {
+            return gettext('System Upgrade');
+        }
+        if ($dbNote->getDisplayEditedBy() === Person::SCHEDULED_TASK) {
+            return gettext('Scheduled Task');
+        }
         $editor = PersonQuery::create()->findPk($dbNote->getDisplayEditedBy());
 
         return $editor !== null ? $editor->getFullName() : gettext('Unknown');
@@ -225,6 +298,8 @@ class TimelineService
      * Timeline categories used by the view-level filter chips. Notes are
      * the high-signal user content; calendar events and automatic system
      * activity are noisier and hidden by default on long timelines.
+     * "account" is the login's lifecycle (created, deleted, password, 2FA,
+     * sign-in disabled or enabled) and its staff sign-ins.
      *
      * @var array<string, string>
      */
@@ -238,8 +313,11 @@ class TimelineService
         'verify'      => 'system',
         'verify-link' => 'system',
         'verify-URL'  => 'system',
-        'user'        => 'system',
+        'user'        => 'account',
+        'login'       => 'account',
         'delete-note' => 'system',
+        'grade'       => 'system',
+        'email'       => 'email',
     ];
 
     /**
@@ -270,6 +348,10 @@ class TimelineService
                 $item['style'] = 'fa-camera';
                 $item['color'] = 'success';
                 break;
+            case 'email':
+                $item['style'] = 'fa-envelope-open-text';
+                $item['color'] = 'info';
+                break;
             case 'group':
                 $item['style'] = 'fa-users';
                 $item['color'] = 'secondary';
@@ -289,7 +371,11 @@ class TimelineService
                 $item['color'] = 'info';
                 break;
             case 'user':
-                $item['style'] = 'fa-user-secret';
+                $item['style'] = 'fa-user-shield';
+                $item['color'] = 'secondary';
+                break;
+            case 'login':
+                $item['style'] = 'fa-right-to-bracket';
                 $item['color'] = 'secondary';
                 break;
             case 'delete-note':

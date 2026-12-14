@@ -161,9 +161,39 @@ interface PluginInterface
      * - 'label': Display text
      * - 'url': Relative URL path
      * - 'icon': Optional FontAwesome icon class
-     * - 'permission': Optional permission required
+     * - 'permission': Optional. Shows the item only to users holding this permission;
+     *   administrators always see it. Valid names: 'bAdmin', 'bAll', 'bAddRecords',
+     *   'bEditRecords', 'bDeleteRecords', 'bManageGroups', 'bFinance', 'bNotes', or a
+     *   per-user setting name such as 'bEmailMailto'. An unrecognized name hides the item
+     *   from non-administrators (fails closed). Omit the key to show the item to every
+     *   signed-in user. This only controls menu visibility and is NOT access control: the
+     *   plugin's routes must still carry the matching ChurchCRM\Slim\Middleware\Request\Auth\*
+     *   middleware (AdminRoleAuthMiddleware, FinanceRoleAuthMiddleware, ...).
+     *
+     * Example: ['parent' => 'admin', 'label' => gettext('My Plugin'),
+     *           'url' => 'plugins/my-plugin/dashboard', 'permission' => 'bAdmin']
      *
      * @return array<int, array{parent: string, label: string, url: string, icon?: string, permission?: string}>
      */
     public function getMenuItems(): array;
+
+    /**
+     * Rules that give the plugin's portal capabilities, evaluated live on every
+     * request (member sign-in design §8.5). The capabilities themselves are
+     * declared in plugin.json under `portal.capabilities`.
+     *
+     * @return \ChurchCRM\Portal\Permissions\PortalRule[]
+     */
+    public function getPortalRules(): array;
+
+    /**
+     * Member Portal nav items. Each is shown only to a member holding its
+     * capability on at least one scope.
+     *
+     * Example: ['label' => dgettext('my-plugin', 'Rosters'), 'url' => '/portal/plugins/my-plugin/rosters',
+     *           'icon' => 'fa-solid fa-list', 'capability' => 'plugin.my-plugin.roster.view']
+     *
+     * @return array<int, array{label: string, url: string, icon?: string, capability: string, id?: string}>
+     */
+    public function getPortalNavItems(): array;
 }

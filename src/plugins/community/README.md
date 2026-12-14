@@ -33,17 +33,19 @@ installer never auto-enables.
 ## Orphan scan
 
 `src/plugins/community/` is excluded from `AppIntegrityService`'s
-orphan-file scan (and from `scripts/generate-signatures-node.js`) so
-community plugin files never show up as "orphans". This is guarded by
-the Cypress regression test
-`cypress/e2e/api/private/admin/private.admin.orphaned-files.plugins.spec.js`.
+orphan-file scan (and from `scripts/build/generate-signatures-node.js`) so
+community plugin files never show up as "orphans".
 
 ## Plugin localization
 
-Community plugins do **not** go through POeditor. Ship PHP `.mo` files
+Community plugins ship their own PHP `.mo` files
 under `{plugin}/locale/textdomain/{locale}/LC_MESSAGES/{plugin-id}.mo`
 and JS `{plugin}/locale/i18n/{locale}.json` flat key/value maps. See
-[`plugin-development.md → Plugin Localization`](../../../.agents/skills/churchcrm/plugin-development.md#plugin-localization-independent-of-poeditor).
+[`plugin-development.md → Plugin Localization`](../../../.agents/skills/churchcrm/plugin-development.md#plugin-localization).
+
+## UI and themes
+
+Plugin views share the application shell: use Tabler theme-aware classes/tokens, not fixed light-only `bg-light`, `alert-light` or `table-success` classes. Check **light and dark** at **desktop, tablet and phone** sizes, following [Frontend Development](../../../.agents/skills/churchcrm/frontend-development.md). The existing `npm run lint:ui` scans `src/`, including plugins, for disallowed table variants and static inline styles; lint does **not** replace those browser checks.
 
 ## Before you install anything
 

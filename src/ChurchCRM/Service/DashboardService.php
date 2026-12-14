@@ -3,9 +3,10 @@
 namespace ChurchCRM\Service;
 
 use ChurchCRM\dto\SystemConfig;
+use ChurchCRM\model\ChurchCRM\EventAttendQuery;
 use ChurchCRM\model\ChurchCRM\FamilyQuery;
+use ChurchCRM\model\ChurchCRM\GroupQuery;
 use ChurchCRM\model\ChurchCRM\PersonQuery;
-use ChurchCRM\Utils\FunctionsUtils;
 use Propel\Runtime\ActiveQuery\Criteria;
 
 const GENDER_STATS_UNASSIGNED = 0;
@@ -20,18 +21,39 @@ class DashboardService
     {
         $familyCount = FamilyQuery::create()
             ->filterByDateDeactivated()
+            ->filterByNeedsReview(false)
             ->count();
 
         return ['familyCount' => $familyCount];
     }
 
+    /**
+     * @return array{families: int, People: int, SundaySchool: int, Groups: int, events: int}
+     */
+    public function getOverviewCounts(): array
+    {
+        return [
+            'families' => $this->getFamilyCount()['familyCount'],
+            'People' => PersonQuery::create()->filterByActive()
+                ->leftJoinWithFamily()
+                ->where('Family.DateDeactivated is null')
+                ->filterByLiving()
+                ->count(),
+            'SundaySchool' => GroupQuery::create()->filterByType(4)->count(),
+            'Groups' => GroupQuery::create()->count(),
+            // Checked in, not checked out, on an active event; orphaned attendance rows would inflate it.
+            'events' => EventAttendQuery::create()
+                ->filterByCheckinDate(null, Criteria::NOT_EQUAL)
+                ->filterByCheckoutDate(null, Criteria::EQUAL)
+                ->useEventQuery()
+                    ->filterByInActive(0)
+                ->endUse()
+                ->count(),
+        ];
+    }
+
     public function getDashboardStats(): array
     {
-        $sInactiveClassificationIds = SystemConfig::getValue('sInactiveClassification');
-        if ($sInactiveClassificationIds === '') {
-            $sInactiveClassificationIds = '-1';
-        }
-        $aInactiveClassificationIds = explode(',', $sInactiveClassificationIds);
         $aDirRoleChild = explode(',', SystemConfig::getValue('sDirRoleChild'));
 
         $personCount = 0;
@@ -48,11 +70,11 @@ class DashboardService
         ];
         $familyRoleStats = [];
 
-        $people = PersonQuery::Create('per')
-            ->filterByClsId($aInactiveClassificationIds, Criteria::NOT_IN)
+        $people = PersonQuery::create('per')->filterByActive()
             ->useFamilyQuery('fam', 'left join')
             ->filterByDateDeactivated(null)
-            ->endUse();
+            ->endUse()
+            ->filterByLiving();
 
         foreach ($people as $person) {
             $personCount++;
@@ -159,58 +181,5 @@ class DashboardService
         });
 
         return $ageGroups;
-    }
-
-    public function getGroupStats(): array
-    {
-        $sSQL = 'select
-        (select count(*) from group_grp) as Group_cnt,
-        (select count(*) from group_grp where grp_Type = 4 ) as SundaySchoolClasses,
-        (Select count(*) from person_per
-          INNER JOIN person2group2role_p2g2r ON p2g2r_per_ID = per_ID
-          INNER JOIN group_grp ON grp_ID = p2g2r_grp_ID
-          LEFT JOIN family_fam ON fam_ID = per_fam_ID
-          where fam_DateDeactivated is  null and
-                p2g2r_rle_ID = 2 and grp_Type = 4) as SundaySchoolKidsCount
-        from dual ;
-        ';
-        $rsQuickStat = FunctionsUtils::runQuery($sSQL);
-        $row = mysqli_fetch_array($rsQuickStat);
-
-        return ['groups' => $row['Group_cnt'], 'sundaySchoolClasses' => $row['SundaySchoolClasses'], 'sundaySchoolkids' => $row['SundaySchoolKidsCount']];
-    }
-
-    /**
-     * Return last edited members. Only from active families selected.
-     *
-     * @param int $limit
-     *
-     * @return array|\ChurchCRM\Person[]|mixed|\Propel\Runtime\ActiveRecord\ActiveRecordInterface[]|\Propel\Runtime\Collection\ObjectCollection
-     */
-    public function getUpdatedMembers($limit = 12)
-    {
-        return PersonQuery::create()
-            ->leftJoinWithFamily()
-            ->where('Family.DateDeactivated is null')
-            ->orderByDateLastEdited('DESC')
-            ->limit($limit)
-            ->find();
-    }
-
-    /**
-     * Newly added members. Only from Active families selected.
-     *
-     * @param int $limit
-     *
-     * @return array|\ChurchCRM\Person[]|mixed|\Propel\Runtime\ActiveRecord\ActiveRecordInterface[]|\Propel\Runtime\Collection\ObjectCollection
-     */
-    public function getLatestMembers($limit = 12)
-    {
-        return PersonQuery::create()
-            ->leftJoinWithFamily()
-            ->where('Family.DateDeactivated is null')
-            ->orderByDateEntered('DESC')
-            ->limit($limit)
-            ->find();
     }
 }

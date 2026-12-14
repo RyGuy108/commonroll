@@ -36,7 +36,14 @@ $pledgeFyId    = $isEdit ? ($pledge['fyId'] ?? $currentFyId) : $currentFyId;
 $pledgeMethod  = $isEdit ? ($pledge['method'] ?? 'CHECK') : 'CHECK';
 $pledgeCheckNo = $isEdit ? ($pledge['checkNo'] ?? '') : '';
 $pledgeSchedule = $isEdit ? ($pledge['schedule'] ?? 'Once') : 'Once';
+$amountBasis = $isEdit ? ($pledge['amountBasis'] ?? 'total') : 'total';
+$firstInstallment = $isEdit ? ($pledge['firstInstallment'] ?? '') : '';
+$lastInstallment = $isEdit ? ($pledge['lastInstallment'] ?? '') : '';
 $pledgeDepositId = $isEdit ? ($pledge['depositId'] ?? 0) : $depositId;
+$requireCheckNumber = SystemConfig::getBooleanValue('bRequireCheckNumber');
+$familySearchHint = SystemConfig::getBooleanValue('bUseDonationEnvelopes')
+    ? gettext('Search by family name or envelope #')
+    : gettext('Search by family name');
 
 ?>
 
@@ -59,16 +66,6 @@ $pledgeDepositId = $isEdit ? ($pledge['depositId'] ?? 0) : $depositId;
         </div>
     </div>
 
-    <!-- Toast feedback -->
-    <div id="pledge-toast-container" class="toast-container position-fixed bottom-0 end-0 p-3" style="z-index:9999;">
-        <div id="pledge-toast" class="toast align-items-center text-white border-0" role="alert" aria-live="assertive" aria-atomic="true">
-            <div class="d-flex">
-                <div class="toast-body" id="pledge-toast-body"></div>
-                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
-            </div>
-        </div>
-    </div>
-
     <!-- Main Form Card -->
     <div class="card mb-3">
         <div class="card-header <?= $cardClass ?>">
@@ -84,9 +81,9 @@ $pledgeDepositId = $isEdit ? ($pledge['depositId'] ?? 0) : $depositId;
 
                 <!-- Family Selector -->
                 <div class="col-lg-6">
-                    <label class="form-label" for="FamilyName"><?= gettext('Family') ?> <span class="text-danger">*</span></label>
+                    <label class="form-label" for="FamilyName"><?= gettext('Family') ?></label>
                     <input type="hidden" id="FamilyID" name="FamilyID" value="<?= (int) $familyId ?>">
-                    <select class="form-select" id="FamilyName" name="FamilyName" required>
+                    <select class="form-select" id="FamilyName" name="FamilyName" placeholder="<?= InputUtils::escapeAttribute($familySearchHint) ?>">
                         <?php if ($familyId && $familyName): ?>
                             <option value="<?= (int) $familyId ?>" selected><?= InputUtils::escapeHTML($familyName) ?></option>
                         <?php endif; ?>
@@ -126,8 +123,8 @@ $pledgeDepositId = $isEdit ? ($pledge['depositId'] ?? 0) : $depositId;
 
                 <!-- Check Number -->
                 <div class="col-lg-3" id="checkNumberGroup">
-                    <label class="form-label" for="CheckNo"><?= gettext('Check #') ?></label>
-                    <input class="form-control" type="text" inputmode="numeric" pattern="[0-9]*" id="CheckNo" name="CheckNo" value="<?= InputUtils::escapeAttribute((string)$pledgeCheckNo) ?>">
+                    <label class="form-label" for="CheckNo"><?= gettext('Check #') ?><?php if ($requireCheckNumber): ?> <span class="text-danger">*</span><?php endif; ?></label>
+                    <input class="form-control" type="text" inputmode="numeric" pattern="[0-9]*" id="CheckNo" name="CheckNo" value="<?= InputUtils::escapeAttribute((string)$pledgeCheckNo) ?>"<?php if ($requireCheckNumber): ?> required<?php endif; ?>>
                 </div>
 
                 <!-- Deposit -->
@@ -146,6 +143,14 @@ $pledgeDepositId = $isEdit ? ($pledge['depositId'] ?? 0) : $depositId;
                     </select>
                 </div>
                 <?php else: ?>
+                <div class="col-lg-4">
+                    <label class="form-label" for="AmountBasis"><?= gettext('Amounts entered are') ?></label>
+                    <select class="form-select" id="AmountBasis" aria-describedby="amountBasisHelp">
+                        <option value="total" <?= $amountBasis === 'total' ? 'selected' : '' ?>><?= gettext('Total commitment') ?></option>
+                        <option value="installment" <?= $amountBasis === 'installment' ? 'selected' : '' ?>><?= gettext('Amount per installment') ?></option>
+                    </select>
+                    <div class="form-text" id="amountBasisHelp"><?= gettext('Existing pledges keep their recorded totals. Choose amount per installment only when entering each scheduled gift.') ?></div>
+                </div>
                 <!-- Schedule (Pledges only) -->
                 <div class="col-lg-4">
                     <label class="form-label" for="Schedule"><?= gettext('Payment Schedule') ?></label>
@@ -157,10 +162,24 @@ $pledgeDepositId = $isEdit ? ($pledge['depositId'] ?? 0) : $depositId;
                         <option value="Other"     <?= $pledgeSchedule === 'Other'     ? 'selected' : '' ?>><?= gettext('Other') ?></option>
                     </select>
                 </div>
+                <div class="col-lg-4" id="installmentDates" <?= $amountBasis === 'installment' ? '' : 'hidden' ?>>
+                    <label class="form-label" for="FirstInstallment"><?= gettext('First installment') ?></label>
+                    <input class="form-control" type="date" id="FirstInstallment" value="<?= InputUtils::escapeAttribute($firstInstallment) ?>">
+                    <label class="form-label mt-2" for="LastInstallment"><?= gettext('Last installment on or before') ?></label>
+                    <input class="form-control" type="date" id="LastInstallment" value="<?= InputUtils::escapeAttribute($lastInstallment) ?>">
+                    <div class="form-text"><?= gettext('Use dates within the selected fiscal year. Monthly and quarterly gifts use the first installment day, or the last day of shorter months.') ?></div>
+                </div>
                 <?php endif; ?>
             </div>
         </div>
     </div>
+    <?php if ($isPledge): ?>
+    <div class="alert alert-info" role="status" aria-live="polite">
+        <strong><?= gettext('Full commitment') ?>: <span id="commitmentTotal">—</span></strong>
+        <span id="installmentPreview"></span>
+        <div class="small"><?= gettext('Reports and reminders compare this full-period commitment with giving. The remaining balance is not an overdue installment calculation.') ?></div>
+    </div>
+    <?php endif; ?>
 
     <!-- Fund Allocation Card -->
     <div class="card mb-3">
@@ -177,11 +196,11 @@ $pledgeDepositId = $isEdit ? ($pledge['depositId'] ?? 0) : $depositId;
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
-                <table class="table table-vcenter mb-0" id="fundTable">
+                <table class="table table-vcenter mb-0 pledge-fund-table" id="fundTable">
                     <thead>
                         <tr>
                             <th><?= gettext('Fund') ?> <span class="text-danger">*</span></th>
-                            <th><?= gettext('Amount ($)') ?> <span class="text-danger">*</span></th>
+                            <th><span id="allocationAmountLabel"><?= $isPledge ? gettext('Commitment amount') : gettext('Amount ($)') ?></span> <span class="text-danger">*</span></th>
                             <?php if ($enableNonDeductible): ?>
                             <th><?= gettext('Non-Deductible ($)') ?></th>
                             <?php endif; ?>
@@ -211,13 +230,13 @@ $pledgeDepositId = $isEdit ? ($pledge['depositId'] ?? 0) : $depositId;
                             <td>
                                 <input type="number" class="form-control fund-amount" name="funds[][amount]"
                                     step="0.01" min="0" max="999999.99"
-                                    value="<?= number_format((float) $f['amount'], 2, '.', '') ?>" required>
+                                    value="<?= number_format((float) $f['inputAmount'], 2, '.', '') ?>" required>
                             </td>
                             <?php if ($enableNonDeductible): ?>
                             <td>
                                 <input type="number" class="form-control fund-nondeductible" name="funds[][nonDeductible]"
                                     step="0.01" min="0" max="999999.99"
-                                    value="<?= number_format((float) $f['nonDeductible'], 2, '.', '') ?>">
+                                    value="<?= number_format((float) $f['inputNonDeductible'], 2, '.', '') ?>">
                             </td>
                             <?php endif; ?>
                             <td>
@@ -287,15 +306,16 @@ $pledgeDepositId = $isEdit ? ($pledge['depositId'] ?? 0) : $depositId;
 
     <!-- Action Buttons -->
     <div class="card mb-3">
-        <div class="card-body d-flex gap-2">
-            <button type="button" class="btn btn-primary" id="savePledgeBtn">
+        <div class="card-body d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-primary" id="savePledgeBtn"<?= $isEdit ? ' aria-keyshortcuts="Control+Enter Meta+Enter"' : '' ?>>
                 <i class="fa-solid fa-floppy-disk me-1"></i><?= gettext('Save') ?>
             </button>
             <?php if (!$isEdit): ?>
-            <button type="button" class="btn btn-success" id="saveAndAddBtn">
+            <button type="button" class="btn btn-success" id="saveAndAddBtn" aria-keyshortcuts="Control+Enter Meta+Enter">
                 <i class="fa-solid fa-plus me-1"></i><?= gettext('Save and Add Another') ?>
             </button>
             <?php endif; ?>
+            <small class="text-body-secondary align-self-center d-none" id="saveShortcutHint"><kbd class="shortcut-mod">Ctrl</kbd>+<kbd>Enter</kbd></small>
             <a href="<?= InputUtils::escapeAttribute($linkBackTarget) ?>" class="btn btn-secondary">
                 <i class="fa-solid fa-xmark me-1"></i><?= gettext('Cancel') ?>
             </a>
@@ -343,309 +363,7 @@ $pledgeDepositId = $isEdit ? ($pledge['depositId'] ?? 0) : $depositId;
     </tr>
 </template>
 
-<script nonce="<?= SystemURLs::getCSPNonce() ?>">
-(function () {
-    'use strict';
-
-    const ROOT = window.CRM.root;
-    const GROUP_KEY = <?= InputUtils::jsonEncodeForScript($groupKey) ?>;
-    const PLEDGE_TYPE = <?= InputUtils::jsonEncodeForScript($type) ?>;
-    const FY_MONTH    = <?= (int) SystemConfig::getIntValue('iFYMonth') ?>;
-    const LINK_BACK_RAW = <?= InputUtils::jsonEncodeForScript($linkBack) ?>;
-    const LINK_BACK_TARGET = <?= InputUtils::jsonEncodeForScript($linkBack !== '' ? $linkBackTarget : '') ?>;
-
-    // ---- Toast helper ----
-    function showToast(message, isError) {
-        const toastEl = document.getElementById('pledge-toast');
-        const bodyEl  = document.getElementById('pledge-toast-body');
-        toastEl.classList.remove('bg-success', 'bg-danger');
-        toastEl.classList.add(isError ? 'bg-danger' : 'bg-success');
-        bodyEl.textContent = message;
-        const toast = new bootstrap.Toast(toastEl, { delay: 4000 });
-        toast.show();
-    }
-
-    // ---- Family TomSelect ----
-    const familyNameEl = document.getElementById('FamilyName');
-    if (familyNameEl && !familyNameEl.tomselect) {
-        new TomSelect(familyNameEl, {
-            valueField: 'id',
-            labelField: 'text',
-            searchField: 'text',
-            load: function (query, callback) {
-                if (query.length < 2) return callback();
-                fetch(ROOT + '/api/families/search/' + encodeURIComponent(query))
-                    .then(function (res) { return res.json(); })
-                    .then(function (data) {
-                        var families = data && data.Families ? data.Families : [];
-                        callback(families.map(function (obj) {
-                            return { id: String(obj.Id), text: obj.displayName };
-                        }));
-                    })
-                    .catch(function () { callback(); });
-            },
-            onChange: function (value) {
-                document.getElementById('FamilyID').value = value;
-            }
-        });
-    }
-
-    // ---- Fund total calculation ----
-    function recalcTotal() {
-        let total = 0;
-        document.querySelectorAll('.fund-amount').forEach(function (input) {
-            const v = parseFloat(input.value);
-            if (!isNaN(v) && v > 0) total += v;
-        });
-        document.getElementById('fundTotal').textContent = total.toFixed(2);
-    }
-
-    document.addEventListener('input', function (e) {
-        if (e.target.classList.contains('fund-amount')) recalcTotal();
-    });
-
-    // ---- Add fund row ----
-    document.getElementById('addFundRow').addEventListener('click', function () {
-        const tmpl = document.getElementById('fundRowTemplate');
-        const clone = tmpl.content.cloneNode(true);
-        document.getElementById('fundRows').appendChild(clone);
-        recalcTotal();
-    });
-
-    // ---- Remove fund row ----
-    document.getElementById('fundRows').addEventListener('click', function (e) {
-        const btn = e.target.closest('.remove-fund-row');
-        if (!btn) return;
-        const rows = document.querySelectorAll('.fund-row');
-        if (rows.length <= 1) {
-            showToast(<?= InputUtils::jsonEncodeForScript(gettext('At least one fund allocation is required')) ?>, true);
-            return;
-        }
-        btn.closest('tr').remove();
-        recalcTotal();
-    });
-
-    // ---- Payment method toggle for check # field ----
-    const methodEl = document.getElementById('Method');
-    const checkGroup = document.getElementById('checkNumberGroup');
-    if (methodEl && checkGroup) {
-        function toggleCheckGroup() {
-            if (methodEl.value === 'CHECK') {
-                checkGroup.style.display = '';
-            } else {
-                checkGroup.style.display = 'none';
-                document.getElementById('CheckNo').value = '';
-            }
-        }
-        methodEl.addEventListener('change', toggleCheckGroup);
-        toggleCheckGroup();
-    }
-
-    // ---- Date → auto-resolve FYID (client-side, mirrors FiscalYearUtils::calculateFiscalYearId) ----
-    const dateEl = document.getElementById('Date');
-    const fyEl   = document.getElementById('FYID');
-
-    function computeFyId(dateStr) {
-        const parts = dateStr.split('-');
-        if (parts.length < 3) { return null; }
-        const year  = parseInt(parts[0], 10);
-        const month = parseInt(parts[1], 10);
-        if (isNaN(year) || isNaN(month)) { return null; }
-        let fyid = year - 1996;
-        if (month >= FY_MONTH && FY_MONTH > 1) { fyid += 1; }
-        return fyid > 0 ? fyid : null;
-    }
-
-    if (dateEl && fyEl) {
-        dateEl.addEventListener('change', function () {
-            const fyid = computeFyId(this.value);
-            if (fyid !== null) {
-                fyEl.value = String(fyid);
-            }
-        });
-    }
-
-    // ---- Collect form data for API submission ----
-    function collectPayload() {
-        const familyId = parseInt(document.getElementById('FamilyID').value, 10);
-        const date     = document.getElementById('Date').value;
-        const fyid     = parseInt(fyEl ? fyEl.value : '0', 10);
-        const methodEl2 = document.getElementById('Method');
-        // Pledges have no Method dropdown; default to CASH so genGroupKey never receives null iCheckNo
-        const method   = methodEl2 ? methodEl2.value : (PLEDGE_TYPE === 'Pledge' ? 'CASH' : 'CHECK');
-        const checkEl  = document.getElementById('CheckNo');
-        const checkNo  = checkEl ? checkEl.value : '';
-        const depEl    = document.getElementById('DepositID');
-        const depId    = depEl ? parseInt(depEl.value, 10) : 0;
-        const schedEl  = document.getElementById('Schedule');
-        const schedule = schedEl ? schedEl.value : 'Once';
-
-        if (!familyId) {
-            showToast(<?= InputUtils::jsonEncodeForScript(gettext('Please select a family')) ?>, true);
-            return null;
-        }
-        if (!date) {
-            showToast(<?= InputUtils::jsonEncodeForScript(gettext('Please enter a date')) ?>, true);
-            return null;
-        }
-
-        // Build FundSplit array
-        const fundRows = document.querySelectorAll('.fund-row');
-        const fundSplit = [];
-        let hasAmount = false;
-        let validationError = null;
-
-        fundRows.forEach(function (row) {
-            const fundSelect = row.querySelector('.fund-select');
-            const amountInput = row.querySelector('.fund-amount');
-            const ndInput    = row.querySelector('.fund-nondeductible');
-            const commentInput = row.querySelector('.fund-comment');
-
-            const fundId = fundSelect ? fundSelect.value : '';
-            const amount = parseFloat(amountInput ? amountInput.value : '0') || 0;
-            const nd     = parseFloat(ndInput ? ndInput.value : '0') || 0;
-            const comment = commentInput ? commentInput.value : '';
-
-            if (!fundId || fundId === '') {
-                validationError = <?= InputUtils::jsonEncodeForScript(gettext('Please select a fund for all rows')) ?>;
-                return;
-            }
-            if (amount > 999999.99) {
-                validationError = <?= InputUtils::jsonEncodeForScript(gettext('Amount exceeds maximum allowed (999999.99)')) ?>;
-                return;
-            }
-            if (nd > amount) {
-                validationError = <?= InputUtils::jsonEncodeForScript(gettext("Non-deductible amount can't exceed fund amount")) ?>;
-                return;
-            }
-            if (amount > 0) hasAmount = true;
-
-            fundSplit.push({
-                FundID: fundId,
-                Amount: amount,
-                NonDeductible: nd,
-                Comment: comment
-            });
-        });
-
-        if (validationError) {
-            showToast(validationError, true);
-            return null;
-        }
-        if (!hasAmount) {
-            showToast(<?= InputUtils::jsonEncodeForScript(gettext('At least one fund must have a non-zero amount')) ?>, true);
-            return null;
-        }
-
-        return {
-            FamilyID:  familyId,
-            Date:      date,
-            FYID:      fyid,
-            type:      PLEDGE_TYPE,
-            iMethod:   method,
-            iCheckNo:  checkNo || null,
-            DepositID: depId || null,
-            schedule:  schedule,
-            FundSplit: JSON.stringify(fundSplit),
-            tScanString: ''
-        };
-    }
-
-    // ---- Save (POST /api/payments/pledges) ----
-    async function savePledge(redirectAfter) {
-        const payload = collectPayload();
-        if (!payload) return;
-
-        try {
-            const isEditMode = !!GROUP_KEY;
-            const url = isEditMode
-                ? ROOT + '/api/payments/' + encodeURIComponent(GROUP_KEY)
-                : ROOT + '/api/payments/pledges';
-            const res = await fetch(url, {
-                method: isEditMode ? 'PUT' : 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-            const data = await res.json().catch(function () { return {}; });
-
-            if (!res.ok) {
-                const msg = (data && (data.error || data.message)) || <?= InputUtils::jsonEncodeForScript(gettext('Save failed')) ?>;
-                showToast(msg, true);
-                return;
-            }
-
-            showToast(<?= InputUtils::jsonEncodeForScript(gettext('Saved successfully')) ?>, false);
-
-            if (redirectAfter === 'new') {
-                setTimeout(function () {
-                    var newUrl = ROOT + '/finance/pledge/new?type=' + encodeURIComponent(PLEDGE_TYPE);
-                    var depEl = document.getElementById('DepositID');
-                    var currentDepId = depEl ? parseInt(depEl.value, 10) : 0;
-                    if (currentDepId) newUrl += '&depositId=' + encodeURIComponent(currentDepId);
-                    if (LINK_BACK_RAW) newUrl += '&linkBack=' + encodeURIComponent(LINK_BACK_RAW);
-                    window.location.href = newUrl;
-                }, 800);
-            } else if (LINK_BACK_TARGET) {
-                setTimeout(function () {
-                    window.location.href = LINK_BACK_TARGET;
-                }, 800);
-            } else if (data && data.groupKey) {
-                setTimeout(function () {
-                    window.location.href = ROOT + '/finance/pledge/' + encodeURIComponent(data.groupKey);
-                }, 800);
-            } else {
-                setTimeout(function () {
-                    window.location.href = ROOT + '/finance/';
-                }, 800);
-            }
-        } catch (err) {
-            showToast(<?= InputUtils::jsonEncodeForScript(gettext('Network error, please try again')) ?>, true);
-        }
-    }
-
-    document.getElementById('savePledgeBtn').addEventListener('click', function () {
-        savePledge('view');
-    });
-
-    const saveAndAddBtn = document.getElementById('saveAndAddBtn');
-    if (saveAndAddBtn) {
-        saveAndAddBtn.addEventListener('click', function () {
-            savePledge('new');
-        });
-    }
-
-    // ---- Delete ----
-    const deleteBtn = document.getElementById('deletePledgeBtn');
-    if (deleteBtn && GROUP_KEY) {
-        deleteBtn.addEventListener('click', async function () {
-            const confirmMsg = PLEDGE_TYPE === 'Pledge'
-                ? <?= InputUtils::jsonEncodeForScript(gettext('Are you sure you want to permanently delete this pledge record?')) ?>
-                : <?= InputUtils::jsonEncodeForScript(gettext('Are you sure you want to permanently delete this payment record?')) ?>;
-            if (!confirm(confirmMsg)) return;
-
-            try {
-                const res = await fetch(ROOT + '/api/payments/' + encodeURIComponent(GROUP_KEY), {
-                    method: 'DELETE'
-                });
-                if (res.ok) {
-                    showToast(<?= InputUtils::jsonEncodeForScript(gettext('Deleted successfully')) ?>, false);
-                    setTimeout(function () {
-                        window.location.href = LINK_BACK_TARGET || (ROOT + '/finance/');
-                    }, 800);
-                } else {
-                    const data = await res.json().catch(function () { return {}; });
-                    const msg = (data && (data.error || data.message)) || <?= InputUtils::jsonEncodeForScript(gettext('Delete failed')) ?>;
-                    showToast(msg, true);
-                }
-            } catch (err) {
-                showToast(<?= InputUtils::jsonEncodeForScript(gettext('Network error, please try again')) ?>, true);
-            }
-        });
-    }
-
-    // Initial total calculation
-    recalcTotal();
-}());
-</script>
+<script nonce="<?= SystemURLs::getCSPNonce() ?>">window.CRM.pledgeEditor = <?= InputUtils::jsonEncodeForScript(['groupKey' => $groupKey, 'type' => $type, 'linkBack' => $linkBack, 'linkBackTarget' => $linkBack !== '' ? $linkBackTarget : '', 'requireCheckNumber' => $requireCheckNumber]) ?>;</script>
+<script src="<?= SystemURLs::assetVersioned('/skin/v2/finance-pledge-editor.min.js') ?>" nonce="<?= SystemURLs::getCSPNonce() ?>"></script>
 
 <?php require SystemURLs::getDocumentRoot() . '/Include/Footer.php'; ?>

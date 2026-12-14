@@ -2,7 +2,11 @@
 
 namespace ChurchCRM\Service;
 
+use ChurchCRM\Authentication\AuthenticationManager;
+use ChurchCRM\model\ChurchCRM\Calendar;
+use ChurchCRM\model\ChurchCRM\CalendarQuery;
 use ChurchCRM\model\ChurchCRM\Deposit;
+use ChurchCRM\model\ChurchCRM\DonatedItem;
 use ChurchCRM\model\ChurchCRM\DonationFund;
 use ChurchCRM\model\ChurchCRM\DonationFundQuery;
 use ChurchCRM\model\ChurchCRM\Event;
@@ -10,21 +14,53 @@ use ChurchCRM\model\ChurchCRM\EventAttendQuery;
 use ChurchCRM\model\ChurchCRM\EventType;
 use ChurchCRM\model\ChurchCRM\EventTypeQuery;
 use ChurchCRM\model\ChurchCRM\Family;
+use ChurchCRM\model\ChurchCRM\FamilyQuery;
+use ChurchCRM\model\ChurchCRM\NoteQuery;
+use ChurchCRM\model\ChurchCRM\PersonQuery;
 use ChurchCRM\model\ChurchCRM\FundRaiser;
 use ChurchCRM\model\ChurchCRM\Group;
 use ChurchCRM\model\ChurchCRM\GroupQuery;
 use ChurchCRM\model\ChurchCRM\ListOption;
 use ChurchCRM\model\ChurchCRM\ListOptionQuery;
+use ChurchCRM\model\ChurchCRM\Multibuy;
 use ChurchCRM\model\ChurchCRM\Note;
+use ChurchCRM\model\ChurchCRM\PaddleNum;
 use ChurchCRM\model\ChurchCRM\Person;
 use ChurchCRM\model\ChurchCRM\Person2group2roleP2g2r;
 use ChurchCRM\model\ChurchCRM\Person2group2roleP2g2rQuery;
 use ChurchCRM\model\ChurchCRM\Pledge;
+use ChurchCRM\Utils\FiscalYearUtils;
+use ChurchCRM\model\ChurchCRM\User;
+use ChurchCRM\model\ChurchCRM\VolunteerAssignment;
+use ChurchCRM\model\ChurchCRM\VolunteerAssignmentQuery;
+use ChurchCRM\model\ChurchCRM\VolunteerMinistry;
+use ChurchCRM\model\ChurchCRM\VolunteerMinistryQuery;
+use ChurchCRM\model\ChurchCRM\VolunteerNotification;
+use ChurchCRM\model\ChurchCRM\VolunteerNotificationQuery;
+use ChurchCRM\model\ChurchCRM\VolunteerOccurrence;
+use ChurchCRM\model\ChurchCRM\VolunteerOccurrenceQuery;
+use ChurchCRM\model\ChurchCRM\VolunteerPosition;
+use ChurchCRM\model\ChurchCRM\VolunteerPositionQuery;
+use ChurchCRM\model\ChurchCRM\VolunteerResponse;
+use ChurchCRM\model\ChurchCRM\VolunteerSchedule;
+use ChurchCRM\model\ChurchCRM\VolunteerScheduleQuery;
+use ChurchCRM\model\ChurchCRM\VolunteerScope;
+use ChurchCRM\model\ChurchCRM\VolunteerTeam;
+use ChurchCRM\model\ChurchCRM\Map\VolunteerMinistryTableMap;
+use ChurchCRM\Portal\PortalCalendarService;
+use ChurchCRM\Utils\DateTimeUtils;
 use ChurchCRM\Utils\LoggerUtils;
+use ChurchCRM\Volunteer\Service\VolunteerAssignmentService;
+use ChurchCRM\Volunteer\Service\VolunteerEventService;
+use ChurchCRM\Volunteer\Service\VolunteerMinistryService;
+use ChurchCRM\Volunteer\Service\VolunteerNotificationService;
+use ChurchCRM\Volunteer\Service\VolunteerQualificationService;
+use ChurchCRM\Volunteer\VolunteerException;
 use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\Utils\FileSystemUtils;
 use ChurchCRM\dto\SystemURLs;
 use DateTime;
+use DateTimeImmutable;
 use Exception;
 use JsonException;
 use Propel\Runtime\ActiveQuery\Criteria;
@@ -33,6 +69,10 @@ use Propel\Runtime\Propel;
 class DemoDataService
 {
     private const DATA_PATH = __DIR__ . '/../../admin/demo';
+
+    private const DEMO_TOGGLES = ['bEnabledSundaySchool', 'bEnabledFinance', 'bEnabledEvents', 'bEnabledFundraiser', 'bPortalShowVolunteer'];
+
+    private const DEMO_NOTIFICATION_REASON = 'demo data import';
 
     private array $importResult = [
         'success' => false,
@@ -50,6 +90,13 @@ class DemoDataService
             'pledges' => 0,
             'deposits' => 0,
             'payments' => 0,
+            'calendars' => 0,
+            'ministries' => 0,
+            'teams' => 0,
+            'positions' => 0,
+            'schedules' => 0,
+            'occurrences' => 0,
+            'assignments' => 0,
         ],
         'warnings' => [],
         'errors' => [],
@@ -63,6 +110,8 @@ class DemoDataService
     private array $groupNameToId = [];
     /** @var array<string,int> family contact email (lowercase) → family DB id */
     private array $familyEmailToId = [];
+    /** @var array<string,int> person email (lowercase) → person DB id */
+    private array $personEmailToId = [];
     private $logger;
 
     public function __construct()
@@ -70,31 +119,27 @@ class DemoDataService
         $this->logger = LoggerUtils::getAppLogger();
     }
 
-    public function importDemoData(bool $includeFinancial = false, bool $includeEvents = false, bool $includeSundaySchool = false): array
+    public function importDemoData(bool $force = false): array
     {
         $this->importResult['startTime'] = microtime(true);
 
         try {
-            $this->logger->info('Demo data import started', [
-                'includeFinancial' => $includeFinancial,
-                'includeEvents' => $includeEvents,
-                'includeSundaySchool' => $includeSundaySchool
-            ]);
+            $this->logger->info('Demo data import started');
 
             // Load demo system configuration (if present) before importing data
-            $this->importSystemConfig($includeSundaySchool, $includeFinancial);
+            $this->importSystemConfig();
+            SystemConfig::setValue('sInstallDataProfile', 'demo');
+
+            VolunteerEventService::addOtherEventType();
 
             $emailMap = $this->importCongregation();
+            $this->personEmailToId = $emailMap;
 
-            $this->importGroups($includeSundaySchool, $emailMap);
-
-            if ($includeEvents) {
-                $this->importEvents();
-            }
-
-            if ($includeFinancial) {
-                $this->importFinancial();
-            }
+            $this->importGroups($emailMap);
+            $this->importEvents($this->importCalendars());
+            $this->importVolunteers($emailMap);
+            $this->importFinancial();
+            $this->spreadDashboardActivity();
 
             $this->importResult['success'] = true;
             $this->importResult['endTime'] = microtime(true);
@@ -137,9 +182,11 @@ class DemoDataService
 
     /**
      * Load `config.json` from the demo data path and write values into SystemConfig.
-     * The `bEnabledSundaySchool` value will be set according to the flag passed to the API.
+     * Every module in DEMO_TOGGLES is switched on so an evaluator sees the whole product.
+     * Demo mode also turns on usage statistics (config.json);
+     * the import dialog says so, and Start Fresh resets it with every other setting.
      */
-    private function importSystemConfig(bool $includeSundaySchool, bool $includeFinancial): void
+    private function importSystemConfig(): void
     {
         $logger = LoggerUtils::getAppLogger();
         $filePath = self::DATA_PATH . '/config.json';
@@ -149,7 +196,7 @@ class DemoDataService
         }
 
         try {
-            $json = json_decode(file_get_contents($filePath), true, 512, JSON_THROW_ON_ERROR);
+            $json = json_decode(file_get_contents($filePath), true, 512);
         } catch (JsonException $e) {
             $this->addWarning('Demo config.json parse failed', ['error' => $e->getMessage()]);
             $logger->error('Demo config.json parse failed', ['error' => $e->getMessage(), 'file' => $filePath]);
@@ -163,8 +210,8 @@ class DemoDataService
         }
 
         foreach ($json as $key => $value) {
-            // Skip bEnabledSundaySchool and bEnabledFinance here; we'll set them explicitly from the API flags
-            if ($key === 'bEnabledSundaySchool' || $key === 'bEnabledFinance') {
+            // The toggles in DEMO_TOGGLES are switched on below.
+            if (in_array($key, self::DEMO_TOGGLES, true)) {
                 continue;
             }
 
@@ -176,19 +223,13 @@ class DemoDataService
             }
         }
 
-        // Ensure the Sunday School and Finance feature toggles are set according to the API flags
-        try {
-            SystemConfig::setValue('bEnabledSundaySchool', $includeSundaySchool ? '1' : '0');
-        } catch (Exception $e) {
-            $this->addWarning('Failed to set bEnabledSundaySchool from API flag', ['error' => $e->getMessage()]);
-            $logger->warning('Failed to set bEnabledSundaySchool from API flag', ['error' => $e->getMessage()]);
-        }
-
-        try {
-            SystemConfig::setValue('bEnabledFinance', $includeFinancial ? '1' : '0');
-        } catch (Exception $e) {
-            $this->addWarning('Failed to set bEnabledFinance from API flag', ['error' => $e->getMessage()]);
-            $logger->warning('Failed to set bEnabledFinance from API flag', ['error' => $e->getMessage()]);
+        foreach (self::DEMO_TOGGLES as $toggle) {
+            try {
+                SystemConfig::setValue($toggle, '1');
+            } catch (Exception $e) {
+                $this->addWarning("Failed to enable {$toggle}", ['error' => $e->getMessage()]);
+                $logger->warning("Failed to enable {$toggle}", ['error' => $e->getMessage()]);
+            }
         }
 
         $logger->info('Demo system config import complete', ['file' => $filePath]);
@@ -205,7 +246,7 @@ class DemoDataService
 
         $filePath = self::DATA_PATH . '/people.json';
         try {
-            $json = json_decode(file_get_contents($filePath), true, 512, JSON_THROW_ON_ERROR);
+            $json = json_decode(file_get_contents($filePath), true, 512);
         } catch (JsonException $e) {
             $msg = 'Invalid demo JSON: ' . $e->getMessage();
             $this->addWarning($msg, ['exception' => $e->getMessage()]);
@@ -248,6 +289,17 @@ class DemoDataService
                 $family->setZip($addr['zip'] ?? null);
                 $family->setCountry($addr['country'] ?? null);
 
+                $second = $famData['secondAddress'] ?? [];
+                if (!empty($second['line1'])) {
+                    $family->setSecondAddress1($second['line1']);
+                    $family->setSecondAddress2($second['line2'] ?? null);
+                    $family->setSecondCity($second['city'] ?? null);
+                    $family->setSecondState($second['state'] ?? null);
+                    $family->setSecondZip($second['zip'] ?? null);
+                    $family->setSecondCountry($second['country'] ?? null);
+                    $family->setSecondIsMailing(!empty($second['isMailing']));
+                }
+
                 // If demo JSON provides lat/lng, use them to set family's location
                 if (isset($addr['latitude']) || isset($addr['lat']) || isset($addr['longitude']) || isset($addr['lng'])) {
                     $lat = $addr['latitude'] ?? $addr['lat'] ?? null;
@@ -272,7 +324,6 @@ class DemoDataService
                 $contact = $famData['contact'] ?? [];
                 $phone = $contact['phone'] ?? [];
                 $family->setHomePhone($phone['home'] ?? null);
-                $family->setEmail($contact['email'] ?? null);
 
                 // Override first family's wedding date to today, otherwise use JSON data
                 if ($familyIndex === 0) {
@@ -309,15 +360,20 @@ class DemoDataService
 
                 $family->setSendNewsletter((isset($famData['sendNewsletter']) && $famData['sendNewsletter']) ? 'TRUE' : 'FALSE');
                 $familySelfRegistered = !empty($famData['selfRegistered']);
+                $familyNeedsReview = $familySelfRegistered && ($famData['needsReview'] ?? true);
                 if ($familySelfRegistered) {
                     $family->setEnteredBy(Person::SELF_REGISTER);
+                    $family->setNeedsReview($familyNeedsReview);
+                }
+                if (($famData['active'] ?? true) === false) {
+                    $family->setDateDeactivated($today);
                 }
                 $family->save();
 
                 $this->familyMap[$family->getId()] = $family;
                 $this->importResult['imported']['families']++;
 
-                // Build family-email → family-id map for financial data import
+                // contact.email in people.json only links the family to finance.json; families have no email.
                 $contactEmail = strtolower(trim($contact['email'] ?? ''));
                 if ($contactEmail !== '') {
                     $this->familyEmailToId[$contactEmail] = $family->getId();
@@ -373,7 +429,10 @@ class DemoDataService
                         }
                         if ($familySelfRegistered) {
                             $person->setEnteredBy(Person::SELF_REGISTER);
+                            $person->setNeedsReview($familyNeedsReview);
                         }
+                        $this->applyDemoPersonStatus($person, $m, $today);
+                        $this->applyDemoGrade($person, $today);
                         $person->save();
                         $this->personMap[$person->getId()] = $person;
                         $this->importResult['imported']['people']++;
@@ -490,7 +549,10 @@ class DemoDataService
                 }
                 if (!empty($m['selfRegistered'])) {
                     $person->setEnteredBy(Person::SELF_REGISTER);
+                    $person->setNeedsReview($m['needsReview'] ?? true);
                 }
+                $this->applyDemoPersonStatus($person, $m, $today);
+                $this->applyDemoGrade($person, $today);
                 $person->save();
                 $this->personMap[$person->getId()] = $person;
                 $this->importResult['imported']['people']++;
@@ -542,11 +604,104 @@ class DemoDataService
     }
 
     /**
+     * A demo child's grade is the level for their age at the start of this school
+     * year (taken as September 1), so the demo stays right as the years pass.
+     */
+    /**
+     * Spreads dates around today so every People dashboard range (7 days to 6 months) has
+     * new and edited records, birthdays, anniversaries, notes and pending self-registrations.
+     */
+    private function spreadDashboardActivity(): void
+    {
+        $day = static fn (int $offset): DateTimeImmutable => (new DateTimeImmutable('today'))->modify(sprintf('%+d days', $offset));
+        $stamp = static fn (DateTimeImmutable $d): string => $d->format('Y-m-d') . ' ' . sprintf('%02d:%02d:00', 8 + ($d->format('j') % 9), ($d->format('n') * 7) % 60);
+
+        $families = FamilyQuery::create()->filterByDateDeactivated(null)->orderById()->find()->getPrimaryKeys(false);
+        foreach ([1, 2, 4, 6, 9, 13, 19, 26, 40, 70] as $i => $ago) {
+            if (isset($families[$i])) {
+                FamilyQuery::create()->filterById($families[$i])->update([
+                    'DateEntered' => $stamp($day(-$ago)),
+                    'DateLastEdited' => $stamp($day(-max(0, $ago - 1 - $i % 3))),
+                ]);
+            }
+        }
+        foreach (array_slice($families, 0, 3) as $familyId) {
+            FamilyQuery::create()->filterById($familyId)->update(['EnteredBy' => Person::SELF_REGISTER, 'NeedsReview' => true]);
+        }
+        foreach ([-4, -1, 2, 5, 9, 15, 24, 38, 55, 80] as $i => $offset) {
+            if (isset($families[$i + 3])) {
+                $date = $day($offset)->modify('-' . (3 + $i) . ' years');
+                FamilyQuery::create()->filterById($families[$i + 3])->update(['Weddingdate' => $date->format('Y-m-d')]);
+            }
+        }
+
+        $people = PersonQuery::create()->filterByDateDeactivated(null)->orderById()->find()->getPrimaryKeys(false);
+        foreach ([1, 3, 5, 8, 12, 16, 22, 29, 45, 75] as $i => $ago) {
+            if (isset($people[$i * 2])) {
+                PersonQuery::create()->filterById($people[$i * 2])->update([
+                    'DateEntered' => $stamp($day(-$ago)),
+                    'DateLastEdited' => $stamp($day(-max(0, $ago - 1 - $i % 3))),
+                ]);
+            }
+        }
+        foreach ([-5, -2, 1, 3, 6, 10, 13, 20, 27, 35, 50, 75, 100, 140] as $i => $offset) {
+            if (isset($people[$i * 3 + 1])) {
+                $date = $day($offset);
+                PersonQuery::create()->filterById($people[$i * 3 + 1])->update([
+                    'BirthMonth' => (int) $date->format('n'),
+                    'BirthDay' => (int) $date->format('j'),
+                ]);
+            }
+        }
+
+        $notes = NoteQuery::create()->filterByType('note')->orderById()->find()->getPrimaryKeys(false);
+        foreach ([0, 1, 2, 4, 6, 9, 13, 18, 25, 40, 60, 85] as $i => $ago) {
+            if (isset($notes[$i])) {
+                NoteQuery::create()->filterById($notes[$i])->update(['DateEntered' => $stamp($day(-$ago))]);
+            }
+        }
+    }
+
+    private function applyDemoGrade(Person $person, DateTime $today): void
+    {
+        if (empty($person->getBirthYear()) || empty($person->getBirthMonth()) || empty($person->getBirthDay())) {
+            return;
+        }
+        $schoolYearStart = new DateTime(((int) $today->format('n') >= 9 ? $today->format('Y') : (int) $today->format('Y') - 1) . '-09-01');
+        $birthDate = DateTime::createFromFormat('!Y-n-j', $person->getBirthYear() . '-' . $person->getBirthMonth() . '-' . $person->getBirthDay());
+        if ($birthDate === false || $birthDate > $schoolYearStart) {
+            return;
+        }
+        $level = $birthDate->diff($schoolYearStart)->y;
+        if (GradeService::isValid($level)) {
+            $person->setGradeId($level);
+        }
+    }
+
+    private function applyDemoPersonStatus(Person $person, array $m, DateTime $today): void
+    {
+        if (($m['active'] ?? true) === false) {
+            $person->setDateDeactivated($today);
+        }
+        if (!empty($m['dateDeceased'])) {
+            try {
+                $person->setDateDeceased(new DateTime($m['dateDeceased']));
+            } catch (Exception $e) {
+                $this->addWarning("Invalid dateDeceased for person '{$person->getFirstName()} {$person->getLastName()}': {$e->getMessage()}");
+                LoggerUtils::getAppLogger()->warning('Person dateDeceased parse failed', [
+                    'dateDeceased' => $m['dateDeceased'],
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+    }
+
+    /**
      * Import groups from `groups.json` placed under admin/demo and create memberships.
      * Uses Propel ORM only - no external service dependencies.
      * IMPORTANT: Only creates roles that are explicitly defined in peopleTypes. Does NOT auto-create undefined roles.
      */
-    private function importGroups(bool $includeSundaySchool, array $emailMap): void
+    private function importGroups(array $emailMap): void
     {
 
 
@@ -560,10 +715,6 @@ class DemoDataService
         foreach ($data as $groupData) {
             try {
                 $isSS = !empty($groupData['isSundaySchool']);
-                // If includeSundaySchool flag is false, skip Sunday School groups; otherwise import all groups.
-                if (!$includeSundaySchool && $isSS) {
-                    continue;
-                }
 
                 $group = new Group();
                 // Use Group convenience helpers for Sunday School to set type 4
@@ -596,11 +747,6 @@ class DemoDataService
         // IMPORTANT: Only use roles defined in the group's peopleTypes array
         foreach ($data as $groupData) {
             try {
-                $isSS = !empty($groupData['isSundaySchool']);
-                if (!$includeSundaySchool && $isSS) {
-                    continue;
-                }
-
                 $groupName = trim((string)($groupData['name'] ?? ''));
                 if ($groupName === '' || !isset($this->groupNameToId[$groupName])) {
                     $this->addWarning("Group '{$groupName}' not found in created groups, skipping memberships", ['group_name' => $groupName]);
@@ -815,12 +961,69 @@ class DemoDataService
     // Legacy membership import removed - memberships are created from `groups.json` during import.
 
     /**
+     * Import calendars.csv, reusing a church calendar of the same name, and share the rows marked `portal`.
+     *
+     * @return array<string, Calendar> calendars.csv id → calendar
+     */
+    private function importCalendars(): array
+    {
+        $filepath = self::DATA_PATH . '/calendars.csv';
+        $handle = file_exists($filepath) ? fopen($filepath, 'r') : false;
+        if ($handle === false) {
+            $this->addWarning('Calendar import skipped: could not open calendars.csv');
+
+            return [];
+        }
+
+        $header = fgetcsv($handle) ?: [];
+
+        $calendars = [];
+        $shared = [];
+        while (($row = fgetcsv($handle)) !== false) {
+            if (count($row) !== count($header)) {
+                continue;
+            }
+            $data = array_combine($header, $row);
+
+            try {
+                $calendar = CalendarQuery::create()
+                    ->filterByMinistryId(null, Criteria::ISNULL)
+                    ->findOneByName($data['name']);
+                if ($calendar === null) {
+                    $calendar = new Calendar();
+                    $calendar->setName($data['name']);
+                    $calendar->setBackgroundColor($data['background_color']);
+                    $calendar->setForegroundColor($data['foreground_color']);
+                    $calendar->save();
+                    $this->importResult['imported']['calendars']++;
+                }
+                $calendars[$data['id']] = $calendar;
+                if ($data['portal'] === 'true') {
+                    $shared[] = ['type' => PortalCalendarService::TYPE_CALENDAR, 'id' => (int) $calendar->getId()];
+                }
+            } catch (Exception $e) {
+                $this->addWarning("Calendar import failed for '{$data['name']}': {$e->getMessage()}");
+            }
+        }
+        fclose($handle);
+
+        if ($shared !== []) {
+            PortalCalendarService::setVisible($shared);
+        }
+
+        return $calendars;
+    }
+
+    /**
      * Import demo events from events.csv.
      *
      * Each CSV row becomes an Event record. The `category` column is mapped
      * to an EventType — reusing existing types by name or creating new ones.
+     * The `calendars` column pins it to calendars.csv rows by their `id`.
+     *
+     * @param array<string, Calendar> $calendars calendars.csv id → calendar
      */
-    private function importEvents(): void
+    private function importEvents(array $calendars = []): void
     {
         $filepath = self::DATA_PATH . '/events.csv';
         if (!file_exists($filepath)) {
@@ -886,6 +1089,10 @@ class DemoDataService
                     if ($offsetDays !== 0) {
                         $start->modify(($offsetDays > 0 ? '+' : '') . $offsetDays . ' days');
                     }
+                    $weekday = ucfirst(strtolower(trim($data['weekday'] ?? '')));
+                    if (in_array($weekday, ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], true)) {
+                        $start->modify('-1 day')->modify('next ' . $weekday);
+                    }
                     // Parse HH:MM:SS (or HH:MM) start time
                     $timeParts = array_pad(explode(':', $startTime), 3, '0');
                     $start->setTime((int) $timeParts[0], (int) $timeParts[1], (int) $timeParts[2]);
@@ -917,6 +1124,13 @@ class DemoDataService
                 $event->setEnd($end->format('Y-m-d H:i:s'));
                 $event->setInActive(($data['inactive'] ?? 'false') === 'true' ? 1 : 0);
                 $event->setURL($data['external_url'] ?? '');
+                foreach (array_filter(array_map('trim', explode(';', $data['calendars'] ?? ''))) as $calendarKey) {
+                    if (isset($calendars[$calendarKey])) {
+                        $event->addCalendar($calendars[$calendarKey]);
+                    } else {
+                        $this->addWarning("Event '{$event->getTitle()}': calendar '{$calendarKey}' not found — skipping");
+                    }
+                }
                 $event->save();
 
                 // Wire group links (event_audience) and seed attendance
@@ -958,8 +1172,7 @@ class DemoDataService
      *
      * For each group name, looks up the group in the in-memory map built by
      * importGroups(). Emits a warning (not an error) and skips gracefully when
-     * a group was not imported (e.g. Sunday-School group when includeSundaySchool
-     * is false).
+     * a group was not imported.
      *
      * @param string[] $groupNames Trimmed group name strings from the CSV
      */
@@ -974,7 +1187,7 @@ class DemoDataService
             $gid = $this->groupNameToId[$gname] ?? null;
             if ($gid === null) {
                 $this->addWarning(
-                    "Event '{$event->getTitle()}': linked group '{$gname}' not found — skipping (import it or enable Sunday School)"
+                    "Event '{$event->getTitle()}': linked group '{$gname}' not found — skipping (import it)"
                 );
                 continue;
             }
@@ -1061,6 +1274,275 @@ class DemoDataService
         // → they surface as "Did Not Attend" in PR #8994's IS NULL query
     }
 
+    /**
+     * Volunteer v2 sample data from volunteers.json, built through the volunteer services as the
+     * importing administrator in one transaction. An existing ministry is left as it is.
+     */
+    private function importVolunteers(array $emailMap): void
+    {
+        $data = $this->loadJsonFile('volunteers.json');
+        if ($data === null) {
+            $this->addWarning('Volunteer import skipped: volunteers.json missing or invalid');
+
+            return;
+        }
+
+        $ministries = new VolunteerMinistryService();
+        $qualifications = new VolunteerQualificationService($ministries->getAuthorizationService(), $ministries);
+        $assignments = new VolunteerAssignmentService($ministries->getAuthorizationService(), $ministries, $qualifications);
+        $countsBefore = $this->importResult['imported'];
+        $lastNotificationId = (int) VolunteerNotificationQuery::create()->select('Id')->orderById(Criteria::DESC)->findOne();
+
+        $connection = Propel::getWriteConnection(VolunteerMinistryTableMap::DATABASE_NAME);
+        $connection->beginTransaction();
+
+        try {
+            $actor = AuthenticationManager::getCurrentUser();
+            $occurrenceIds = [];
+            foreach ($data['ministries'] ?? [] as $ministryData) {
+                if (VolunteerMinistryQuery::create()->filterByName($ministryData['name'])->exists()) {
+                    continue;
+                }
+                $occurrenceIds = [
+                    ...$occurrenceIds,
+                    ...$this->importMinistry($ministryData, $emailMap, $actor, $ministries, $qualifications, $assignments),
+                ];
+            }
+            $this->silenceVolunteerNotifications($lastNotificationId, $occurrenceIds, $assignments);
+            $connection->commit();
+        } catch (\Throwable $e) {
+            $connection->rollBack();
+            $this->importResult['imported'] = $countsBefore;
+            $this->addWarning("Volunteer demo data was not imported: {$e->getMessage()}", ['exception' => $e::class]);
+        }
+    }
+
+    /**
+     * @return int[] the ids of the occurrences its schedules generated
+     */
+    private function importMinistry(
+        array $data,
+        array $emailMap,
+        User $actor,
+        VolunteerMinistryService $ministries,
+        VolunteerQualificationService $qualifications,
+        VolunteerAssignmentService $assignments
+    ): array {
+        $ministry = $ministries->createMinistry($data['name'], $data['description'] ?? null, $actor, !empty($data['sundaySchool']));
+        $ministryId = (int) $ministry->getId();
+        $this->importResult['imported']['ministries']++;
+
+        if (!empty($data['helpWanted'])) {
+            $ministries->updateMinistry($ministry, ['helpWanted' => true, 'helpWantedText' => $data['helpWantedText'] ?? null], $actor);
+        }
+        foreach ($data['coordinators'] ?? [] as $email) {
+            $this->grantVolunteerScope($ministries, $ministryId, $this->volunteerPersonId($emailMap, $email), VolunteerScope::TYPE_MINISTRY, $ministryId, $actor);
+        }
+        foreach ($data['pool'] ?? [] as $email) {
+            $ministries->addPoolMember($ministryId, $this->volunteerPersonId($emailMap, $email), $actor);
+        }
+
+        $occurrenceIds = [];
+        $firstTeam = $ministries->listTeams($ministryId)[0];
+        foreach ($data['teams'] ?? [] as $index => $teamData) {
+            $classLink = isset($teamData['class']) ? [
+                'classGroupId' => $this->groupNameToId[$teamData['class']] ?? throw new \RuntimeException("Class '{$teamData['class']}' was not imported"),
+                'importPositionName' => $teamData['teacherPosition'],
+            ] : [];
+            $team = $index === 0
+                ? $ministries->updateTeam($firstTeam, ['name' => $teamData['name'], 'description' => $teamData['description'] ?? null] + $classLink, $actor)
+                : $ministries->createTeam($ministry, $teamData['name'], $teamData['description'] ?? null, $actor, $classLink);
+            $this->importResult['imported']['teams']++;
+
+            foreach ($teamData['leaders'] ?? [] as $email) {
+                $this->grantVolunteerScope($ministries, $ministryId, $this->volunteerPersonId($emailMap, $email), VolunteerScope::TYPE_TEAM, (int) $team->getId(), $actor);
+            }
+            foreach ($teamData['positions'] ?? [] as $order => $positionData) {
+                $position = $ministries->createPosition($ministry, $team, $positionData['name'], $positionData['description'] ?? null, $order + 1, $actor, !empty($positionData['recruiting']));
+                foreach ($positionData['qualified'] ?? [] as $email) {
+                    $qualifications->grantQualification($this->volunteerPersonId($emailMap, $email), $position, $actor);
+                }
+            }
+
+            $positions = [];
+            foreach (VolunteerPositionQuery::create()->filterByTeamId((int) $team->getId())->find() as $position) {
+                $positions[$position->getName()] = $position;
+            }
+            $this->importResult['imported']['positions'] += count($positions);
+
+            foreach ($teamData['schedules'] ?? [] as $scheduleData) {
+                $occurrenceIds = [
+                    ...$occurrenceIds,
+                    ...$this->importSchedule($scheduleData, $ministry, $team, $positions, $emailMap, $actor, $assignments),
+                ];
+            }
+        }
+
+        return $occurrenceIds;
+    }
+
+    /**
+     * A schedule saved the way the schedule dialog saves one, then its planned assignments
+     * (`occurrence` counts from 1).
+     *
+     * @param array<string, VolunteerPosition> $positions the team's positions by name
+     *
+     * @return int[] the ids of its occurrences
+     */
+    private function importSchedule(
+        array $data,
+        VolunteerMinistry $ministry,
+        VolunteerTeam $team,
+        array $positions,
+        array $emailMap,
+        User $actor,
+        VolunteerAssignmentService $assignments
+    ): array {
+        $needs = [];
+        foreach ($data['needs'] as $need) {
+            $defaults = array_map(fn (array $default): array => [
+                'personId' => $this->volunteerPersonId($emailMap, $default['email']),
+                'accepted' => !empty($default['accepted']),
+            ], $need['defaults'] ?? []);
+            $needs[] = [
+                'positionId' => (int) $positions[$need['position']]->getId(),
+                'minCount' => (int) $need['min'],
+                'maxCount' => $need['max'] ?? null,
+            ] + ($defaults === [] ? [] : ['defaults' => $defaults]);
+        }
+
+        $follows = isset($data['class'])
+            ? ['linkMode' => VolunteerSchedule::LINK_MODE_CLASS, 'groupId' => $this->groupNameToId[$data['class']]]
+            : [
+                'linkMode' => VolunteerSchedule::LINK_MODE_EVENT_TYPE,
+                'eventTypeId' => (int) EventTypeQuery::create()->findOneByName($data['eventType'])?->getId(),
+                'titleFilter' => $data['title'],
+            ];
+
+        $result = $assignments->createScheduleWithOccurrences($ministry, $follows + [
+            'name' => $data['name'],
+            'teamId' => (int) $team->getId(),
+            'windowStart' => DateTimeUtils::getToday()->format('Y-m-d'),
+            'startOffsetMinutes' => (int) ($data['startOffsetMinutes'] ?? 0),
+            'endOffsetMinutes' => (int) ($data['endOffsetMinutes'] ?? 0),
+            'requirements' => $needs,
+        ], $actor);
+        $this->importResult['imported']['schedules']++;
+        $this->importResult['imported']['occurrences'] += (int) ($result['generated']['created'] ?? 0);
+        $this->importResult['imported']['assignments'] += (int) ($result['generated']['assigned'] ?? 0);
+
+        $occurrences = VolunteerOccurrenceQuery::create()
+            ->filterByScheduleId((int) $result['schedule']->getId())
+            ->orderByOccurrenceDate()
+            ->find()
+            ->getData();
+
+        foreach ($data['assignments'] ?? [] as $plan) {
+            $occurrence = $occurrences[(int) $plan['occurrence'] - 1] ?? null;
+            if ($occurrence === null) {
+                $this->addWarning("Schedule '{$data['name']}' of {$team->getName()} has no occurrence {$plan['occurrence']}; assignment skipped");
+                continue;
+            }
+
+            $occurrenceEnd = $assignments->getScheduleService()->resolveOccurrenceWindow($occurrence)['end'] ?? null;
+            if ($occurrenceEnd !== null && $occurrenceEnd < DateTimeUtils::getToday()) {
+                $this->addWarning("Schedule '{$data['name']}' of {$team->getName()} has no upcoming occurrence {$plan['occurrence']}; assignment skipped");
+                continue;
+            }
+
+            $assignment = $assignments->assign(
+                $occurrence,
+                $positions[$plan['position']],
+                $this->volunteerPersonId($emailMap, $plan['email']),
+                $actor,
+                $plan['status'] === VolunteerAssignment::STATUS_ACCEPTED ? ['status' => VolunteerAssignment::STATUS_ACCEPTED] : []
+            );
+            if ($plan['status'] === VolunteerAssignment::STATUS_DECLINED) {
+                $assignments->respond($assignment, VolunteerAssignment::STATUS_DECLINED, $actor, null, VolunteerResponse::CHANNEL_COORDINATOR);
+            }
+            $this->importResult['imported']['assignments']++;
+        }
+
+        return array_map(static fn (VolunteerOccurrence $occurrence): int => (int) $occurrence->getId(), $occurrences);
+    }
+
+    /** A coordinator or team leader is one of the ministry's volunteers, as the scopes API makes them. */
+    private function grantVolunteerScope(
+        VolunteerMinistryService $ministries,
+        int $ministryId,
+        int $personId,
+        string $scopeType,
+        int $scopeId,
+        User $actor
+    ): void {
+        $authz = $ministries->getAuthorizationService();
+        if (!$authz->canGrantScope($actor, $scopeType, $scopeId)) {
+            throw VolunteerException::forbidden(gettext('Not authorized to grant this scope'));
+        }
+        $authz->grantScope($personId, $scopeType, $scopeId, (int) $actor->getId());
+        $ministries->joinPoolGroup($ministries->requirePoolGroup($ministryId), $personId);
+    }
+
+    private function volunteerPersonId(array $emailMap, string $email): int
+    {
+        return $emailMap[strtolower($email)] ?? throw new \RuntimeException("Volunteer '{$email}' is not in people.json");
+    }
+
+    /**
+     * Demo people have real-looking addresses, so the messages the import queued, and the
+     * reminders and alerts the background jobs would queue for it, are recorded as skipped.
+     *
+     * @param int[] $occurrenceIds
+     */
+    private function silenceVolunteerNotifications(int $lastNotificationId, array $occurrenceIds, VolunteerAssignmentService $assignments): void
+    {
+        $notifications = $assignments->getNotificationService();
+        $now = DateTimeUtils::getToday();
+
+        $live = VolunteerAssignmentQuery::create()
+            ->filterByOccurrenceId($occurrenceIds, Criteria::IN)
+            ->filterByStatus(VolunteerAssignmentService::LIVE_STATUSES, Criteria::IN)
+            ->find();
+        foreach ($live as $assignment) {
+            $assignmentId = (int) $assignment->getId();
+            $personId = (int) $assignment->getPersonId();
+            $notifications->enqueue(
+                VolunteerNotificationService::TYPE_REMINDER,
+                $personId,
+                $assignmentId,
+                (int) $assignment->getOccurrenceId(),
+                $now,
+                $notifications->reminderKey($assignmentId, $personId)
+            );
+        }
+
+        $coordinators = [];
+        foreach (VolunteerScheduleQuery::create()->useVolunteerOccurrenceQuery()->filterById($occurrenceIds, Criteria::IN)->endUse()->distinct()->find() as $schedule) {
+            $recipients = $assignments->getAuthorizationService()->getCoordinatorPersonIds((int) $schedule->getMinistryId(), (int) $schedule->getTeamId());
+            foreach ($schedule->getVolunteerOccurrences() as $occurrence) {
+                $coordinators[(int) $occurrence->getId()] = $recipients;
+            }
+        }
+        foreach ($assignments->getOpenGaps($occurrenceIds) as $gap) {
+            foreach ($coordinators[$gap['occurrenceId']] ?? [] as $coordinatorId) {
+                $notifications->enqueue(
+                    VolunteerNotificationService::TYPE_GAP_ALERT,
+                    $coordinatorId,
+                    null,
+                    $gap['occurrenceId'],
+                    $now,
+                    $notifications->unfilledGapAlertKey($gap['occurrenceId'], $gap['positionId'], $coordinatorId),
+                    ['positionId' => $gap['positionId']]
+                );
+            }
+        }
+
+        VolunteerNotificationQuery::create()
+            ->filterById($lastNotificationId, Criteria::GREATER_THAN)
+            ->filterByStatus(VolunteerNotification::STATUS_PENDING)
+            ->update(['Status' => VolunteerNotification::STATUS_SKIPPED, 'LastError' => self::DEMO_NOTIFICATION_REASON]);
+    }
+
     private function loadJsonFile(string $filename): ?array
     {
         $filepath = self::DATA_PATH . '/' . $filename;
@@ -1072,7 +1554,7 @@ class DemoDataService
 
         try {
             $json = file_get_contents($filepath);
-            $data = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+            $data = json_decode($json, true, 512);
 
             if (!is_array($data)) {
                 $this->importResult['errors'][] = "Invalid JSON in file: {$filename}";
@@ -1113,7 +1595,7 @@ class DemoDataService
         $fundMap = $this->importDonationFunds($data['funds'] ?? []);
 
         // 2. Create fundraisers
-        $this->importFundRaisers($data['fundraisers'] ?? [], $prevYear, $currYear);
+        $this->importFundRaisers($data['fundraisers'] ?? [], $fundMap, $prevYear, $currYear);
 
         // 3. Create pledges for all families
         $givingFamilies = $data['giving_families'] ?? [];
@@ -1162,24 +1644,135 @@ class DemoDataService
         return $fundMap;
     }
 
-    /** @param array<array<string,mixed>> $fundraisers */
-    private function importFundRaisers(array $fundraisers, int $prevYear, int $currYear): void
+    /**
+     * @param array<array<string,mixed>> $fundraisers
+     * @param array<string,int>          $fundMap
+     */
+    private function importFundRaisers(array $fundraisers, array $fundMap, int $prevYear, int $currYear): void
     {
         foreach ($fundraisers as $fr) {
+            $title = (string) ($fr['title'] ?? 'Fundraiser');
             try {
-                $year        = ($fr['year'] ?? 'prev') === 'prev' ? $prevYear : $currYear;
-                $enteredYear = ($fr['entered_year'] ?? 'prev') === 'prev' ? $prevYear : $currYear;
-
                 $fundraiser = new FundRaiser();
-                $fundraiser->setTitle($fr['title'] ?? 'Fundraiser');
-                $fundraiser->setDate(sprintf('%04d-%02d-%02d', $year, (int)$fr['month'], (int)$fr['day']));
-                $fundraiser->setEnteredDate(sprintf('%04d-%02d-%02d', $enteredYear, (int)$fr['entered_month'], (int)$fr['entered_day']));
+                $fundraiser->setTitle($title);
+                $fundraiser->setDescription((string) ($fr['description'] ?? ''));
+                $fundraiser->setType((string) ($fr['type'] ?? 'Auction'));
+                $fundraiser->setStatus((string) ($fr['status'] ?? 'Active'));
+                $fundraiser->setDate($this->demoFundraiserDate($fr, 'date_offset_days', $prevYear, $currYear));
+                $fundraiser->setEnteredDate($this->demoFundraiserDate($fr, 'entered_offset_days', $prevYear, $currYear, true));
+                $endDate = $this->demoFundraiserEndDate($fr, $prevYear, $currYear);
+                if ($endDate !== null) {
+                    $fundraiser->setEndDate($endDate);
+                }
+                if (isset($fr['goal']) && $fr['goal'] !== '') {
+                    $fundraiser->setGoalAmount((float) $fr['goal']);
+                }
+                $fundName = (string) ($fr['fund'] ?? '');
+                if ($fundName !== '' && isset($fundMap[$fundName])) {
+                    $fundraiser->setFundId($fundMap[$fundName]);
+                }
                 $fundraiser->save();
                 $this->importResult['imported']['fundraisers']++;
+
+                foreach ($fr['paddles'] ?? [] as $paddle) {
+                    $personId = $this->demoPersonId((string) ($paddle['email'] ?? ''));
+                    if ($personId === null) {
+                        continue;
+                    }
+                    $row = new PaddleNum();
+                    $row->setPnFrId($fundraiser->getId());
+                    $row->setPnNum((int) ($paddle['number'] ?? 0));
+                    $row->setPnPerId($personId);
+                    $row->save();
+                }
+
+                $enteredOn = $fundraiser->getEnteredDate();
+                $entered = $enteredOn instanceof \DateTimeInterface ? $enteredOn->format('Y-m-d') : (string) $enteredOn;
+                foreach ($fr['items'] ?? [] as $item) {
+                    $donorId = $this->demoPersonId((string) ($item['donor'] ?? ''));
+                    if ($donorId === null) {
+                        continue;
+                    }
+                    $buyerEmail = (string) ($item['buyer'] ?? '');
+                    $buyerId = $buyerEmail === '' ? 0 : $this->demoPersonId($buyerEmail);
+                    if ($buyerId === null) {
+                        continue;
+                    }
+                    $donated = new DonatedItem();
+                    $donated->setItem((string) ($item['code'] ?? ''));
+                    $donated->setFrId($fundraiser->getId());
+                    $donated->setDonorId($donorId);
+                    $donated->setBuyerId($buyerId);
+                    $donated->setMultibuy(!empty($item['multibuy']) ? 1 : 0);
+                    $donated->setTitle((string) ($item['title'] ?? ''));
+                    $donated->setDescription((string) ($item['description'] ?? ''));
+                    $donated->setSellprice((float) ($item['sell'] ?? 0));
+                    $donated->setEstprice((float) ($item['estimate'] ?? 0));
+                    $donated->setMinimum((float) ($item['minimum'] ?? 0));
+                    $donated->setMaterialValue((float) ($item['material'] ?? 0));
+                    $donated->setEnteredby(1);
+                    $donated->setEntereddate($entered);
+                    $donated->save();
+
+                    foreach ($item['purchases'] ?? [] as $purchase) {
+                        $buyer = $this->demoPersonId((string) ($purchase['email'] ?? ''));
+                        if ($buyer === null) {
+                            continue;
+                        }
+                        $multibuy = new Multibuy();
+                        $multibuy->setMbPerId($buyer);
+                        $multibuy->setMbItemId($donated->getId());
+                        $multibuy->setMbCount((int) ($purchase['count'] ?? 1));
+                        $multibuy->save();
+                    }
+                }
             } catch (Exception $e) {
-                $this->addWarning("Fundraiser '{$fr['title']}' import failed: {$e->getMessage()}");
+                $this->addWarning("Fundraiser '{$title}' import failed: {$e->getMessage()}");
             }
         }
+    }
+
+    /** A fixed month/day in prev or curr year, or a day offset from today. */
+    private function demoFundraiserDate(array $fr, string $offsetKey, int $prevYear, int $currYear, bool $entered = false): string
+    {
+        if (isset($fr[$offsetKey])) {
+            return (new DateTimeImmutable('today'))->modify(sprintf('%+d days', (int) $fr[$offsetKey]))->format('Y-m-d');
+        }
+
+        $yearKey = $entered ? ($fr['entered_year'] ?? 'prev') : ($fr['year'] ?? 'prev');
+        $year = $yearKey === 'prev' ? $prevYear : $currYear;
+        $month = (int) ($entered ? ($fr['entered_month'] ?? 1) : ($fr['month'] ?? 1));
+        $day = (int) ($entered ? ($fr['entered_day'] ?? 1) : ($fr['day'] ?? 1));
+
+        return sprintf('%04d-%02d-%02d', $year, $month, $day);
+    }
+
+    /** @param array<string,mixed> $fr */
+    private function demoFundraiserEndDate(array $fr, int $prevYear, int $currYear): ?string
+    {
+        if (isset($fr['end_offset_days'])) {
+            return (new DateTimeImmutable('today'))->modify(sprintf('%+d days', (int) $fr['end_offset_days']))->format('Y-m-d');
+        }
+        if (!isset($fr['end_month'], $fr['end_day'])) {
+            return null;
+        }
+        $year = (($fr['year'] ?? 'prev') === 'prev') ? $prevYear : $currYear;
+
+        return sprintf('%04d-%02d-%02d', $year, (int) $fr['end_month'], (int) $fr['end_day']);
+    }
+
+    private function demoPersonId(string $email): ?int
+    {
+        $email = strtolower(trim($email));
+        if ($email === '') {
+            return null;
+        }
+        $id = $this->personEmailToId[$email] ?? null;
+        if ($id === null) {
+            $this->addWarning("Fundraiser person '{$email}' was not imported");
+        }
+
+        return $id;
     }
 
     /**
@@ -1365,21 +1958,9 @@ class DemoDataService
         };
     }
 
-    /**
-     * Compute the ChurchCRM fiscal year ID for a given calendar year and month,
-     * respecting the configured iFYMonth setting. Mirrors FiscalYearUtils logic.
-     *
-     * FYID = year − 1996, plus 1 when the given month is at or after the FY start
-     * month (and the FY does not start in January).
-     */
     private function computeFiscalYearId(int $year, int $month): int
     {
-        $fyMonth = SystemConfig::getIntValue('iFYMonth');
-        $fyId    = $year - 1996;
-        if ($month >= $fyMonth && $fyMonth > 1) {
-            $fyId += 1;
-        }
-        return $fyId;
+        return FiscalYearUtils::getFiscalYearIdForDate(sprintf('%04d-%02d-01', $year, $month));
     }
 
     /**

@@ -13,6 +13,8 @@
 import Stepper from "bs-stepper";
 import "bs-stepper/dist/css/bs-stepper.min.css";
 import { marked } from "marked";
+import { downloadBackupFile } from "./backup-download";
+import { escapeHtml } from "./utils/escape-html";
 
 // Configure marked: strip raw HTML to prevent XSS from release notes
 marked.use({
@@ -157,7 +159,7 @@ function setupBackupStep() {
 
     $button
       .prop("disabled", true)
-      .html(`<span class="spinner-border spinner-border-sm me-1"></span>${i18next.t("Creating Backup...")}`);
+      .html(`<span class="spinner-border spinner-border-sm me-1"></span>${i18next.t("Creating backup...")}`);
 
     window.CRM.AdminAPIRequest({
       method: "POST",
@@ -173,13 +175,14 @@ function setupBackupStep() {
                     <div><strong>${i18next.t("Backup Complete")}</strong></div>
                 </div>
             </div>`);
-        $resultFiles.html(`<button class="btn btn-primary" id="downloadbutton" role="button" onclick="window.UpgradeWizard.downloadBackup('${data.BackupDownloadFileName}')">
+        $resultFiles.html(`<button class="btn btn-primary" id="downloadbutton" role="button">
                 <i class="fa-solid fa-download me-1"></i>${i18next.t("Download Backup & Continue")}
             </button>`);
         $button.addClass("d-none");
         $("#skipBackup").addClass("d-none");
 
         $("#downloadbutton").click(function () {
+          downloadBackup(data.BackupDownloadFileName);
           $(this)
             .prop("disabled", true)
             .html(`<i class="fa-solid fa-check me-1"></i>${i18next.t("Downloaded")}`);
@@ -589,18 +592,6 @@ function badgeForType(type) {
 }
 
 /**
- * Minimal HTML escaping for user-supplied strings.
- */
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-/**
  * Auto-download update when the Download & Apply step is shown.
  */
 function autoDownloadUpdate() {
@@ -626,6 +617,14 @@ function autoDownloadUpdate() {
   performDownload();
 }
 
+function upgradePost(options) {
+  const token = document.querySelector('#backup-download-form input[name="csrf_token"]')?.value ?? "";
+  return window.CRM.AdminAPIRequest({
+    ...options,
+    headers: { "X-CSRF-Token": token, ...(options.headers || {}) },
+  });
+}
+
 /**
  * Perform the actual download operation, using selectedTargetVersion if set.
  */
@@ -636,8 +635,8 @@ function performDownload() {
     ? `upgrade/download-latest-release?version=${encodeURIComponent(selectedTargetVersion)}`
     : "upgrade/download-latest-release";
 
-  window.CRM.AdminAPIRequest({
-    method: "GET",
+  upgradePost({
+    method: "POST",
     path,
   })
     .done((data) => {
@@ -707,7 +706,7 @@ function setupApplyStep() {
       .prop("disabled", true)
       .html(`<span class="spinner-border spinner-border-sm me-1"></span>${i18next.t("Applying...")}`);
 
-    window.CRM.AdminAPIRequest({
+    upgradePost({
       method: "POST",
       path: "upgrade/do-upgrade",
       data: JSON.stringify({
@@ -716,6 +715,10 @@ function setupApplyStep() {
       }),
     })
       .done((_data) => {
+        if (_data.databaseUpgradePending) {
+          window.location.href = `${window.CRM.root}/external/system/db-upgrade`;
+          return;
+        }
         $spinner.removeClass("active");
 
         $applyStatus.html(`<div class="alert alert-success">
@@ -738,7 +741,7 @@ function setupApplyStep() {
             $("#upgradeRedirectCountdown strong").text(countdown);
             if (countdown <= 0) {
               clearInterval(countdownInterval);
-              window.location.href = `${window.CRM.root}/`;
+              window.location.href = `${window.CRM.root}/admin/`;
             }
           }, 1000);
         }, 1000);
@@ -775,13 +778,11 @@ function setupApplyStep() {
  * Download backup file.
  */
 function downloadBackup(filename) {
-  window.location = `${window.CRM.root}/admin/api/database/download/${filename}`;
+  downloadBackupFile(filename);
   $("#backupStatus").html(`<div class="alert alert-info">
         <i class="fa-solid fa-info-circle me-2"></i>${i18next.t("Backup Downloaded, Copy on server removed")}
     </div>`);
 }
-
-window.UpgradeWizard = { downloadBackup };
 
 /**
  * Setup refresh from GitHub button.
@@ -796,7 +797,7 @@ function setupRefreshButton() {
     $icon.removeClass("fa-arrows-rotate").addClass("fa-circle-notch fa-spin");
     $spinner.addClass("active");
 
-    window.CRM.AdminAPIRequest({
+    upgradePost({
       method: "POST",
       path: "upgrade/refresh-upgrade-info",
     })

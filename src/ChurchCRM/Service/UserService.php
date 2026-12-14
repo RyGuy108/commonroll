@@ -2,10 +2,14 @@
 
 namespace ChurchCRM\Service;
 
+use ChurchCRM\Authentication\SignInThrottle;
 use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\Emails\users\NewAccountEmail;
+use ChurchCRM\Emails\users\ResetPasswordTokenEmail;
 use ChurchCRM\model\ChurchCRM\Person;
 use ChurchCRM\model\ChurchCRM\PersonQuery;
+use ChurchCRM\model\ChurchCRM\Token;
+use ChurchCRM\model\ChurchCRM\TokenQuery;
 use ChurchCRM\model\ChurchCRM\User;
 use ChurchCRM\model\ChurchCRM\UserConfig;
 use ChurchCRM\model\ChurchCRM\UserConfigQuery;
@@ -18,6 +22,11 @@ use Propel\Runtime\Collection\ObjectCollection;
 
 class UserService
 {
+    /**
+     * Matches the usr_UserName column width in orm/schema.xml / Install.sql.
+     */
+    public const MAX_USERNAME_LENGTH = 50;
+
     /**
      * Get all users
      * @return User[]|ObjectCollection
@@ -38,20 +47,11 @@ class UserService
             ->select(['failedLogins', 'twoFactorAuthSecret'])
             ->find();
 
-        $maxFailedLogins = SystemConfig::getIntValue('iMaxFailedLogins');
         $totalUsers = $users->count();
-        $activeUsers = 0;
-        $lockedUsers = 0;
+        $lockedUsers = count($this->getLockedUsers());
         $usersWithTwoFactor = 0;
 
-        // Process results in memory to avoid multiple DB queries
         foreach ($users as $user) {
-            if ($user['failedLogins'] >= $maxFailedLogins) {
-                $lockedUsers++;
-            } else {
-                $activeUsers++;
-            }
-
             if (!empty($user['twoFactorAuthSecret'])) {
                 $usersWithTwoFactor++;
             }
@@ -59,7 +59,7 @@ class UserService
 
         return [
             'total' => $totalUsers,
-            'active' => $activeUsers,
+            'active' => $totalUsers - $lockedUsers,
             'locked' => $lockedUsers,
             'twoFactor' => $usersWithTwoFactor
         ];
@@ -82,20 +82,83 @@ class UserService
      */
     public function isUserLocked(User $user): bool
     {
-        $maxFailedLogins = SystemConfig::getIntValue('iMaxFailedLogins');
-        return $maxFailedLogins > 0 && $user->getFailedLogins() >= $maxFailedLogins;
+        return $user->isLocked();
     }
 
     /**
-     * Get users with failed login attempts
-     * @return User[]|ObjectCollection
+     * True when the person is an administrator who can sign in and no other
+     * administrator can. Such a person must not be made deceased or inactive,
+     * nor have their sign-in disabled.
      */
-    public function getLockedUsers()
+    public function isLastSignInCapableAdmin(int $personId): bool
     {
-        $maxFailedLogins = SystemConfig::getIntValue('iMaxFailedLogins');
-        return UserQuery::create()
+        $isTargetAdmin = false;
+        $otherAdmins = 0;
+
+        foreach (UserQuery::create()->filterByAdmin(true)->find() as $admin) {
+            if (!$admin->canSignIn()) {
+                continue;
+            }
+            if ($admin->getPersonId() === $personId) {
+                $isTargetAdmin = true;
+            } else {
+                $otherAdmins++;
+            }
+        }
+
+        return $isTargetAdmin && $otherAdmins === 0;
+    }
+
+    /**
+     * True when deleting this administrator's login would leave no
+     * administrator, or none who can sign in. Shared by Delete User and by
+     * deleting a person who has a login.
+     */
+    public function isLastAdmin(int $personId): bool
+    {
+        $target = UserQuery::create()->findPk($personId);
+        if ($target === null || !$target->isAdmin()) {
+            return false;
+        }
+
+        $otherAdmins = UserQuery::create()
+            ->filterByAdmin(true)
+            ->filterByPersonId($personId, Criteria::NOT_EQUAL)
+            ->count();
+
+        return $otherAdmins === 0 || $this->isLastSignInCapableAdmin($personId);
+    }
+
+    /**
+     * Why an administrator may not delete this login, or null when allowed.
+     */
+    public function getUserDeletionBlockedReason(User $target, ?User $actor): ?string
+    {
+        if ($actor !== null && (int) $actor->getId() === (int) $target->getId()) {
+            return gettext('You cannot delete your own account.');
+        }
+        if ($this->isLastAdmin((int) $target->getPersonId())) {
+            return gettext('The last administrator cannot be deleted.');
+        }
+
+        return null;
+    }
+
+    /**
+     * Users whose account is locked right now
+     * @return User[]
+     */
+    public function getLockedUsers(): array
+    {
+        $maxFailedLogins = SignInThrottle::maxFailedLogins();
+        if ($maxFailedLogins < 1) {
+            return [];
+        }
+        $candidates = UserQuery::create()
             ->filterByFailedLogins(['min' => $maxFailedLogins])
             ->find();
+
+        return array_values(array_filter($candidates->getData(), fn (User $user): bool => $user->isLocked()));
     }
 
     /**
@@ -115,20 +178,38 @@ class UserService
      */
     public function getUserSettingsConfig(): array
     {
-        // Define user-related settings that should appear in the admin panel
-        $userSettings = [
-            'iSessionTimeout',
-            'iMaxFailedLogins',
-            'bEnableLostPassword',
-            'bSendUserDeletedEmail',
-            'iMinPasswordLength',
-            'iMinPasswordChange',
-            'aDisallowedPasswords',
-            'bRequire2FA',
-            's2FAApplicationName'
+        $groups = [
+            gettext('Accounts & Sign-in') => [
+                'iSessionTimeout' => gettext('Session Timeout (seconds)'),
+                'iMaxFailedLogins' => gettext('Failed Sign-ins Before Lockout'),
+                'iLoginLockoutMinutes' => gettext('Lockout Period (minutes)'),
+                'iMaxFailedLoginsPerIP' => gettext('Failed Sign-ins per IP Address'),
+                'bSendUserDeletedEmail' => gettext('Email Users When Their Account Is Deleted'),
+            ],
+            gettext('Passwords') => [
+                'iMinPasswordLength' => gettext('Minimum Password Length'),
+                'iMinPasswordChange' => gettext('Minimum Characters Changed'),
+                'aDisallowedPasswords' => gettext('Disallowed Passwords'),
+            ],
+            gettext('Two-Factor Authentication') => [
+                'bRequire2FA' => gettext('Require Two-Factor Authentication'),
+                'i2FAGracePeriodDays' => gettext('Grace Period (days)'),
+            ],
         ];
 
-        return SystemConfig::getSettingsConfig($userSettings);
+        $settings = [];
+        foreach ($groups as $heading => $labels) {
+            $settings[] = ['name' => 'heading' . count($settings), 'type' => 'heading', 'label' => $heading];
+            foreach (SystemConfig::getSettingsConfig(array_keys($labels)) as $setting) {
+                $setting['label'] = $labels[$setting['name']];
+                if ($setting['name'] === 'i2FAGracePeriodDays') {
+                    $setting['dependsOn'] = 'bRequire2FA';
+                }
+                $settings[] = $setting;
+            }
+        }
+
+        return $settings;
     }
 
     /**
@@ -158,74 +239,38 @@ class UserService
         return $query->find();
     }
 
-    /**
-     * Derive the canonical permission flags from a POST body.
-     *
-     * The three access modes are mutually exclusive:
-     *   - admin:  Admin=1, EditSelf=0, all module perms as submitted (ignored by server for admin)
-     *   - self:   Admin=0, EditSelf=1, all module perms cleared
-     *   - custom: Admin=0, EditSelf=0, module perms as submitted
-     *
-     * An additional EditSelf-exclusivity rule (defense-in-depth, #9079) clears all
-     * module permissions when EditSelf=1 && Admin=0, regardless of what the form sent.
-     *
-     * @param array $body POST body
-     * @return array Normalized permission flags keyed by camelCase name
-     */
-    /**
-     * Resolves access mode and all permissions from the submitted form body.
-     *
-     * Mode logic (admin/editSelf) is enforced here; individual module permissions
-     * are read generically from the body and default to 0 when absent. EditSelf
-     * is exclusive — no module permissions apply when it is set (#9079).
-     */
     public function normalizeAccessMode(array $body): array
     {
-        $accessMode = $body['accessMode'] ?? 'custom';
-
-        if ($accessMode === 'admin') {
-            $admin    = 1;
-            $editSelf = 0;
-        } elseif ($accessMode === 'self') {
-            $admin    = 0;
-            $editSelf = 1;
-        } else {
-            $admin    = 0;
-            $editSelf = 0;
-        }
-
         return array_merge(
-            ['admin' => $admin, 'editSelf' => $editSelf],
-            $this->extractModulePerms($body, (bool) $editSelf)
+            ['admin' => ($body['accessMode'] ?? 'custom') === 'admin' ? 1 : 0],
+            $this->extractModulePerms($body)
         );
     }
 
     /**
      * Reads individual module permissions from the form body.
-     * All default to 0 if absent. Zeroes everything when editSelf is active
-     * because EditSelf is exclusive — no module permissions apply (#9079).
-     * Adding a new permission only requires adding it here.
+     * All default to 0 if absent. Adding a new permission only requires adding it here.
      */
-    private function extractModulePerms(array $body, bool $editSelf): array
+    private function extractModulePerms(array $body): array
     {
-        $allow = !$editSelf;
         return [
-            'addRecords'        => $allow && isset($body['AddRecords'])        ? 1 : 0,
-            'editRecords'       => $allow && isset($body['EditRecords'])       ? 1 : 0,
-            'deleteRecords'     => $allow && isset($body['DeleteRecords'])     ? 1 : 0,
-            'menuOptions'       => $allow && isset($body['MenuOptions'])       ? 1 : 0,
-            'manageGroups'      => $allow && isset($body['ManageGroups'])      ? 1 : 0,
-            'finance'           => $allow && isset($body['Finance'])           ? 1 : 0,
-            'manageFundraisers' => $allow && isset($body['ManageFundraisers']) ? 1 : 0,
-            'notes'             => $allow && isset($body['Notes'])             ? 1 : 0,
-            'addEvent'          => $allow && isset($body['AddEvent'])          ? 1 : 0,
+            'addRecords'        => isset($body['AddRecords'])        ? 1 : 0,
+            'editRecords'       => isset($body['EditRecords'])       ? 1 : 0,
+            'deleteRecords'     => isset($body['DeleteRecords'])     ? 1 : 0,
+            'manageGroups'      => isset($body['ManageGroups'])      ? 1 : 0,
+            'finance'           => isset($body['Finance'])           ? 1 : 0,
+            'manageFundraisers' => isset($body['ManageFundraisers']) ? 1 : 0,
+            'manageMinistries'  => isset($body['ManageMinistries'])  ? 1 : 0,
+            'manageMyMinistries' => isset($body['ManageMyMinistries']) ? 1 : 0,
+            'notes'             => isset($body['Notes'])             ? 1 : 0,
+            'addEvent'          => isset($body['AddEvent'])          ? 1 : 0,
         ];
     }
 
     /**
      * Create a new user account for the given person.
      *
-     * Validates username length (>= 3 chars) and uniqueness, then creates the
+     * Validates username length (3-50 chars) and uniqueness, then creates the
      * account with a random password. Sends a NewAccountEmail when email is
      * configured.
      *
@@ -233,7 +278,7 @@ class UserService
      * @param array  $perms    Normalized perms from normalizeAccessMode()
      * @param string $userName Desired login name
      * @return User The newly created user
-     * @throws \RuntimeException on validation failure (duplicate username, too short)
+     * @throws \RuntimeException on validation failure (duplicate username, too short/long)
      */
     public function createUser(int $personId, array $perms, string $userName): User
     {
@@ -251,6 +296,10 @@ class UserService
 
         if (strlen($userName) < 3) {
             throw new \RuntimeException(gettext('Login must be at least 3 characters!'));
+        }
+
+        if (strlen($userName) > self::MAX_USERNAME_LENGTH) {
+            throw new \RuntimeException(sprintf(gettext('Login must be %d characters or fewer!'), self::MAX_USERNAME_LENGTH));
         }
 
         $dupCount = UserQuery::create()
@@ -275,21 +324,20 @@ class UserService
                 ->setAddRecords($perms['addRecords'])
                 ->setEditRecords($perms['editRecords'])
                 ->setDeleteRecords($perms['deleteRecords'])
-                ->setMenuOptions($perms['menuOptions'])
                 ->setManageGroups($perms['manageGroups'])
                 ->setFinance($perms['finance'])
                 ->setManageFundraisers($perms['manageFundraisers'])
+                ->setManageMinistries($perms['manageMinistries'])
+                ->setManageMyMinistries($perms['manageMyMinistries'])
                 ->setNotes($perms['notes'])
                 ->setAdmin($perms['admin'])
                 ->setDefaultFY($defaultFY)
-                ->setUserName($userName)
-                ->setEditSelf($perms['editSelf']);
+                ->setUserName($userName);
             $newUser->updatePassword($rawPassword);
             $newUser->save();
             // Always write an explicit TRUE/FALSE bAddEvent row for the new user
             // so they never silently inherit the shared default (peronId=0) value.
             $this->saveAddEventPermission($personId, (bool) ($perms['addEvent'] ?? false));
-            $newUser->createTimeLineNote('created');
             $con->commit();
         } catch (\Throwable $e) {
             $con->rollBack();
@@ -366,6 +414,10 @@ class UserService
             throw new \RuntimeException(gettext('Login must be at least 3 characters!'));
         }
 
+        if (strlen($userName) > self::MAX_USERNAME_LENGTH) {
+            throw new \RuntimeException(sprintf(gettext('Login must be %d characters or fewer!'), self::MAX_USERNAME_LENGTH));
+        }
+
         $dupCount = UserQuery::create()
             ->filterByUserName($userName)
             ->filterByPersonId($personId, Criteria::NOT_EQUAL)
@@ -380,17 +432,21 @@ class UserService
             throw new \RuntimeException(gettext('User not found'));
         }
 
+        if (!$perms['admin'] && $this->isLastSignInCapableAdmin($personId)) {
+            throw new \RuntimeException(gettext("Can't remove administrator access from the only administrator who can sign in"));
+        }
+
         $user->setAddRecords($perms['addRecords'])
             ->setEditRecords($perms['editRecords'])
             ->setDeleteRecords($perms['deleteRecords'])
-            ->setMenuOptions($perms['menuOptions'])
             ->setManageGroups($perms['manageGroups'])
             ->setFinance($perms['finance'])
             ->setManageFundraisers($perms['manageFundraisers'])
+            ->setManageMinistries($perms['manageMinistries'])
+            ->setManageMyMinistries($perms['manageMyMinistries'])
             ->setNotes($perms['notes'])
             ->setAdmin($perms['admin'])
-            ->setUserName($userName)
-            ->setEditSelf($perms['editSelf']);
+            ->setUserName($userName);
         $user->save();
         $user->reload();
         $user->createTimeLineNote('updated');
@@ -581,5 +637,81 @@ class UserService
                 $userConfig->save();
             }
         }
+    }
+
+    /**
+     * Emails a reset link when the login name belongs to an account that may
+     * sign in and has an email. Callers answer the same way whatever happens.
+     */
+    public function requestPasswordReset(string $userName): void
+    {
+        $logger = LoggerUtils::getAuthLogger();
+        $logCtx = ['username' => $userName];
+
+        if (SignInThrottle::isIpThrottled()) {
+            $logger->warning('Password reset request throttled for this address', $logCtx);
+
+            return;
+        }
+        SignInThrottle::recordIpAttempt();
+
+        $user = UserQuery::create()->findOneByUserName($userName);
+        if ($user === null || empty($user->getEmail())) {
+            $logger->warning('Password reset requested for an unknown user or a user without an email', $logCtx);
+
+            return;
+        }
+        if ($user->getSignInBlockedReason() !== null) {
+            $logger->warning('Password reset requested for an account that cannot sign in', $logCtx);
+
+            return;
+        }
+        if (!SignInThrottle::allowPasswordResetEmail($user)) {
+            $logger->warning('Password reset request throttled for this account', $logCtx);
+
+            return;
+        }
+
+        TokenQuery::create()
+            ->filterByType(Token::TYPE_PASSWORD)
+            ->filterByValidUntilDate(new \DateTime(), Criteria::LESS_THAN)
+            ->delete();
+
+        $token = new Token();
+        $token->build(Token::TYPE_PASSWORD, $user->getId());
+        // A later request's link always expires later, so "expires sooner" means "older".
+        $latest = TokenQuery::create()
+            ->filterByType(Token::TYPE_PASSWORD)
+            ->filterByReferenceId($user->getId())
+            ->orderByValidUntilDate(Criteria::DESC)
+            ->findOne();
+        if ($latest !== null && $token->getValidUntilDate() <= $latest->getValidUntilDate()) {
+            $token->setValidUntilDate((clone $latest->getValidUntilDate())->modify('+1 second'));
+        }
+        $rawToken = $token->getToken();
+        $token->setToken(Token::passwordResetStorageKey($rawToken));
+        $token->save();
+        $email = new ResetPasswordTokenEmail($user, $rawToken);
+        if (!$email->send()) {
+            $token->delete();
+            $logger->error('Password reset email failed', $logCtx + ['error' => $email->getError()]);
+
+            return;
+        }
+        // Earlier links stop working only once the new one is delivered. Two
+        // requests that raced to the same expiry keep the link with the larger
+        // stored key, so exactly one of them survives.
+        TokenQuery::create()
+            ->filterByType(Token::TYPE_PASSWORD)
+            ->filterByReferenceId($user->getId())
+            ->filterByValidUntilDate($token->getValidUntilDate(), Criteria::LESS_THAN)
+            ->delete();
+        TokenQuery::create()
+            ->filterByType(Token::TYPE_PASSWORD)
+            ->filterByReferenceId($user->getId())
+            ->filterByValidUntilDate($token->getValidUntilDate())
+            ->filterByToken($token->getToken(), Criteria::LESS_THAN)
+            ->delete();
+        $logger->info('Password reset link sent', $logCtx);
     }
 }

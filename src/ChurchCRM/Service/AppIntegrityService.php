@@ -27,6 +27,15 @@ class AppIntegrityService
         return dirname(__DIR__, 2);
     }
 
+    /**
+     * A 6.x upgrader that is still running after the new files land calls this.
+     * The integrity check no longer caches, so there is nothing to clear.
+     */
+    public static function clearIntegrityCache(): void
+    {
+        self::$IntegrityCheckDetails = null;
+    }
+
     private static function getIntegrityCheckData()
     {
         // In-memory cache only — avoids re-scanning within the same request
@@ -73,17 +82,21 @@ class AppIntegrityService
         $logger = LoggerUtils::getAppLogger();
         $documentRoot = AppIntegrityService::resolveDocumentRoot();
         $signatureFile = $documentRoot . '/admin/data/signatures.json';
-        $signatureFailures = [];
+        $missingFiles = [];
+        $changedFiles = [];
         if (is_file($signatureFile)) {
             if (!is_readable($signatureFile)) {
                 $logger->warning("Signature definition file is not readable: {signatureFile}", [
                     'signatureFile' => $signatureFile,
                 ]);
+                TelemetryService::captureInstallGaps([], [], ['signature_unreadable']);
 
                 return [
                     'status'  => 'failure',
-                    'message' => gettext('Signature definition file exists but is not readable. Check file permissions.'),
+                    'message' => gettext('ChurchCRM cannot read its release check. Ask your web host to make the ChurchCRM folder readable, or continue.'),
                     'files'   => [],
+                    'missingFiles' => [],
+                    'changedFiles' => [],
                 ];
             }
 
@@ -94,16 +107,21 @@ class AppIntegrityService
             try {
                 $signatureFileContents = file_get_contents($signatureFile);
                 MiscUtils::throwIfFailed($signatureFileContents);
-                $signatureData = json_decode($signatureFileContents, null, 512, JSON_THROW_ON_ERROR);
+                $signatureData = json_decode($signatureFileContents, null, 512);
             } catch (\Exception $e) {
                 $logger->warning("Error decoding signature definition file: {signatureFile}", [
                     'signatureFile' => $signatureFile,
                     'exception' => $e,
                 ]);
 
+                TelemetryService::captureInstallGaps([], [], ['signature_invalid']);
+
                 return [
                     'status'  => 'failure',
-                    'message' => gettext('Error decoding signature definition file'),
+                    'message' => gettext('The release check file on this server does not match ChurchCRM. Upload the release again, or continue and ask your web host for help.'),
+                    'files'   => [],
+                    'missingFiles' => [],
+                    'changedFiles' => [],
                 ];
             }
             if (sha1(json_encode($signatureData->files, JSON_UNESCAPED_SLASHES)) === $signatureData->sha1) {
@@ -117,21 +135,25 @@ class AppIntegrityService
                                 'expectedHash' => $file->sha1,
                                 'actualHash' => $actualHash,
                             ]);
-                                $signatureFailures[] = (string) $file->filename;
+                            $changedFiles[] = (string) $file->filename;
                         }
                     } else {
                         $logger->warning("File Missing: {filename}", [
                             'filename' => $file->filename,
                         ]);
-                            $signatureFailures[] = (string) $file->filename;
+                        $missingFiles[] = (string) $file->filename;
                     }
                 }
             } else {
                 $logger->warning('Signature definition file signature failed validation');
+                TelemetryService::captureInstallGaps([], [], ['signature_invalid']);
 
                 return [
                     'status'  => 'failure',
-                    'message' => gettext('Signature definition file signature failed validation'),
+                    'message' => gettext('The release check file on this server does not match ChurchCRM. Upload the release again, or continue and ask your web host for help.'),
+                    'files'   => [],
+                    'missingFiles' => [],
+                    'changedFiles' => [],
                 ];
             }
         } else {
@@ -141,19 +163,24 @@ class AppIntegrityService
 
             return [
                 'status'  => 'failure',
-                'message' => sprintf(
-                    gettext('Signature definition file is missing at %s. Run the packaging task or deploy an official release to regenerate signatures.'),
-                    $signatureFile
-                ),
+                'message' => gettext('This copy of ChurchCRM does not include the release file check. You can continue.'),
                 'files'   => [],
+                'missingFiles' => [],
+                'changedFiles' => [],
             ];
         }
 
-        if (count($signatureFailures) > 0) {
+        if ($missingFiles !== [] || $changedFiles !== []) {
+            TelemetryService::captureInstallGaps($missingFiles, $changedFiles, []);
+
             return [
                 'status'  => 'failure',
-                'message' => gettext('One or more files failed signature validation'),
-                'files'   => $signatureFailures,
+                'message' => $missingFiles !== []
+                    ? gettext('Some ChurchCRM files were not uploaded.')
+                    : gettext('Some files on the server do not match the ChurchCRM release.'),
+                'files'   => array_merge($missingFiles, $changedFiles),
+                'missingFiles' => $missingFiles,
+                'changedFiles' => $changedFiles,
             ];
         }
 
@@ -161,6 +188,8 @@ class AppIntegrityService
             'status'  => 'success',
             'message' => gettext('All system file signatures match the expected values.'),
             'files'   => [],
+            'missingFiles' => [],
+            'changedFiles' => [],
         ];
     }
 
@@ -183,6 +212,18 @@ class AppIntegrityService
      */
     public static function getApplicationPrerequisites(): array
     {
+        return array_merge(self::getPhpPrerequisites(), [
+            new Prerequisite('URL Rewriting (mod_rewrite / nginx / LiteSpeed)', fn (): bool => self::hasModRewrite()),
+        ]);
+    }
+
+    /**
+     * These checks run before configuration, logging, sessions or database access.
+     *
+     * @return Prerequisite[]
+     */
+    public static function getPhpPrerequisites(): array
+    {
         $requiredPhp = VersionUtils::getRequiredPhpVersion();
 
         return [
@@ -193,7 +234,9 @@ class AppIntegrityService
             new Prerequisite('PHP Session', fn (): bool => function_exists('session_start')),
             new Prerequisite('PHP XML', fn (): bool => class_exists('SimpleXMLElement')),
             new Prerequisite('PHP iconv', fn (): bool => function_exists('iconv')),
-            new Prerequisite('URL Rewriting (mod_rewrite / nginx / LiteSpeed)', fn (): bool => AppIntegrityService::hasModRewrite()),
+            new Prerequisite('PHP PDO MySQL', fn (): bool => extension_loaded('pdo_mysql')),
+            new Prerequisite('PHP Filter', fn (): bool => extension_loaded('filter')),
+            new Prerequisite('PHP Zlib', fn (): bool => extension_loaded('zlib')),
             new Prerequisite(
                 'GD Library for image manipulation',
                 fn (): bool =>
@@ -235,10 +278,25 @@ class AppIntegrityService
             AppIntegrityService::getFilesystemPrerequisites()
         );
 
-        return array_filter(
+        $unmet = array_filter(
             $allPrerequisites,
             fn (Prerequisite $prereq): bool => !$prereq->isPrerequisiteMet()
         );
+        self::reportUnmet($unmet);
+
+        return $unmet;
+    }
+
+    /** @param Prerequisite[] $prerequisites */
+    public static function reportUnmet(array $prerequisites): void
+    {
+        $names = [];
+        foreach ($prerequisites as $prereq) {
+            if (!$prereq->isPrerequisiteMet()) {
+                $names[] = $prereq->getName();
+            }
+        }
+        TelemetryService::captureInstallGaps([], [], $names);
     }
 
     public static function arePrerequisitesMet(): bool
@@ -308,7 +366,6 @@ class AppIntegrityService
                 curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
 
                 $result = curl_exec($ch);
-                curl_close($ch);
 
                 if ($result === false) {
                     // Loopback blocked — assume available (advisory check only)
@@ -352,7 +409,7 @@ class AppIntegrityService
             try {
                 $signatureFileContents = file_get_contents($signatureFile);
                 MiscUtils::throwIfFailed($signatureFileContents);
-                $signatureData = json_decode($signatureFileContents, null, 512, JSON_THROW_ON_ERROR);
+                $signatureData = json_decode($signatureFileContents, null, 512);
                 if (isset($signatureData->files) && is_array($signatureData->files)) {
                     foreach ($signatureData->files as $file) {
                         $validFiles[$file->filename] = true;
@@ -470,19 +527,32 @@ class AppIntegrityService
             '/^\.gitignore$/',
             '/^composer\.lock$/',
             '/^Include\/Config\.php$/',
+            '/^Include\/SystemID\.php$/',
             '/^propel\/propel\.php$/',
             '/^integrityCheck\.json$/',
             '/^Images\/Person\/thumbnails\//',
+            // Uploaded church logo — runtime data, never part of signatures.json.
+            // Keep in sync with scripts/build/generate-signatures-node.js and package-release.js.
+            '/^Images\/church-logo\.png$/',
             '/^vendor\/.*\/example\//',
             '/^vendor\/.*\/examples\//',
             '/^vendor\/.*\/tests\//',
             '/^vendor\/.*\/Tests\//',
             '/^vendor\/.*\/test\//',
+            '/^vendor\/.*\/_test\//',
             '/^vendor\/.*\/docs\//',
             // Community plugins are third-party extensions installed at runtime.
             // They are never part of the shipped signatures.json and must not
             // be reported as orphans. See plugin-system.md / plugin-security-scan.md.
             '/^plugins\/community\//',
+            // Church-supplied Member Portal themes and, later, other
+            // church-supplied module types. They are uploaded by the church's
+            // administrator, survive every upgrade, and are never part of the
+            // shipped signatures.json. See member-portal-design.md §3.8.
+            '/^Include\/themes\//',
+            '/^Include\/modules\//',
+            // Twig's compile cache for the portal — generated at runtime.
+            '/^Include\/cache\//',
         ];
 
         foreach ($excludePatterns as $pattern) {

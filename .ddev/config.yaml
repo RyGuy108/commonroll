@@ -34,8 +34,10 @@ hooks:
     # Ensure the log directory is writable without changing the tracked access-control file.
     - exec: "mkdir -p /var/www/html/src/logs && chmod 777 /var/www/html/src/logs && chmod 644 /var/www/html/src/logs/.htaccess"
     # Install PHP (Composer) dependencies if not already present
-    - exec: "[ -f /var/www/html/src/vendor/autoload.php ] || (cd /var/www/html/src && composer install --no-dev --no-interaction)"
+    # Always run: after a ChurchCRM upgrade the existing vendor/ is stale, and
+    # composer install is a quick no-op when nothing changed.
+    - exec: "cd /var/www/html/src && composer install --no-dev --no-interaction"
     # Import demo database on first start (when the database has no tables yet)
     # The seed contains SQL SECURITY DEFINER views. Import as DDEV's database
     # administrator so first startup can create those views successfully.
-    - exec: "mysql -udb -pdb -hdb db -e 'SHOW TABLES' | grep -q . && echo 'Database already populated.' || (echo 'Importing ChurchCRM demo database...' && mysql -uroot -proot -hdb db < /var/www/html/cypress/data/seed.sql && echo 'Demo database imported.')"
+    - exec: "mysql -udb -pdb -hdb db -e 'SHOW TABLES' | grep -q . && echo 'Database already populated.' || (echo 'Importing ChurchCRM demo database...' && mysql -uroot -proot -hdb db < /var/www/html/src/mysql/install/Install.sql && mysql -uroot -proot -hdb db < /var/www/html/cypress/data/seed.sql && echo 'Demo database imported.')"

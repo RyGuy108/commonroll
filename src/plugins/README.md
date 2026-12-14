@@ -46,6 +46,8 @@ src/plugins/
         ├── src/{PluginClass}.php
         ├── routes/routes.php       # optional
         ├── views/…                 # optional
+        ├── portal/routes.php       # optional — Member Portal pages and API
+        ├── portal/templates/…      # optional — their Twig templates
         └── locale/                 # optional — see Localization below
             ├── textdomain/{locale}/LC_MESSAGES/{plugin-id}.mo
             └── i18n/{locale}.json
@@ -53,9 +55,7 @@ src/plugins/
 
 Community plugins are excluded from the orphan-scan in
 `AppIntegrityService::isExcludedFromOrphanDetection()` and from
-`scripts/generate-signatures-node.js`. This is enforced by the Cypress
-regression test
-`cypress/e2e/api/private/admin/private.admin.orphaned-files.plugins.spec.js`.
+`scripts/build/generate-signatures-node.js`.
 
 ---
 
@@ -92,18 +92,18 @@ Enable after reviewing.
 
 Every entry in `approved-plugins.json` declares:
 
-| Field | Required | What it means |
-|-------|:--------:|---------------|
-| `id` | ✓ | Kebab-case id, must match `plugin.json` |
-| `name` | ✓ | Display name |
-| `version` | ✓ | Semver, must match `plugin.json` |
-| `downloadUrl` | ✓ | HTTPS URL to an immutable release zip |
-| `sha256` | ✓ | 64-hex SHA-256 of the zip bytes |
-| `risk` | ✓ | `low` \| `medium` \| `high` |
-| `riskSummary` | ✓ | One plain-language sentence admins see before Install |
-| `permissions` | optional | Capability tags from `ApprovedPluginRegistry::KNOWN_PERMISSIONS` |
-| `minimumCRMVersion` | optional | Enforced by the installer |
-| `author`, `homepage`, `reviewedAt`, `notes` | optional | Metadata |
+| Field                                       | Required | What it means                                                    |
+| ------------------------------------------- | :------: | ---------------------------------------------------------------- |
+| `id`                                        |    ✓     | Kebab-case id, must match `plugin.json`                          |
+| `name`                                      |    ✓     | Display name                                                     |
+| `version`                                   |    ✓     | Semver, must match `plugin.json`                                 |
+| `downloadUrl`                               |    ✓     | HTTPS URL to an immutable release zip                            |
+| `sha256`                                    |    ✓     | 64-hex SHA-256 of the zip bytes                                  |
+| `risk`                                      |    ✓     | `low` \| `medium` \| `high`                                      |
+| `riskSummary`                               |    ✓     | One plain-language sentence admins see before Install            |
+| `permissions`                               | optional | Capability tags from `ApprovedPluginRegistry::KNOWN_PERMISSIONS` |
+| `minimumCRMVersion`                         | optional | Enforced by the installer                                        |
+| `author`, `homepage`, `reviewedAt`, `notes` | optional | Metadata                                                         |
 
 ---
 
@@ -129,9 +129,56 @@ High-level steps:
 
 ---
 
-## Plugin Localization (no POeditor)
+## Member Portal pages (optional)
 
-Community plugins are **not** added to the ChurchCRM POeditor project.
+A plugin can add pages, an API and nav items to the Member Portal
+(member sign-in design §8.5). Each names a **portal capability** the
+plugin declares in `plugin.json`; only members who hold it see it.
+
+```json
+"portalRoutesFile": "portal/routes.php",
+"portal": {
+    "capabilities": [
+        { "key": "plugin.my-plugin.notices", "label": "Read the notice board",
+          "description": "Read the church notice board.", "scopeType": "none" }
+    ]
+}
+```
+
+- **Who holds it:** a rule from `getPortalRules()` (worked out live), or a
+  grant an administrator gives on the person's page.
+- **Pages and API:** `portalRoutesFile` is included with `$routes` and
+  `$portalArea` — `'pages'` under `/portal/plugins/{id}/…`, `'api'` under
+  `/api/portal/plugins/{id}/…` — behind the portal session. `$routes`
+  (`PortalPluginRoutes`) has `get`, `post`, `put`, `patch` and `delete`,
+  and each takes the route's capability as its third argument: a key, or
+  a `RequirePortalCapability` for a scoped check. A route without one
+  can't be added. Plugins are trusted code, so this guards against a
+  forgotten check, not against a hostile plugin. Render pages with
+  `PortalTwig::renderPluginPage()` from `portal/templates/`.
+- **Reads and writes:** a `get` route only reads; change data in `post`,
+  `put`, `patch` or `delete`. The portal tells reads from writes by the
+  method: a read-only Login as Person session lets GET and HEAD through
+  and refuses the rest.
+- **Nav:** `getPortalNavItems()` returns `{label, url, icon, capability}`.
+- **Off and uninstall:** a disabled plugin's capabilities are refused and
+  its pages and nav disappear; given grants stay and are deleted on
+  uninstall.
+
+```php
+// portal/routes.php
+if ($portalArea === 'pages') {
+    $routes->get('/notices', function ($request, $response) {
+        return PortalTwig::renderPluginPage($response, 'my-plugin', 'notices.html.twig', ['pageTitle' => 'Notices']);
+    }, 'plugin.my-plugin.notices');
+}
+```
+
+---
+
+## Plugin Localization
+
+Community plugins ship their own translation catalogs.
 Ship translations inside the plugin directory:
 
 ```
@@ -152,7 +199,7 @@ locale/
 - Missing locales fall back to `en_US.json`.
 
 Full guide:
-[`plugin-development.md → Plugin Localization`](../../.agents/skills/churchcrm/plugin-development.md#plugin-localization-independent-of-poeditor).
+[`plugin-development.md → Plugin Localization`](../../.agents/skills/churchcrm/plugin-development.md#plugin-localization).
 
 ---
 
@@ -178,15 +225,15 @@ contract.
 
 ## Core plugins
 
-| Plugin | Purpose |
-|--------|---------|
-| `mailchimp` | MailChimp email list integration |
-| `vonage` | Vonage SMS notifications |
-| `google-analytics` | Google Analytics tracking |
-| `openlp` | OpenLP presentation software integration |
-| `gravatar` | Gravatar profile photos |
-| `external-backup` | Off-site backup uploads |
-| `custom-links` | User-defined menu links |
+| Plugin             | Purpose                                  |
+| ------------------ | ---------------------------------------- |
+| `mailchimp`        | MailChimp email list integration         |
+| `vonage`           | Vonage SMS notifications                 |
+| `google-analytics` | Google Analytics tracking                |
+| `openlp`           | OpenLP presentation software integration |
+| `gravatar`         | Gravatar profile photos                  |
+| `external-backup`  | Off-site backup uploads                  |
+| `custom-links`     | User-defined menu links                  |
 
 ---
 

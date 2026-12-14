@@ -8,18 +8,24 @@ use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\model\ChurchCRM\ConfigQuery;
 use ChurchCRM\model\ChurchCRM\Version;
+use ChurchCRM\Portal\MemberLanguage;
+use ChurchCRM\Service\TelemetryService;
+use ChurchCRM\Utils\SQLImportException;
 use Ramsey\Uuid\Uuid;
 use ChurchCRM\Service\UpgradeService;
 use ChurchCRM\Utils\InputUtils;
 use ChurchCRM\Utils\LoggerUtils;
 use ChurchCRM\Utils\RedirectUtils;
+use ChurchCRM\Utils\RequestUtils;
 use ChurchCRM\Utils\SQLUtils;
+use ChurchCRM\Utils\SystemIdentity;
 use ChurchCRM\Utils\VersionUtils;
 use Monolog\Handler\StreamHandler;
 use Monolog\Level;
 use Monolog\Logger;
 use Monolog\LogRecord;
 use Propel\Runtime\Connection\ConnectionManagerSingle;
+use Propel\Runtime\Connection\Exception\ConnectionException;
 use Propel\Runtime\Connection\ConnectionWrapper;
 use Propel\Runtime\Connection\DebugPDO;
 use Propel\Runtime\Propel;
@@ -47,6 +53,7 @@ class Bootstrapper
     private static ?array $allowableURLs = null;
 
     private static ?Logger $bootStrapLogger = null;
+    private static ?\mysqli $mysqli = null;
     private static ?ServiceContainerInterface $serviceContainer = null;
     private static bool $initialized = false;
 
@@ -89,10 +96,16 @@ class Bootstrapper
 
         try {
             SystemURLs::init($sRootPath, $URL, dirname(__DIR__));
-            // Debug: Output document root and log path
-            $docRoot = SystemURLs::getDocumentRoot();
-            $logPath = LoggerUtils::buildLogFilePath('debug');
-            error_log("[Bootstrap Debug] DocumentRoot: $docRoot, LogPath: $logPath");
+            // Report where the application thinks its document root and log file
+            // are. Only emitted when $debugBootstrapper is enabled in Config.php:
+            // the application logger is not configured yet at this point (and the
+            // whole purpose of the line is to find out where that log would go),
+            // so this diagnostic has to use error_log().
+            if (!empty($debugBootstrapper)) {
+                $docRoot = SystemURLs::getDocumentRoot();
+                $logPath = LoggerUtils::buildLogFilePath('debug');
+                error_log("[Bootstrap Debug] DocumentRoot: $docRoot, LogPath: $logPath");
+            }
         } catch (\Exception $e) {
             self::handleBootstrapFailure($e, 'SystemURLs initialization failed');
         }
@@ -104,43 +117,74 @@ class Bootstrapper
 
         self::$bootStrapLogger->debug("Starting ChurchCRM");
         SystemURLs::checkAllowedURL($bLockURL, $URL);
-        self::initMySQLI();
         self::initPropel();
 
         if (self::isDatabaseEmpty()) {
-            self::installChurchCRMSchema();
+            try {
+                self::installChurchCRMSchema();
+            } catch (\Throwable $e) {
+                TelemetryService::captureInstallFailure($e instanceof SQLImportException ? 'schema_import_failed' : 'other');
+                throw $e;
+            }
         }
         self::initSession();
         
         // Initialize SystemConfig with database values only once during bootstrap
-        // Fallback error handlers (testMYSQLI, systemFailure) will call init() without parameters
+        // Fallback error handlers (connectionFailure, systemFailure) will call init() without parameters.
+        // Rows of retired keys stay until the database is current, so the upgrade
+        // scripts below can still read them.
         if (!SystemConfig::isInitialized()) {
-            SystemConfig::init(ConfigQuery::create()->find());
+            SystemConfig::init(ConfigQuery::create()->find(), self::isDBCurrent());
         }
 
         self::configureLogging();
-        self::configureUserEnvironment();
         self::configureLocale();
         if (!self::isDBCurrent()) {
             $dbVersion = VersionUtils::getDBVersion();
             $softwareVersion = VersionUtils::getInstalledVersion();
+
+            if ($dbVersion === '') {
+                // Tables without a version row: another request is still installing the schema.
+                self::systemFailure('ChurchCRM is still being installed. Reload this page in a minute.', 'Installation in progress');
+            }
 
             if (version_compare($softwareVersion, $dbVersion, '>')) {
                 // Software is newer than DB — auto-upgrade the database
                 if (session_status() !== PHP_SESSION_ACTIVE) {
                     @session_start();
                 }
-                if (!empty($_SESSION['dbUpgradeJustRan']) || !empty($_SESSION['dbUpgradeError'])) {
-                    // Issue 1 fix: skip retry if upgrade just ran or previously failed —
-                    // prevents infinite redirect loop when auto-upgrade throws an exception.
-                    unset($_SESSION['dbUpgradeJustRan']);
-                    self::$bootStrapLogger->info('Database auto-upgrade just ran or failed; continuing normally.');
+                if (!empty($_SESSION['dbUpgradeError'])) {
+                    // Keep a failed upgrade on the error page until an administrator repairs it.
+                    $upgradePath = SystemURLs::getRootPath() . '/external/system/db-upgrade';
+                    if (parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) !== $upgradePath) {
+                        RedirectUtils::redirect('external/system/db-upgrade');
+                    }
+                    self::$initialized = true;
+                    return;
                 } else {
                     try {
                         self::$bootStrapLogger->info("Auto-upgrading database from $dbVersion to $softwareVersion");
-                        UpgradeService::upgradeDatabaseVersion();
+                        if (!UpgradeService::upgradeDatabaseVersion(true)) {
+                            $_SESSION['dbUpgradePending'] = true;
+                            $upgradePath = SystemURLs::getRootPath() . '/external/system/db-upgrade';
+                            if (parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) !== $upgradePath) {
+                                RedirectUtils::redirect('external/system/db-upgrade');
+                            }
+                            // Keep requests away from application tables until the schema is current.
+                            self::$initialized = true;
+                            return;
+                        }
                         self::$bootStrapLogger->info('Database auto-upgrade completed successfully');
-                    } catch (\Exception $e) {
+                    } catch (\Throwable $e) {
+                        if ($e->getCode() === 409) {
+                            $_SESSION['dbUpgradePending'] = true;
+                            $upgradePath = SystemURLs::getRootPath() . '/external/system/db-upgrade';
+                            if (parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) !== $upgradePath) {
+                                RedirectUtils::redirect('external/system/db-upgrade');
+                            }
+                            self::$initialized = true;
+                            return;
+                        }
                         // Issue 2 fix: log the full exception detail but store only a generic
                         // message in session — the error page is unauthenticated, so we must
                         // not expose SQL, table names, or filesystem paths.
@@ -161,17 +205,17 @@ class Bootstrapper
             }
         }
 
-        // Auto-generate a stable anonymous installation UUID on first boot.
-        // A very narrow race window exists if two requests arrive simultaneously
-        // on a brand-new install, but the last writer wins in the DB and every
-        // subsequent request reads the persisted value — identical to the
-        // sTwoFASecretKey auto-generation pattern in LoadConfigs.php.
+        // The system ID file is canonical: sSystemID mirrors it, and a lost file is rewritten from sSystemID.
         // Runs AFTER the DB-upgrade check above: writing to config_cfg before the
         // schema is current fatals when a restored/older database's config_cfg is
         // missing a column default the current Propel model expects on INSERT.
-        if (empty(SystemConfig::getValue('sSystemID'))) {
-            SystemConfig::setValue('sSystemID', Uuid::uuid4()->toString());
+        $storedSystemId = (string) SystemConfig::getValue('sSystemID');
+        $systemId = SystemIdentity::ensure($storedSystemId !== '' ? $storedSystemId : Uuid::uuid4()->toString());
+        if ($systemId !== null && $systemId !== $storedSystemId) {
+            SystemConfig::setValue('sSystemID', $systemId);
         }
+
+        TelemetryService::syncLifecycle();
 
         LoggerUtils::resetAppLoggerLevel();
 
@@ -218,7 +262,7 @@ class Bootstrapper
         }
         
         // Display error to user
-        self::systemFailure($e->getMessage(), $context);
+        self::systemFailure(InputUtils::escapeHTML($e->getMessage()), $context);
     }
     
     /**
@@ -268,12 +312,16 @@ class Bootstrapper
         return self::$bootStrapLogger;
     }
     /**
-     * Gets a LocaleInfo object for the currently configured system sLanguage
-     * 
-     * @return LocaleInfo Current locale information
+     * The request's language: a member session's own (MemberLanguage), else the
+     * staff account's `ui.locale` setting, else the church's `sLanguage`.
      */
     public static function getCurrentLocale(): LocaleInfo
     {
+        $memberLocale = MemberLanguage::forSession();
+        if ($memberLocale !== null) {
+            return new LocaleInfo(SystemConfig::getValue('sLanguage'), $memberLocale);
+        }
+
         $userLocale = "";
         try {
             $userLocale =  AuthenticationManager::getCurrentUser()->getSetting("ui.locale");
@@ -281,6 +329,30 @@ class Bootstrapper
             //maybe user is logged in
         }
         return new LocaleInfo(SystemConfig::getValue('sLanguage'), $userLocale);
+    }
+
+    /**
+     * Runs `$work` with gettext in `$locale`, then puts the request's locale
+     * back. For text meant for someone other than the person making the
+     * request, such as an email to a member in their own language. Catalog
+     * selection follows LocaleInfo, including its fallback for missing OS locales.
+     */
+    public static function inLocale(string $locale, callable $work): mixed
+    {
+        $previous = setlocale(LC_ALL, '0');
+        $previousLanguage = getenv('LANGUAGE');
+        if ((new LocaleInfo($locale, null))->activate() === false) {
+            LoggerUtils::getAppLogger()->warning('Failed to set locale for text in another language; using the catalog fallback', ['locale' => $locale]);
+        }
+        setlocale(LC_NUMERIC, 'C');
+        try {
+            return $work();
+        } finally {
+            putenv($previousLanguage === false ? 'LANGUAGE' : 'LANGUAGE=' . $previousLanguage);
+            if ($previous !== false) {
+                setlocale(LC_ALL, $previous);
+            }
+        }
     }
 
     /**
@@ -302,16 +374,7 @@ class Bootstrapper
             $localeInfo = self::getCurrentLocale();
             self::$bootStrapLogger->debug("Setting locale to: " . $localeInfo->getLocale());
             
-            // Set locale with fallback options
-            $localeSet = setlocale(LC_ALL, 
-                $localeInfo->getLocale(), 
-                $localeInfo->getLocale() . '.UTF-8', 
-                $localeInfo->getLocale() . '.utf8'
-            );
-            
-            if ($localeSet === false) {
-                self::$bootStrapLogger->warning("Failed to set locale: " . $localeInfo->getLocale() . ", using system default");
-            }
+            $localeInfo->activate();
 
             // Get numeric and monetary locale settings
             $aLocaleInfo = $localeInfo->getLocaleInfo();
@@ -341,64 +404,55 @@ class Bootstrapper
     }
 
     /**
-     * Initialize MySQLi connection with proper error handling
+     * The mysqli connection behind `RunQuery()` and the legacy pages. It opens the first
+     * time one of them asks, so a request the ORM serves alone holds one connection.
      */
-    private static function initMySQLI(): void
+    public static function getMysqliConnection(): \mysqli
     {
-        global $cnInfoCentral; // need to stop using this everywhere....
-        self::$bootStrapLogger->debug("Initializing MySQLi to " . self::$databaseServerName . " as " . self::$databaseUser);
-        // Due to mysqli handling connections on 'localhost' via socket only, we need to tease out this case and handle
-        // TCP/IP connections separately defaulting self::$databasePort to 3306 for the general case when self::$databasePort is not set.
-        if (self::$databaseServerName === self::LOCALHOST_IDENTIFIER) {
-            self::$bootStrapLogger->debug("Connecting to localhost with no port");
-            $cnInfoCentral = mysqli_connect(self::$databaseServerName, self::$databaseUser, self::$databasePassword);
-        } else {
-            if (!isset(self::$databasePort)) {
-                self::$bootStrapLogger->debug("MySQL connection did not specify a port. Using " . self::DEFAULT_MYSQL_PORT . " as default");
-                self::$databasePort = self::DEFAULT_MYSQL_PORT;
-            }
-            // Connect via TCP to specified port and pass a 'null' for database name.
-            // We specify the database name in a different call, ie 'mysqli_select_db()' just below here
-            self::$bootStrapLogger->debug("Connecting to " . self::$databaseServerName . " on port " . self::$databasePort . " as " . self::$databaseUser);
-            try {
-                $cnInfoCentral = mysqli_connect(self::$databaseServerName, self::$databaseUser, self::$databasePassword, null, self::$databasePort);
-            } catch (\Exception $e) {
-                self::handleBootstrapFailure($e, 'Database connection failed');
-            }
+        if (self::$mysqli instanceof \mysqli) {
+            return self::$mysqli;
         }
-        self::testMYSQLI();
-        mysqli_set_charset($cnInfoCentral, self::DEFAULT_CHARSET);
 
-        self::$bootStrapLogger->debug("Selecting database: " . self::$databaseName);
+        self::$bootStrapLogger->debug("Initializing MySQLi to " . self::$databaseServerName . " as " . self::$databaseUser);
+        $connection = false;
         try {
-            if (!mysqli_select_db($cnInfoCentral, self::$databaseName)) {
-                self::systemFailure('Could not select the MySQL database <strong>' . self::$databaseName . '</strong>. Please check the settings in <strong>Include/Config.php</strong>.<br/>MySQL Error: ' . mysqli_error($cnInfoCentral));
+            // mysqli reaches 'localhost' only through the socket, so the port applies to other hosts.
+            $connection = self::$databaseServerName === self::LOCALHOST_IDENTIFIER
+                ? mysqli_connect(self::$databaseServerName, self::$databaseUser, self::$databasePassword)
+                : mysqli_connect(self::$databaseServerName, self::$databaseUser, self::$databasePassword, null, self::$databasePort);
+        } catch (\mysqli_sql_exception $e) {
+            self::connectionFailure($e->getMessage(), $e->getCode());
+        }
+        if (!$connection instanceof \mysqli) {
+            self::connectionFailure((string) mysqli_connect_error(), mysqli_connect_errno());
+        }
+        mysqli_set_charset($connection, self::DEFAULT_CHARSET);
+
+        try {
+            if (!mysqli_select_db($connection, self::$databaseName)) {
+                self::systemFailure('Could not select the MySQL database <strong>' . InputUtils::escapeHTML(self::$databaseName) . '</strong>. Please check the settings in <strong>Include/Config.php</strong>.<br/>MySQL Error: ' . InputUtils::escapeHTML(mysqli_error($connection)), 'Database Access Failed', 'database_access_failed');
             }
         } catch (\mysqli_sql_exception $e) {
-            self::systemFailure('Could not access the MySQL database <strong>' . self::$databaseName . '</strong>. Please verify the database name in <strong>Include/Config.php</strong>.<br/>Error: ' . $e->getMessage());
+            self::systemFailure('Could not access the MySQL database <strong>' . InputUtils::escapeHTML(self::$databaseName) . '</strong>. Please verify the database name in <strong>Include/Config.php</strong>.<br/>Error: ' . InputUtils::escapeHTML($e->getMessage()), 'Database Access Failed', 'database_access_failed');
         }
-        self::$bootStrapLogger->debug("Database selected: " . self::$databaseName);
+
+        return self::$mysqli = $connection;
     }
-    private static function testMYSQLI(): void
+
+    /**
+     * Logs a failed database connection and shows the error page.
+     */
+    private static function connectionFailure(string $error, int $errorCode): never
     {
-        global $cnInfoCentral; // need to stop using this everywhere....
-        // Do we have a connection to the database? If not, log it and tell the user
-        if (!$cnInfoCentral) {
-            // Sanitise the mysqli_connect_error if required.
-            $sMYSQLERROR = "none captured";
-            if (strlen(mysqli_connect_error()) > 0) {
-                $sMYSQLERROR = mysqli_connect_error();
-            }
-            // If connecting via a socket, note this for logging (don't change the port value)
-            $portDisplay = (self::$databaseServerName === self::LOCALHOST_IDENTIFIER) ? "Unix socket" : (string)self::$databasePort;
-            // Need to initialise otherwise logging etc will fail!
-            if (!SystemConfig::isInitialized()) {
-                SystemConfig::init();
-            }
-            // Log the error to the application log, and show an error page to user.
-            LoggerUtils::getAppLogger()->error("ERROR connecting to database at '" . self::$databaseServerName . "' on port '" . $portDisplay . "' as user '" . self::$databaseUser . "' -  MySQL Error: '" . $sMYSQLERROR . "'");
-            self::systemFailure('Could not connect to MySQL on <strong>' . self::$databaseServerName . '</strong> on port <strong>' . $portDisplay . '</strong> as <strong>' . self::$databaseUser . '</strong>. Please check the settings in <strong>Include/Config.php</strong>.<br/>MySQL Error: ' . $sMYSQLERROR, 'Database Connection Failure');
+        $error = $error === '' ? 'none captured' : $error;
+        $portDisplay = (self::$databaseServerName === self::LOCALHOST_IDENTIFIER) ? "Unix socket" : (string)self::$databasePort;
+        // Need to initialise otherwise logging etc will fail!
+        if (!SystemConfig::isInitialized()) {
+            SystemConfig::init();
         }
+        LoggerUtils::getAppLogger()->error("ERROR connecting to database at '" . self::$databaseServerName . "' on port '" . $portDisplay . "' as user '" . self::$databaseUser . "' -  MySQL Error: '" . $error . "'");
+        self::systemFailure('Could not connect to MySQL on <strong>' . InputUtils::escapeHTML(self::$databaseServerName) . '</strong> on port <strong>' . InputUtils::escapeHTML($portDisplay) . '</strong> as <strong>' . InputUtils::escapeHTML(self::$databaseUser) . '</strong>. Please check the settings in <strong>Include/Config.php</strong>.<br/>MySQL Error: ' . InputUtils::escapeHTML($error), 'Database Connection Failed', TelemetryService::databaseFailureReason($errorCode), $errorCode);
+        exit;
     }
     private static function initPropel(): void
     {
@@ -412,8 +466,7 @@ class Bootstrapper
         self::$manager->setConfiguration(self::buildConnectionManagerConfig());
         self::$serviceContainer->setConnectionManager(self::$manager);
         self::$serviceContainer->setDefaultDatasource('default');
-        // Load database map from Include directory (Perpl ORM requirement)
-        require_once __DIR__ . '/../Include/LoadDatabaseMap.php';
+        require_once __DIR__ . '/Config/PropelDatabaseMap.php';
         self::$bootStrapLogger->debug("Initialized Propel ORM");
     }
     private static function isDatabaseEmpty(): bool
@@ -431,9 +484,15 @@ class Bootstrapper
             }
             self::$bootStrapLogger->debug("Found " . count($results) . " Database tables");
             return false;
+        } catch (ConnectionException $e) {
+            $cause = $e;
+            while ($cause->getPrevious() !== null) {
+                $cause = $cause->getPrevious();
+            }
+            self::connectionFailure($cause->getMessage(), TelemetryService::databaseErrorCode($cause));
         } catch (\PDOException $e) {
             self::$bootStrapLogger->error("Database check failed: " . $e->getMessage());
-            self::systemFailure('Could not access the MySQL database <strong>' . self::$databaseName . '</strong>. Please check the settings in <strong>Include/Config.php</strong>.<br/>Error: ' . $e->getMessage());
+            self::systemFailure('Could not access the MySQL database <strong>' . InputUtils::escapeHTML(self::$databaseName) . '</strong>. Please check the settings in <strong>Include/Config.php</strong>.<br/>Error: ' . InputUtils::escapeHTML($e->getMessage()), 'Database Access Failed', 'database_access_failed');
             return true; // This line won't be reached due to systemFailure() calling exit()
         }
     }
@@ -458,10 +517,9 @@ class Bootstrapper
         // HttpOnly prevents client-side JavaScript from reading the cookie (mitigates XSS cookie theft).
         // SameSite=Lax blocks the cookie from being sent on cross-site POST requests (mitigates CSRF).
         // Secure flag is set when the connection is HTTPS — either directly via $_SERVER['HTTPS']
-        // or behind a TLS-terminating reverse proxy that sets X-Forwarded-Proto (common in
-        // Docker/Kubernetes deployments where the web server sees plain HTTP).
-        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-            || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
+        // or behind a TLS-terminating reverse proxy listed in CHURCHCRM_TRUSTED_PROXIES that
+        // sets X-Forwarded-Proto (see RequestUtils::isHttps()).
+        $isHttps = RequestUtils::isHttps();
 
         // The cookie path is scoped to the application root so the cookie is sent for all
         // ChurchCRM routes. getRootPath() returns the admin-configured $sRootPath from Config.php
@@ -469,12 +527,20 @@ class Bootstrapper
         // for root-level installs where getRootPath() returns an empty string.
         $cookiePath = SystemURLs::getRootPath() ?: '/';
 
+        // A session id the server did not issue is refused, not adopted (session fixation).
+        ini_set('session.use_strict_mode', '1');
+        ini_set('session.use_only_cookies', '1');
+
         session_set_cookie_params([
             'httponly' => true,
             'samesite' => 'Lax',
             'secure'   => $isHttps,
             'path'     => $cookiePath,
         ]);
+
+        // iSessionTimeout is enforced by the app but SystemConfig is not loaded yet; PHP's 1440s default
+        // would delete idle sessions first (#8959).
+        ini_set('session.gc_maxlifetime', (string) (7 * 24 * 3600));
 
         // Initialize the session
         $sessionName = self::SESSION_PREFIX . hash("md5", SystemURLs::getDocumentRoot());
@@ -560,79 +626,46 @@ class Bootstrapper
         ];
     }
 
-    private static function configureUserEnvironment(): void
+    /**
+     * Blocking failure page on the shared standalone error layout.
+     *
+     * @param string      $message      HTML built by the caller, with every dynamic value already escaped
+     * @param string|null $reportReason fixed reason code for standaloneReportInstallFailure(); never the message
+     * @param int|null    $reportErrorCode MySQL error number for a database failure
+     */
+    public static function systemFailure(string $message, string $header = 'Setup failure', ?string $reportReason = null, ?int $reportErrorCode = null): void
     {
-        global $cnInfoCentral;
-        if (AuthenticationManager::validateUserSessionIsActive(false)) { // set on POST to /session/begin
-            // Load user variables from user config table.
-            $sSQL = 'SELECT ucfg_name, ucfg_value AS value '
-            . "FROM userconfig_ucfg WHERE ucfg_per_ID='" . AuthenticationManager::getCurrentUser()->getId() . "'";
-            $rsConfig = mysqli_query($cnInfoCentral, $sSQL);     // Can't use RunQuery -- not defined yet
-            if ($rsConfig) {
-                // Initialize user config array if not exists
-                if (!isset($_SESSION['user_config'])) {
-                    $_SESSION['user_config'] = [];
-                }
-                
-                while ([$ucfg_name, $value] = mysqli_fetch_row($rsConfig)) {
-                    // Store user configuration safely in session array
-                    // This replaces the dangerous variable-variables pattern
-                    $_SESSION['user_config'][$ucfg_name] = $value;
-                    $_SESSION[$ucfg_name] = $value; // Keep for backward compatibility until all references are updated
-                }
-            }
-        }
-    }
-
-    public static function systemFailure($message, $header = 'Setup failure'): void
-    {
-        // Clear any output buffers to ensure error message is displayed
         while (ob_get_level() > 0) {
             ob_end_clean();
         }
-        
-        // Set HTTP status code
+
         http_response_code(500);
-        
-        $sPageTitle = $header;
-        if (!SystemConfig::isInitialized()) {
-            SystemConfig::init();
-        }
-        
+
         try {
-            $headerPath = SystemURLs::getDocumentRoot() . '/Include/HeaderNotLoggedIn.php';
-            $footerPath = SystemURLs::getDocumentRoot() . '/Include/FooterNotLoggedIn.php';
-            
-            if (file_exists($headerPath)) {
-                require_once $headerPath;
-            } else {
-                // Fallback to basic HTML header
-                echo '<!DOCTYPE html><html><head><meta charset="utf-8"><title>ChurchCRM - Error</title></head><body>';
+            require_once __DIR__ . '/../errors/template.php';
+            if ($reportReason !== null) {
+                standaloneReportInstallFailure($reportReason, $reportErrorCode);
             }
-            ?>
-    <div class='container'>
-        <h3>ChurchCRM – <?= _($header) ?></h3>
-        <div class='alert alert-danger text-center'>
-            <?= gettext($message) ?>
-        </div>
-    </div>
-            <?php
-            if (file_exists($footerPath)) {
-                require_once $footerPath;
-            } else {
-                echo '</body></html>';
+            try {
+                $rootPath = SystemURLs::getRootPath();
+            } catch (\Throwable) {
+                $rootPath = standaloneRootPath();
             }
-        } catch (\Exception $e) {
-            // Last resort: plain HTML error if header/footer includes fail
-            echo '<!DOCTYPE html><html><head><meta charset="utf-8"><title>ChurchCRM Error</title></head><body>';
-            echo '<div style="max-width: 800px; margin: 50px auto; padding: 20px;">';
-            echo '<h1>ChurchCRM Error</h1>';
-            echo '<div style="padding: 15px; margin: 20px 0; border: 1px solid #f5c6cb; background-color: #f8d7da; color: #721c24; border-radius: 4px;">';
-            echo InputUtils::escapeHTML($message);
-            echo '</div></div></body></html>';
+            if (str_starts_with($reportReason ?? '', 'database_')) {
+                $message .= '<br/><a href="' . SystemURLs::attributed('https://docs.churchcrm.io/installation/database-setup-troubleshooting', 'database_error_help') . '">' . gettext('How to fix database connection problems') . '</a>';
+            }
+            $title = gettext($header);
+            $content = '<div class="alert alert-danger mb-0" role="alert">' . $message . '</div>';
+            // Added after buildGitHubIssueBody(), which replaces every URL in the body.
+            $issueBody = buildGitHubIssueBody($header, '### ' . $header . "\n\nThe message is left out because it names this server and database.")
+                . "\n### Log\n\nThe ChurchCRM log records the specific reason. Paste the matching lines here, with names removed: " . standaloneLoggingDocsUrl() . "\n";
+            renderErrorPage($rootPath, $title, '❌', 'danger', $content, $issueBody);
+        } catch (\Throwable) {
+            echo '<!DOCTYPE html><html><head><meta charset="utf-8"><title>ChurchCRM Error</title></head><body><h1>ChurchCRM Error</h1><p>' . $message . '</p></body></html>';
         }
         exit();
     }
+
     public static function isDBCurrent(): bool
     {
         $dbVersion = VersionUtils::getDBVersion();

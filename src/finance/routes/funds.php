@@ -1,9 +1,9 @@
 <?php
 
+use ChurchCRM\Authentication\AuthenticationManager;
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\model\ChurchCRM\PledgeQuery;
 use ChurchCRM\Service\DonationFundService;
-use ChurchCRM\Slim\Middleware\Request\Auth\AdminRoleAuthMiddleware;
 use ChurchCRM\view\PageHeader;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -11,7 +11,8 @@ use Slim\Views\PhpRenderer;
 
 /**
  * Web route for the Donation Funds admin page.
- * GET /finance/funds — renders a Tabler DataTable page (admin only).
+ * GET /finance/funds — renders a Tabler DataTable page (Finance role or Admin,
+ * enforced by FinanceRoleAuthMiddleware at the module level in finance/index.php).
  */
 $app->get('/funds', function (Request $request, Response $response): Response {
     $service = new DonationFundService();
@@ -47,6 +48,7 @@ $app->get('/funds', function (Request $request, Response $response): Response {
             'id'          => $id,
             'name'        => $fund->getName(),
             'description' => $fund->getDescription(),
+            'category'    => (string) $fund->getCategory(),
             'active'      => $fund->getActive() === 'true',
             'order'       => (int) $fund->getOrder(),
             'hasPledges'  => isset($pledgedFundIds[$id]),
@@ -59,15 +61,18 @@ $app->get('/funds', function (Request $request, Response $response): Response {
     $renderer = new PhpRenderer(__DIR__ . '/../views/');
 
     $pageArgs = [
-        'sRootPath'     => SystemURLs::getRootPath(),
-        'sPageTitle'    => gettext('Donation Funds'),
-        'sPageSubtitle' => gettext('Manage donation funds for financial tracking'),
-        'aBreadcrumbs'  => PageHeader::breadcrumbs([
+        'sRootPath'          => SystemURLs::getRootPath(),
+        'sPageTitle'         => gettext('Donation Funds'),
+        'sPageSubtitle'      => gettext('Manage donation funds for financial tracking'),
+        'aBreadcrumbs'       => PageHeader::breadcrumbs(array_values(array_filter([
             [gettext('Finance'), '/finance/'],
+            AuthenticationManager::getCurrentUser()->isAdmin() ? [gettext('Finance Settings'), '/admin/finance'] : null,
             [gettext('Donation Funds')],
-        ]),
-        'fundsData'     => $fundsData,
+        ]))),
+        'sPageHeaderButtons' => PageHeader::financeSettingsButton(),
+        'fundsData'          => $fundsData,
+        'categories'         => $service->getCategories(),
     ];
 
     return $renderer->render($response, 'funds/index.php', $pageArgs);
-})->add(AdminRoleAuthMiddleware::class);
+});

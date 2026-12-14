@@ -1,8 +1,13 @@
-name: Build, Test and Package
+name: 'CI: build, test and package (quick)'
 
 concurrency:
-  # On PRs: cancel previous run for same PR; on pushes: allow each branch to run independently
-  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || github.ref }}
+  # PRs: de-dup by PR number (cancel superseded runs).
+  # Pushes: per-commit group so back-to-back master/branch pushes all run
+  # concurrently without waiting or cancelling each other.
+  group: >-
+    ${{ github.event_name == 'pull_request'
+        && format('pr-{0}', github.event.number)
+        || format('{0}-{1}', github.workflow, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -12,100 +17,147 @@ permissions:
 
 on:
   pull_request:
+    # ready_for_review is not a default type: without it, marking a draft ready
+    # starts no run. The jobs below skip draft PRs, so this is the trigger that
+    # runs the full suite the moment a PR is marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - master
       - develop
       - 'hotfix/**'
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - 'LICENSE'
-      - '.gitignore'
-      - '.gitattributes'
-      - '.ddev/**'
-      - '.devcontainer/**'
-      - '.cursor/**'
-      - '.githooks/**'
-      - '.agents/**'
-      - '.claude/**'
-      - '.claudecode/**'
-      - '.editorconfig'
-      - '.codespellrc'
-      - '.devskim.json'
-      - 'CODEOWNERS'
-      - 'locale/terms/**'
-      - 'locale/scripts/**'
-      - 'locale/messages.po'
-      - 'locale/messages.json'
-      - '.github/FUNDING.yml'
-      - '.github/release.yml'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/issue-comments/**'
+    paths:
+      # Files the suite neither runs nor ships do not start it. A pull request also skips generated translations; the master push build below packages them.
+      - '**'
+      - '!**/*.md'
+      - '!.github/PULL_REQUEST_TEMPLATE.md'
+      - '!docs/**'
+      - '!LICENSE'
+      - '!.gitignore'
+      - '!.gitattributes'
+      - '!.githooks/**'
+      - '!.agents/**'
+      - '!.claude/**'
+      - '!.claudecode/**'
+      - '!.cursor/**'
+      - '!.editorconfig'
+      - '!.codespellrc'
+      - '!.devskim.json'
+      - '!CODEOWNERS'
+      - '!.coderabbit.yaml'
+      - '!playwright/**'
+      - '!locale/terms/**'
+      - '!locale/scripts/**'
+      - '!locale/messages.po'
+      - '!locale/messages.json'
+      - '!.github/FUNDING.yml'
+      - '!.github/release.yml'
+      - '!.github/dependabot.yml'
+      - '!.github/ISSUE_TEMPLATE/**'
+      - '!.github/issue-comments/**'
+      - '!.github/workflows/**'
+      - '!src/locale/i18n/**'
+      - '!src/locale/textdomain/**'
+      # Re-include the test workflows and their shared root suite.
+      - '.github/workflows/build-test-package.yml'
+      - '.github/workflows/build-test-nightly.yml'
+      - '.github/workflows/test-root-suite.yml'
   push:
     branches:
       - master
       - develop
       - 'hotfix/**'
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - 'LICENSE'
-      - '.gitignore'
-      - '.gitattributes'
-      - '.ddev/**'
-      - '.devcontainer/**'
-      - '.cursor/**'
-      - '.githooks/**'
-      - '.agents/**'
-      - '.claude/**'
-      - '.claudecode/**'
-      - '.editorconfig'
-      - '.codespellrc'
-      - '.devskim.json'
-      - 'CODEOWNERS'
-      - 'locale/terms/**'
-      - 'locale/scripts/**'
-      - 'locale/messages.po'
-      - 'locale/messages.json'
-      - '.github/FUNDING.yml'
-      - '.github/release.yml'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/issue-comments/**'
+      - 'release/**'
+    paths:
+      # Translations are not skipped here: the release ZIP comes from this build.
+      - '**'
+      - '!**/*.md'
+      - '!.github/PULL_REQUEST_TEMPLATE.md'
+      - '!docs/**'
+      - '!LICENSE'
+      - '!.gitignore'
+      - '!.gitattributes'
+      - '!.githooks/**'
+      - '!.agents/**'
+      - '!.claude/**'
+      - '!.claudecode/**'
+      - '!.cursor/**'
+      - '!.editorconfig'
+      - '!.codespellrc'
+      - '!.devskim.json'
+      - '!CODEOWNERS'
+      - '!.coderabbit.yaml'
+      - '!playwright/**'
+      - '!locale/terms/**'
+      - '!locale/scripts/**'
+      - '!locale/messages.po'
+      - '!locale/messages.json'
+      - '!.github/FUNDING.yml'
+      - '!.github/release.yml'
+      - '!.github/dependabot.yml'
+      - '!.github/ISSUE_TEMPLATE/**'
+      - '!.github/issue-comments/**'
+      - '!.github/workflows/**'
+      # Re-include the test workflows and their shared root suite.
+      - '.github/workflows/build-test-package.yml'
+      - '.github/workflows/build-test-nightly.yml'
+      - '.github/workflows/test-root-suite.yml'
+  workflow_dispatch:
 
 jobs:
-  # Determine which PHP versions to test based on trigger
-  # PRs: 8.4 only (fast feedback)
-  # Push to master/develop: 8.4 + 8.5 (full coverage before release)
+  # PHP 8.4 only. PHP 8.5 runs in build-test-nightly.yml.
   configure:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       php-versions: ${{ steps.set-matrix.outputs.php-versions }}
     steps:
     - id: set-matrix
-      run: |
-        if [ "${{ github.event_name }}" = "push" ]; then
-          echo 'php-versions=["8.4","8.5"]' >> $GITHUB_OUTPUT
-        else
-          echo 'php-versions=["8.4"]' >> $GITHUB_OUTPUT
-        fi
+      run: echo 'php-versions=["8.4"]' >> "$GITHUB_OUTPUT"
 
-  build:
-    needs: configure
-    timeout-minutes: 30
+  # Runs beside `build`, which takes longer, so it adds no wall-clock time. A red lint
+  # stops the Cypress jobs before they start instead of after 160 runner-minutes.
+  lint:
+    if: ${{ !startsWith(github.head_ref, 'locale/') && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    timeout-minutes: 10
     permissions:
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
     - name: Checkout
-      uses: actions/checkout@v7
-      with:
-        fetch-depth: 0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-    - name: Set up Node.js
-      uses: actions/setup-node@v7
+    - uses: ./.github/actions/checkout-node-npm
+
+    - uses: ./.github/actions/composer-install
+
+    - name: Install PHP test tooling
+      run: npm run test:php:install
+
+    - name: Lint and fast regression tests
+      run: npm run lint
+
+    - name: Upload PHP test results
+      if: always()
+      uses: ./.github/actions/upload-artifact
       with:
-        node-version-file: '.nvmrc'
-        cache: 'npm'
+        name: php-unit-${{ github.run_id }}
+        path: temp/php-tests/*.xml
+        if-no-files-found: ignore
+
+  build:
+    # Locale PRs only touch translations. Skip here, not in `configure`: a skipped
+    # `configure` leaves the test jobs' fromJSON(php-versions) matrix empty, which fails the run.
+    # Draft PRs skip too: no suite until the PR is marked ready (ready_for_review re-triggers).
+    if: ${{ !startsWith(github.head_ref, 'locale/') && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    needs: configure
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - uses: ./.github/actions/checkout-node-npm
 
     - name: Declare variables
       id: vars
@@ -123,41 +175,13 @@ jobs:
       id: package-version
       run: echo "current-version=$(node -p 'require("./package.json").version')" >> $GITHUB_OUTPUT
 
-    - name: Install npm dependencies
-      run: npm ci
-
-    - name: Set up PHP 8.4
-      uses: shivammathur/setup-php@v2
-      with:
-        php-version: '8.4'
-        extensions: pdo_mysql, mysqli, gd, zip, gettext, iconv, mbstring, xml, curl, fileinfo, bcmath
-        coverage: none
-
-    - name: Get Composer cache directory
-      id: composer-cache
-      run: |
-        cd src
-        echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
-
-    - name: Cache Composer packages
-      uses: actions/cache@v6
-      with:
-        path: ${{ steps.composer-cache.outputs.dir }}
-        key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.lock') }}
-        restore-keys: ${{ runner.os }}-composer-
-
-    - name: Install Composer dependencies
-      env:
-        COMPOSER_MEMORY_LIMIT: -1
-      run: |
-        cd src
-        composer install --no-dev --no-interaction --prefer-dist
+    - uses: ./.github/actions/composer-install
 
     - name: Build app
       run: npm run package
 
     - name: Validate PHP syntax
-      run: npm run build:php:validate:all
+      run: npm run build:php:validate -- --all
 
     - name: Build Docker images
       run: |
@@ -173,7 +197,7 @@ jobs:
         done
 
     - name: Upload build artifact
-      uses: actions/upload-artifact@v7
+      uses: ./.github/actions/upload-artifact
       with:
         name: build-${{ github.run_id }}
         path: |
@@ -182,475 +206,9 @@ jobs:
           !src/logs
         retention-days: 1
 
-  test-root:
-    needs: [configure, build]
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      checks: write
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        php-version: ${{ fromJSON(needs.configure.outputs.php-versions) }}
-        test-type:
-          - name: api
-            spec: "cypress/e2e/api/**/*.spec.js"
-            config: "cypress/configs/docker.config.ts"
-          - name: ui
-            spec: "cypress/e2e/ui/**/*.spec.js"
-            config: "cypress/configs/docker.config.ts"
-          - name: admin-ui
-            spec: "cypress/e2e/ui-admin/**/*.spec.js"
-            config: "cypress/configs/docker-admin.config.ts"
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v7
-
-    - name: Set up Node.js
-      uses: actions/setup-node@v7
-      with:
-        node-version-file: '.nvmrc'
-        cache: 'npm'
-
-    - name: Install npm dependencies
-      run: npm ci
-
-    - name: Download build artifact
-      uses: actions/download-artifact@v8.0.1
-      with:
-        name: build-${{ github.run_id }}
-        path: .
-
-    - name: Load Docker image
-      run: |
-        docker load < temp/docker-image-${{ matrix.php-version }}.tar.gz
-        docker tag churchcrm/crm:php${{ matrix.php-version }}-test churchcrm/crm:php8-debian
-
-    - name: Start Docker (root path)
-      run: |
-        cp docker/Config.root.php src/Include/Config.php
-        docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml --profile ci-root up -d
-
-    - name: Wait for server (root path)
-      run: |
-        max_attempts=12
-        attempt=1
-        until curl -sf http://127.0.0.1/api/public/echo; do
-          if [ $attempt -eq $max_attempts ]; then
-            echo "Server failed to respond after $max_attempts attempts"
-            docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml --profile ci-root ps -a
-            docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml --profile ci-root logs
-            exit 1
-          fi
-          echo "Attempt $attempt/$max_attempts — retrying in 5s..."
-          sleep 5
-          attempt=$((attempt + 1))
-        done
-        echo "Server ready."
-
-    - name: Run Cypress ${{ matrix.test-type.name }} tests (root, PHP ${{ matrix.php-version }})
-      run: npx cypress run --config-file "${{ matrix.test-type.config }}" --spec "${{ matrix.test-type.spec }}" --headless --browser electron --reporter junit --reporter-options mochaFile=cypress/reports/junit-php${{ matrix.php-version }}-root-${{ matrix.test-type.name }}-[suiteName]-[hash].xml
-
-    - name: Collect Docker logs on failure
-      if: failure()
-      run: |
-        mkdir -p cypress/logs/docker cypress/logs/php
-        docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml --profile ci-root logs > cypress/logs/docker/docker-compose-php${{ matrix.php-version }}-root-${{ matrix.test-type.name }}.log 2>&1 || true
-        docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml --profile ci-root ps -a >> cypress/logs/docker/docker-compose-php${{ matrix.php-version }}-root-${{ matrix.test-type.name }}.log 2>&1 || true
-        [ -d src/logs ] && cp -r src/logs cypress/logs/php/ || true
-
-    - name: Upload debug artifacts
-      if: always()
-      uses: actions/upload-artifact@v7
-      with:
-        name: cypress-artifacts-php${{ matrix.php-version }}-root-${{ matrix.test-type.name }}-${{ github.run_id }}
-        path: |
-          cypress/logs
-          cypress/screenshots
-          cypress/videos
-        retention-days: 15
-        if-no-files-found: ignore
-
-    - name: Test Report
-      uses: dorny/test-reporter@v3
-      if: always()
-      with:
-        name: 'PHP ${{ matrix.php-version }}: Root (${{ matrix.test-type.name }})'
-        path: cypress/reports/junit-php${{ matrix.php-version }}-root-${{ matrix.test-type.name }}-*.xml
-        reporter: java-junit
-        fail-on-error: true
-        fail-on-empty: false
-        list-suites: all
-        list-tests: failed
-        max-annotations: 50
-        use-actions-summary: true
-
-    - name: Stop Docker
-      if: always()
-      run: npm run docker:ci:root:down
-
-  test-subdir:
-    needs: [configure, build]
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      checks: write
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        php-version: ${{ fromJSON(needs.configure.outputs.php-versions) }}
-        test-type:
-          - name: api
-            spec: "cypress/e2e/api/**/*.spec.js"
-            config: "cypress/configs/docker.config.ts"
-          - name: ui
-            spec: "cypress/e2e/ui/**/*.spec.js"
-            config: "cypress/configs/docker.config.ts"
-          - name: admin-ui
-            spec: "cypress/e2e/ui-admin/**/*.spec.js"
-            config: "cypress/configs/docker-admin.config.ts"
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v7
-
-    - name: Set up Node.js
-      uses: actions/setup-node@v7
-      with:
-        node-version-file: '.nvmrc'
-        cache: 'npm'
-
-    - name: Install npm dependencies
-      run: npm ci
-
-    - name: Download build artifact
-      uses: actions/download-artifact@v8.0.1
-      with:
-        name: build-${{ github.run_id }}
-        path: .
-
-    - name: Load Docker image
-      run: |
-        docker load < temp/docker-image-${{ matrix.php-version }}.tar.gz
-        docker tag churchcrm/crm:php${{ matrix.php-version }}-test churchcrm/crm:php8-debian
-
-    - name: Start Docker (subdirectory path)
-      run: |
-        cp docker/Config.parallel.subdir.php src/Include/Config.php
-        docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml --profile ci-subdir up -d
-
-    - name: Wait for server (subdirectory path)
-      run: |
-        max_attempts=12
-        attempt=1
-        until curl -sf http://127.0.0.1:8080/churchcrm/api/public/echo; do
-          if [ $attempt -eq $max_attempts ]; then
-            echo "Server failed to respond after $max_attempts attempts"
-            docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml --profile ci-subdir ps -a
-            docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml --profile ci-subdir logs
-            exit 1
-          fi
-          echo "Attempt $attempt/$max_attempts — retrying in 5s..."
-          sleep 5
-          attempt=$((attempt + 1))
-        done
-        echo "Server ready."
-
-    - name: Run Cypress ${{ matrix.test-type.name }} tests (subdir, PHP ${{ matrix.php-version }})
-      run: npx cypress run --config-file "${{ matrix.test-type.config }}" --spec "${{ matrix.test-type.spec }}" --headless --browser electron --reporter junit --reporter-options mochaFile=cypress/reports/junit-php${{ matrix.php-version }}-subdir-${{ matrix.test-type.name }}-[suiteName]-[hash].xml
-      env:
-        CYPRESS_BASE_URL: http://127.0.0.1:8080/churchcrm/
-
-    - name: Collect Docker logs on failure
-      if: failure()
-      run: |
-        mkdir -p cypress/logs/docker cypress/logs/php
-        docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml --profile ci-subdir logs > cypress/logs/docker/docker-compose-php${{ matrix.php-version }}-subdir-${{ matrix.test-type.name }}.log 2>&1 || true
-        docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml --profile ci-subdir ps -a >> cypress/logs/docker/docker-compose-php${{ matrix.php-version }}-subdir-${{ matrix.test-type.name }}.log 2>&1 || true
-        [ -d src/logs ] && cp -r src/logs cypress/logs/php/ || true
-
-    - name: Upload debug artifacts
-      if: always()
-      uses: actions/upload-artifact@v7
-      with:
-        name: cypress-artifacts-php${{ matrix.php-version }}-subdir-${{ matrix.test-type.name }}-${{ github.run_id }}
-        path: |
-          cypress/logs
-          cypress/screenshots
-          cypress/videos
-        retention-days: 15
-        if-no-files-found: ignore
-
-    - name: Test Report
-      uses: dorny/test-reporter@v3
-      if: always()
-      with:
-        name: 'PHP ${{ matrix.php-version }}: Subdirectory (${{ matrix.test-type.name }})'
-        path: cypress/reports/junit-php${{ matrix.php-version }}-subdir-${{ matrix.test-type.name }}-*.xml
-        reporter: java-junit
-        fail-on-error: true
-        fail-on-empty: false
-        list-suites: all
-        list-tests: failed
-        max-annotations: 50
-        use-actions-summary: true
-
-    - name: Stop Docker
-      if: always()
-      run: npm run docker:ci:subdir:down
-
-  test-new-system:
-    needs: [configure, build]
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      checks: write
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        php-version: ${{ fromJSON(needs.configure.outputs.php-versions) }}
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v7
-
-    - name: Set up Node.js
-      uses: actions/setup-node@v7
-      with:
-        node-version-file: '.nvmrc'
-        cache: 'npm'
-
-    - name: Install npm dependencies
-      run: npm ci
-
-    - name: Download build artifact
-      uses: actions/download-artifact@v8.0.1
-      with:
-        name: build-${{ github.run_id }}
-        path: .
-
-    - name: Load Docker image
-      run: |
-        docker load < temp/docker-image-${{ matrix.php-version }}.tar.gz
-        docker tag churchcrm/crm:php${{ matrix.php-version }}-test churchcrm/crm:php8-debian
-
-    - name: Generate file signatures
-      run: node scripts/generate-signatures-node.js
-
-    - name: Remove Config.php for fresh install test
-      run: rm -f src/Include/Config.php
-
-    - name: Start Docker (new system)
-      run: docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml --profile ci-new-system up -d
-
-    - name: Wait for server (new system)
-      run: |
-        max_attempts=12
-        attempt=1
-        until curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8081/ | grep -q "302\|200"; do
-          if [ $attempt -eq $max_attempts ]; then
-            echo "Server failed to respond after $max_attempts attempts"
-            docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml --profile ci-new-system ps -a
-            docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml --profile ci-new-system logs
-            exit 1
-          fi
-          echo "Attempt $attempt/$max_attempts — retrying in 5s..."
-          sleep 5
-          attempt=$((attempt + 1))
-        done
-        echo "Server ready."
-
-    - name: Run Cypress tests (setup wizard, PHP ${{ matrix.php-version }})
-      uses: cypress-io/github-action@v7
-      with:
-        command: npx cypress run --config-file cypress/configs/new-system.config.ts --headless --browser electron --reporter junit --reporter-options mochaFile=cypress/reports/junit-php${{ matrix.php-version }}-new-system-[suiteName]-[hash].xml
-
-    - name: Collect Docker logs on failure
-      if: failure()
-      run: |
-        mkdir -p cypress/logs/docker cypress/logs/php
-        docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml --profile ci-new-system logs > cypress/logs/docker/docker-compose-php${{ matrix.php-version }}-new-system.log 2>&1 || true
-        docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml --profile ci-new-system ps -a >> cypress/logs/docker/docker-compose-php${{ matrix.php-version }}-new-system.log 2>&1 || true
-        [ -d src/logs ] && cp -r src/logs cypress/logs/php/ || true
-
-    - name: Upload debug artifacts
-      if: always()
-      uses: actions/upload-artifact@v7
-      with:
-        name: cypress-artifacts-php${{ matrix.php-version }}-new-system-${{ github.run_id }}
-        path: |
-          cypress/logs
-          cypress/screenshots
-          cypress/videos
-        retention-days: 15
-        if-no-files-found: ignore
-
-    - name: Test Report
-      uses: dorny/test-reporter@v3
-      if: always()
-      with:
-        name: 'PHP ${{ matrix.php-version }}: New System Setup (Root)'
-        path: cypress/reports/junit-php${{ matrix.php-version }}-new-system-*.xml
-        reporter: java-junit
-        fail-on-error: true
-        fail-on-empty: false
-        list-suites: all
-        list-tests: failed
-        max-annotations: 50
-        use-actions-summary: true
-
-    - name: Stop Docker
-      if: always()
-      run: npm run docker:ci:new-system:down
-
-  test-new-system-subdir:
-    needs: [configure, build]
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      checks: write
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        php-version: ${{ fromJSON(needs.configure.outputs.php-versions) }}
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v7
-
-    - name: Set up Node.js
-      uses: actions/setup-node@v7
-      with:
-        node-version-file: '.nvmrc'
-        cache: 'npm'
-
-    - name: Install npm dependencies
-      run: npm ci
-
-    - name: Download build artifact
-      uses: actions/download-artifact@v8.0.1
-      with:
-        name: build-${{ github.run_id }}
-        path: .
-
-    - name: Load Docker image
-      run: |
-        docker load < temp/docker-image-${{ matrix.php-version }}.tar.gz
-        docker tag churchcrm/crm:php${{ matrix.php-version }}-test churchcrm/crm:php8-debian
-
-    - name: Generate file signatures
-      run: node scripts/generate-signatures-node.js
-
-    - name: Remove Config.php for fresh install test
-      run: rm -f src/Include/Config.php
-
-    - name: Start Docker (new system subdirectory)
-      run: npm run docker:ci:new-system:subdir:start
-
-    - name: Wait for server (new system subdirectory)
-      run: |
-        max_attempts=12
-        attempt=1
-        until curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8081/churchcrm/ | grep -q "302\|200"; do
-          if [ $attempt -eq $max_attempts ]; then
-            echo "Server failed to respond after $max_attempts attempts"
-            docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml -f docker/docker-compose.subdir.yaml --profile ci-new-system ps -a
-            docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml -f docker/docker-compose.subdir.yaml --profile ci-new-system logs
-            exit 1
-          fi
-          echo "Attempt $attempt/$max_attempts — retrying in 5s..."
-          sleep 5
-          attempt=$((attempt + 1))
-        done
-        echo "Server ready."
-
-    - name: Run Cypress tests (setup wizard subdir, PHP ${{ matrix.php-version }})
-      uses: cypress-io/github-action@v7
-      with:
-        command: npx cypress run --config-file cypress/configs/new-system.config.ts --headless --browser electron --reporter junit --reporter-options mochaFile=cypress/reports/junit-php${{ matrix.php-version }}-new-system-subdir-[suiteName]-[hash].xml
-      env:
-        CYPRESS_BASE_URL: http://127.0.0.1:8081/churchcrm/
-
-    - name: Collect Docker logs on failure
-      if: failure()
-      run: |
-        mkdir -p cypress/logs/docker cypress/logs/php
-        docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml -f docker/docker-compose.subdir.yaml --profile ci-new-system logs > cypress/logs/docker/docker-compose-php${{ matrix.php-version }}-new-system-subdir.log 2>&1 || true
-        docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml -f docker/docker-compose.subdir.yaml --profile ci-new-system ps -a >> cypress/logs/docker/docker-compose-php${{ matrix.php-version }}-new-system-subdir.log 2>&1 || true
-        [ -d src/logs ] && cp -r src/logs cypress/logs/php/ || true
-
-    - name: Upload debug artifacts
-      if: always()
-      uses: actions/upload-artifact@v7
-      with:
-        name: cypress-artifacts-php${{ matrix.php-version }}-new-system-subdir-${{ github.run_id }}
-        path: |
-          cypress/logs
-          cypress/screenshots
-          cypress/videos
-        retention-days: 15
-        if-no-files-found: ignore
-
-    - name: Test Report
-      uses: dorny/test-reporter@v3
-      if: always()
-      with:
-        name: 'PHP ${{ matrix.php-version }}: New System Setup (Subdirectory)'
-        path: cypress/reports/junit-php${{ matrix.php-version }}-new-system-subdir-*.xml
-        reporter: java-junit
-        fail-on-error: true
-        fail-on-empty: false
-        list-suites: all
-        list-tests: failed
-        max-annotations: 50
-        use-actions-summary: true
-
-    - name: Stop Docker
-      if: always()
-      run: npm run docker:ci:new-system:subdir:down
-  package:
-    needs: [test-root, test-subdir, test-new-system, test-new-system-subdir]
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    runs-on: ubuntu-latest
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v7
-      with:
-        fetch-depth: 0
-
-    - name: Set up Node.js
-      uses: actions/setup-node@v7
-      with:
-        node-version-file: '.nvmrc'
-        cache: 'npm'
-
-    - name: Declare variables
-      id: vars
-      shell: bash
-      run: |
-        branch_name="${GITHUB_REF#refs/heads/}"
-        if [ "${{ github.event_name }}" = "pull_request" ]; then
-          branch_name="pr-${{ github.event.number }}"
-        fi
-        safe_branch=$(echo "$branch_name" | sed 's/[\/\\<>:"|?*]/-/g')
-        echo "branch=$branch_name" >> $GITHUB_OUTPUT
-        echo "safe_branch=$safe_branch" >> $GITHUB_OUTPUT
-
-    - name: Get package version
-      id: package-version
-      run: echo "current-version=$(node -p 'require("./package.json").version')" >> $GITHUB_OUTPUT
-
-    - name: Download build artifact
-      uses: actions/download-artifact@v8.0.1
-      with:
-        name: build-${{ github.run_id }}
-        path: .
-
+    # The release workflow downloads this zip from the run that is green on the release tip.
     - name: Upload release artifact
-      uses: actions/upload-artifact@v7
+      uses: ./.github/actions/upload-artifact
       with:
         name: >-
           ${{ github.ref == 'refs/heads/master' &&
@@ -662,47 +220,145 @@ jobs:
         retention-days: 90
         if-no-files-found: error
 
-    - name: Upload to GitHub Release
-      if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: |
-        tag="${{ steps.package-version.outputs.current-version }}"
-        # scripts/package-release.js emits ChurchCRM-<version>.zip deterministically
-        zip_file="temp/ChurchCRM-${tag}.zip"
-        if [ ! -f "$zip_file" ]; then
-          echo "::error::Expected zip not found: $zip_file"
-          ls -la temp/ || true
-          exit 1
-        fi
-        echo "Uploading $(basename "$zip_file") to release $tag"
-        # `gh release view` exits non-zero when the release doesn't exist — works
-        # regardless of how many releases exist (no pagination concerns).
-        if ! gh release view "$tag" >/dev/null 2>&1; then
-          gh release create "$tag" \
-            --title "ChurchCRM ${{ steps.package-version.outputs.current-version }}" \
-            --generate-notes \
-            --draft
-        fi
-        gh release upload "$tag" "$zip_file" --clobber
-
     - name: Build summary
-      if: always()
       run: |
-        echo "## Build Summary" >> $GITHUB_STEP_SUMMARY
-        echo "" >> $GITHUB_STEP_SUMMARY
-        echo "**Version:** ${{ steps.package-version.outputs.current-version }}" >> $GITHUB_STEP_SUMMARY
-        echo "**Branch:** ${{ steps.vars.outputs.branch }}" >> $GITHUB_STEP_SUMMARY
-        echo "**Commit:** ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
-        echo "" >> $GITHUB_STEP_SUMMARY
-        echo "**Tests:**" >> $GITHUB_STEP_SUMMARY
-        echo "- Root path (API + UI)" >> $GITHUB_STEP_SUMMARY
-        echo "- Subdirectory (API + UI)" >> $GITHUB_STEP_SUMMARY
-        echo "- New system setup wizard (root + subdirectory)" >> $GITHUB_STEP_SUMMARY
-        echo "" >> $GITHUB_STEP_SUMMARY
-        if [ -d "temp" ]; then
-          echo "**Artifacts:**" >> $GITHUB_STEP_SUMMARY
+        {
+          echo "## Build Summary"
+          echo ""
+          echo "**Version:** ${{ steps.package-version.outputs.current-version }}"
+          echo "**Branch:** ${{ steps.vars.outputs.branch }}"
+          echo "**Commit:** ${{ github.sha }}"
           for file in temp/ChurchCRM-*.zip; do
-            [ -f "$file" ] && echo "- \`$(basename "$file")\` ($(du -h "$file" | cut -f1))" >> $GITHUB_STEP_SUMMARY
+            [ -f "$file" ] && echo "- \`$(basename "$file")\` ($(du -h "$file" | cut -f1))"
           done
-        fi
+        } >> "$GITHUB_STEP_SUMMARY"
+
+  test-api-root:
+    name: API / root / PHP ${{ matrix.php-version }} / shard ${{ matrix.shard }}
+    needs: [configure, build, lint]
+    strategy:
+      fail-fast: false
+      matrix:
+        php-version: ${{ fromJSON(needs.configure.outputs.php-versions) }}
+        shard: ['0', '1']
+    uses: ./.github/workflows/test-root-suite.yml
+    with:
+      php-version: ${{ matrix.php-version }}
+      test-name: api-shard-${{ matrix.shard }}
+      config-file: cypress/configs/docker-api.config.ts
+      spec: cypress/e2e/api/**/*.spec.js
+      shard-total: 2
+      shard-index: ${{ matrix.shard }}
+
+  test-admin-ui-root:
+    name: Admin UI / root / PHP ${{ matrix.php-version }} / shard ${{ matrix.shard }}
+    needs: [configure, build, lint]
+    strategy:
+      fail-fast: false
+      matrix:
+        php-version: ${{ fromJSON(needs.configure.outputs.php-versions) }}
+        shard: ['0', '1', '2']
+    uses: ./.github/workflows/test-root-suite.yml
+    with:
+      php-version: ${{ matrix.php-version }}
+      test-name: admin-ui-shard-${{ matrix.shard }}
+      config-file: cypress/configs/docker-admin.config.ts
+      spec: cypress/e2e/ui-admin/**/*.spec.js
+      shard-total: 3
+      shard-index: ${{ matrix.shard }}
+
+  test-staff-ui-root:
+    name: Staff UI / root / PHP ${{ matrix.php-version }} / shard ${{ matrix.shard }}
+    needs: [configure, build, lint]
+    strategy:
+      fail-fast: false
+      matrix:
+        php-version: ${{ fromJSON(needs.configure.outputs.php-versions) }}
+        shard: ['0', '1', '2', '3']
+    uses: ./.github/workflows/test-root-suite.yml
+    with:
+      php-version: ${{ matrix.php-version }}
+      test-name: ui-shard-${{ matrix.shard }}
+      config-file: cypress/configs/docker-ui.config.ts
+      spec: cypress/e2e/ui/**/*.spec.js
+      shard-total: 4
+      shard-index: ${{ matrix.shard }}
+
+  test-new-system:
+    needs: [configure, build, lint]
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      checks: write
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        php-version: ${{ fromJSON(needs.configure.outputs.php-versions) }}
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - uses: ./.github/actions/checkout-node-npm
+      with:
+        cache-cypress: 'true'
+
+    - name: Download build artifact
+      uses: ./.github/actions/download-artifact
+      with:
+        name: build-${{ github.run_id }}
+        path: .
+
+    - name: Load Docker image
+      run: |
+        docker load < temp/docker-image-${{ matrix.php-version }}.tar.gz
+        docker tag churchcrm/crm:php${{ matrix.php-version }}-test churchcrm/crm:php8-debian
+
+    - name: Generate file signatures
+      run: node scripts/build/generate-signatures-node.js
+
+    - name: Remove Config.php for fresh install test
+      run: rm -f src/Include/Config.php
+
+    - name: Start Docker (new system)
+      run: docker compose -f docker/docker-compose.yaml -f docker/docker-compose.parallel.yaml --profile ci-new-system up -d
+
+    - name: Wait for server (new system)
+      uses: ./.github/actions/wait-for-server
+      with:
+        url: 'http://127.0.0.1:8081/'
+        docker-compose-profile: 'ci-new-system'
+
+    - name: Run Cypress tests (setup wizard, PHP ${{ matrix.php-version }})
+      uses: ./.github/actions/run-cypress-tests
+      with:
+        config-file: cypress/configs/new-system.config.ts
+        spec: cypress/e2e/new-system/**/*.spec.js
+        test-name: setup
+        php-version: ${{ matrix.php-version }}
+        deployment: new-system
+        shard-total: 1
+        shard-index: '0'
+        docker-compose-profile: ci-new-system
+
+    - name: Stop Docker
+      if: always()
+      run: npm run docker:ci:new-system:down
+
+  test-summary:
+    needs: [configure, lint, build, test-api-root, test-admin-ui-root, test-staff-ui-root, test-new-system]
+    if: ${{ always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    runs-on: ubuntu-24.04
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Test overview
+      uses: ./.github/actions/test-run-summary
+
+    - name: Check required test groups
+      if: always()
+      env:
+        NEEDS_JSON: ${{ toJSON(needs) }}
+        LOCALE_PR: ${{ startsWith(github.head_ref, 'locale/') }}
+      run: node scripts/ci/test-run-summary.js check

@@ -2,7 +2,6 @@
 
 namespace ChurchCRM\Emails\users;
 
-use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\Emails\BaseEmail;
 use ChurchCRM\model\ChurchCRM\User;
@@ -14,13 +13,20 @@ abstract class BaseUserEmail extends BaseEmail
     public function __construct(User $user)
     {
         parent::__construct([$user->getEmail()]);
+        $this->setLogContext((int) $user->getPersonId());
         $this->user = $user;
-        $this->mail->Subject = SystemConfig::getValue('sChurchName') . ': ' . $this->getSubSubject();
+        $this->mail->Subject = $this->getSubSubject();
         $this->mail->isHTML(true);
         $this->mail->msgHTML($this->buildMessage());
     }
 
     abstract protected function getSubSubject(): string;
+
+    /** Account emails add the "you received this because of activity on your account" note. */
+    protected function getTemplateName(): string
+    {
+        return 'AccountEmail.html.twig';
+    }
 
     public function getTokens(): array
     {
@@ -36,7 +42,7 @@ abstract class BaseUserEmail extends BaseEmail
 
     protected function getFullURL(): string
     {
-        return SystemURLs::getURL() . '/session/begin?username=' . $this->user->getUserName();
+        return SystemURLs::getURL() . '/session/begin?username=' . rawurlencode($this->user->getUserName());
     }
 
     protected function getButtonText(): string

@@ -4,23 +4,29 @@ require_once __DIR__ . '/Include/Config.php';
 require_once __DIR__ . '/Include/PageInit.php';
 
 use ChurchCRM\Authentication\AuthenticationManager;
-use ChurchCRM\Bootstrapper;
+use ChurchCRM\data\Countries;
+use ChurchCRM\data\States;
+use ChurchCRM\dto\Classification;
 use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\model\ChurchCRM\Family;
 use ChurchCRM\model\ChurchCRM\FamilyQuery;
 use ChurchCRM\model\ChurchCRM\ListOptionQuery;
+use ChurchCRM\Service\DashboardLandingService;
 use ChurchCRM\Service\FamilyService;
+use ChurchCRM\Service\GradeService;
 use ChurchCRM\model\ChurchCRM\Map\FamilyTableMap;
 use ChurchCRM\model\ChurchCRM\Person;
 use ChurchCRM\model\ChurchCRM\PersonCustom;
 use ChurchCRM\model\ChurchCRM\PersonQuery;
 use ChurchCRM\Utils\CustomFieldUtils;
+use ChurchCRM\Utils\CSRFUtils;
 use ChurchCRM\Utils\DateTimeUtils;
 use ChurchCRM\Utils\InputUtils;
-use ChurchCRM\Utils\MiscUtils;
 use ChurchCRM\Utils\RedirectUtils;
 use ChurchCRM\view\PageHeader;
+use ChurchCRM\Utils\AddressDefaults;
+use ChurchCRM\Service\CustomFieldService;
 
 $sPageTitle = gettext('Family Editor');
 $sPageSubtitle = gettext('Create and edit family information and relationships');
@@ -36,13 +42,13 @@ if (array_key_exists('FamilyID', $_GET)) {
 // Security: User must have Add or Edit Records permission to use this form in those manners
 // Clean error handling: (such as somebody typing an incorrect URL ?PersonID= manually)
 if ($iFamilyID > 0) {
-    if (!( AuthenticationManager::getCurrentUser()->isEditRecordsEnabled() || AuthenticationManager::getCurrentUser()->isEditSelfEnabled() && $iFamilyID == AuthenticationManager::getCurrentUser()->getPerson()->getFamId())) {
+    if (!AuthenticationManager::getCurrentUser()->isEditRecordsEnabled()) {
         RedirectUtils::securityRedirect('EditRecords');
     }
 
     $family = FamilyQuery::create()->findOneById($iFamilyID);
     if ($family === null) {
-        RedirectUtils::redirect('v2/dashboard');
+        DashboardLandingService::redirect();
     }
 } elseif (!AuthenticationManager::getCurrentUser()->isAddRecordsEnabled()) {
     RedirectUtils::securityRedirect('AddRecords');
@@ -53,19 +59,12 @@ $sSQL = 'SELECT family_custom_master.* FROM family_custom_master ORDER BY fam_cu
 $rsCustomFields = RunQuery($sSQL);
 $numCustomFields = mysqli_num_rows($rsCustomFields);
 
-// Get Field Security List Matrix
-$sSQL = 'SELECT * FROM list_lst WHERE lst_ID = 5 ORDER BY lst_OptionSequence';
-$rsSecurityGrp = RunQuery($sSQL);
-
-while ($aRow = mysqli_fetch_array($rsSecurityGrp)) {
-    extract($aRow);
-    $aSecurityType[$lst_OptionID] = $lst_OptionName;
-}
+$customFieldService = new CustomFieldService();
 
 $bErrorFlag = false;
 $sNameError = '';
-$sEmailError = '';
 $sWeddingDateError = '';
+$sSecondAddressError = '';
 
 $sName = '';
 
@@ -77,6 +76,10 @@ $aperFlags = [];
 
 //Is this the second pass?
 if (isset($_POST['FamilySubmit']) || isset($_POST['FamilySubmitAndAdd'])) {
+    if (!CSRFUtils::verifyRequest($_POST)) {
+        http_response_code(403);
+        exit;
+    }
     //Assign everything locally
     $sName = InputUtils::legacyFilterInput($_POST['Name']);
     // Strip commas out of address fields because they are problematic when
@@ -91,12 +94,60 @@ if (isset($_POST['FamilySubmit']) || isset($_POST['FamilySubmitAndAdd'])) {
     }
 
     $sCountry = InputUtils::legacyFilterInput($_POST['Country']);
-    $iFamilyMemberRows = InputUtils::legacyFilterInput($_POST['FamCount']);
+    $iFamilyMemberRows = filter_var($_POST['FamCount'] ?? null, FILTER_VALIDATE_INT);
+    if ($iFamilyMemberRows === false || $iFamilyMemberRows < 0 || $iFamilyMemberRows > 500) {
+        http_response_code(400);
+        exit;
+    }
+
+    $members = [];
+    if ($iFamilyID > 0) {
+        $personIds = [];
+        for ($row = 1; $row <= $iFamilyMemberRows; $row++) {
+            $personIds[] = (int) ($_POST['PersonID' . $row] ?? 0);
+        }
+        try {
+            $members = (new FamilyService())->getMembersForUpdate((int) $iFamilyID, $personIds);
+        } catch (InvalidArgumentException) {
+            http_response_code(400);
+            exit;
+        }
+    }
 
     $sState = InputUtils::legacyFilterInput($_POST[$_POST['stateType'] === 'dropDown' ? 'State' : 'StateTextbox']);
 
+    // Optional second address (#9743). Same handling as the primary address:
+    // commas stripped from the street lines (they break the CSV export) and the
+    // zip uppercased when the installation asks for it.
+    $sSecondAddress1 = str_replace(',', '', InputUtils::legacyFilterInput($_POST['SecondAddress1'] ?? ''));
+    $sSecondAddress2 = str_replace(',', '', InputUtils::legacyFilterInput($_POST['SecondAddress2'] ?? ''));
+    $sSecondCity = InputUtils::legacyFilterInput($_POST['SecondCity'] ?? '');
+    $sSecondZip = InputUtils::legacyFilterInput($_POST['SecondZip'] ?? '');
+
+    if (SystemConfig::getBooleanValue('bForceUppercaseZip')) {
+        $sSecondZip = strtoupper($sSecondZip);
+    }
+
+    $sSecondCountry = InputUtils::legacyFilterInput($_POST['SecondCountry'] ?? '');
+    $sSecondState = InputUtils::legacyFilterInput(
+        ($_POST['secondStateType'] ?? '') === 'dropDown'
+            ? ($_POST['SecondState'] ?? '')
+            : ($_POST['SecondStateTextbox'] ?? '')
+    );
+    $bSecondIsMailing = isset($_POST['SecondIsMailing']);
+
+    // The second Country/State widgets are plain <select> elements with no blank
+    // option, so they always post a value. Treat a block with neither a street
+    // line nor a city as "no second address" and store it empty, rather than
+    // stamping every family with the first country in the list.
+    if (strlen(trim($sSecondAddress1)) < 1 && strlen(trim($sSecondCity)) < 1) {
+        $sSecondAddress2 = '';
+        $sSecondState = '';
+        $sSecondZip = '';
+        $sSecondCountry = '';
+    }
+
     $sHomePhone = InputUtils::legacyFilterInput($_POST['HomePhone']);
-    $sEmail = InputUtils::legacyFilterInput($_POST['Email']);
     $bSendNewsLetter = isset($_POST['SendNewsLetter']);
 
     $nLatitude = 0.0;
@@ -116,15 +167,10 @@ if (isset($_POST['FamilySubmit']) || isset($_POST['FamilySubmitAndAdd'])) {
         $nLongitude = null;
     }
 
-    $nEnvelope = 0;
+    $nEnvelope = (int) ($family?->getEnvelope() ?? 0);
     if (array_key_exists('Envelope', $_POST)) {
-        $nEnvelope = InputUtils::legacyFilterInput($_POST['Envelope'], 'int');
+        $nEnvelope = (int) InputUtils::filterInt($_POST['Envelope']);
     }
-
-    // Only integers are allowed as Envelope Numbers
-    $nEnvelope = is_numeric($nEnvelope) && intval($nEnvelope) == floatval($nEnvelope)
-        ? "'" . intval($nEnvelope) . "'"
-        : "'0'";
 
     $iPropertyID = 0;
     if (array_key_exists('PropertyID', $_POST)) {
@@ -147,6 +193,7 @@ if (isset($_POST['FamilySubmit']) || isset($_POST['FamilySubmitAndAdd'])) {
         $aBirthMonths[$iCount] = InputUtils::legacyFilterInput($_POST["BirthMonth$iCount"], 'int');
         $aBirthYears[$iCount] = InputUtils::legacyFilterInput($_POST["BirthYear$iCount"], 'int');
         $aClassification[$iCount] = InputUtils::legacyFilterInput($_POST["Classification$iCount"], 'int');
+        $aGrades[$iCount] = GradeService::resolve($_POST["Grade$iCount"] ?? null);
         $aPersonIDs[$iCount] = InputUtils::legacyFilterInput($_POST["PersonID$iCount"], 'int');
         $aUpdateBirthYear[$iCount] = InputUtils::legacyFilterInput($_POST['UpdateBirthYear'], 'int');
 
@@ -184,8 +231,15 @@ if (isset($_POST['FamilySubmit']) || isset($_POST['FamilySubmitAndAdd'])) {
         $bErrorFlag = true;
     }
 
+    // The "this is the mailing address" flag needs an address to send mail to (#9743).
+    if ($bSecondIsMailing && strlen(trim($sSecondAddress1)) < 1 && strlen(trim($sSecondCity)) < 1) {
+        $sSecondAddressError = '<span class="text-danger">'
+            . gettext('Enter a second address before marking it as the mailing address') . '</span>';
+        $bErrorFlag = true;
+    }
+
     // Validate Wedding Date if one was entered
-    $dateString = DateTimeUtils::parseAndValidate($dWeddingDate, Bootstrapper::getCurrentLocale()->getCountryCode(), $pasfut = 'past');
+    $dateString = DateTimeUtils::parseAndValidate($dWeddingDate, 'past');
     if (strlen($dWeddingDate) > 0 && $dateString === false) {
         $sWeddingDateError = '<span class="text-danger">'
             . gettext('Not a valid Wedding Date') . '</span>';
@@ -194,27 +248,19 @@ if (isset($_POST['FamilySubmit']) || isset($_POST['FamilySubmitAndAdd'])) {
         $dWeddingDate = $dateString;
     }
 
-    // Validate Email
-    if (strlen($sEmail) > 0) {
-        if (MiscUtils::checkEmail($sEmail) === false) {
-            $sEmailError = '<span class="text-danger">'
-                . gettext('Email is Not Valid') . '</span>';
-            $bErrorFlag = true;
-            $sEmail = null;
-        }
-    }
-
     // Validate all the custom fields
     $aCustomData = [];
     while ($rowCustomField = mysqli_fetch_array($rsCustomFields, MYSQLI_BOTH)) {
         extract($rowCustomField);
 
-        $currentFieldData = InputUtils::legacyFilterInput($_POST[$fam_custom_Field]);
+        if ($customFieldService->canView((int) $fam_custom_FieldSec)) {
+            $currentFieldData = CustomFieldUtils::cleanInput($_POST[$fam_custom_Field] ?? '');
 
-        $bErrorFlag |= !CustomFieldUtils::validate($type_ID, $currentFieldData, $fam_custom_Field, $aCustomErrors);
+            $bErrorFlag |= !CustomFieldUtils::validate($type_ID, $currentFieldData, $fam_custom_Field, $aCustomErrors);
 
-        // assign processed value locally to $aPersonProps so we can use it to generate the form later
-        $aCustomData[$fam_custom_Field] = $currentFieldData;
+            // assign processed value locally to $aPersonProps so we can use it to generate the form later
+            $aCustomData[$fam_custom_Field] = $currentFieldData;
+        }
     }
 
     //If no errors, then let's update...
@@ -238,14 +284,20 @@ if (isset($_POST['FamilySubmit']) || isset($_POST['FamilySubmitAndAdd'])) {
             ->setAddress1($sAddress1)
             ->setAddress2($sAddress2)
             ->setCity($sCity)
-            ->setState($sState)
+            ->setState(States::keepStoredIfSame($sCountry, $family->getState(), $sState))
             ->setZip($sZip)
-            ->setCountry($sCountry)
+            ->setCountry(Countries::keepStoredIfSame($family->getCountry(), $sCountry))
+            ->setSecondAddress1($sSecondAddress1)
+            ->setSecondAddress2($sSecondAddress2)
+            ->setSecondCity($sSecondCity)
+            ->setSecondState(States::keepStoredIfSame($sSecondCountry, $family->getSecondState(), $sSecondState))
+            ->setSecondZip($sSecondZip)
+            ->setSecondCountry(Countries::keepStoredIfSame($family->getSecondCountry(), $sSecondCountry))
+            ->setSecondIsMailing($bSecondIsMailing)
             ->setHomePhone($sHomePhone)
             ->setSendNewsletter($bSendNewsLetterString)
-            ->setEnvelope($nEnvelope)
+            ->setEnvelope(AuthenticationManager::getCurrentUser()->isFinanceEnabled() ? $nEnvelope : ($family->getEnvelope() ?? 0))
             ->setWeddingdate($dWeddingDate)
-            ->setEmail($sEmail)
             ->setLatitude($nLatitude)
             ->setLongitude($nLongitude);
 
@@ -256,16 +308,6 @@ if (isset($_POST['FamilySubmit']) || isset($_POST['FamilySubmitAndAdd'])) {
             || $family->isColumnModified(FamilyTableMap::COL_FAM_STATE)
             || $family->isColumnModified(FamilyTableMap::COL_FAM_ZIP)
             || $family->isColumnModified(FamilyTableMap::COL_FAM_COUNTRY);
-
-        // Update Lat/Long if address changes
-        if (
-            $addressChanged
-            && !$family->isColumnModified(FamilyTableMap::COL_FAM_LATITUDE)
-            && !$family->isColumnModified(FamilyTableMap::COL_FAM_LONGITUDE)
-        ) {
-            $family->setLatitude(null);
-            $family->setLongitude(null);
-        }
 
         $family->save();
         $family->reload();
@@ -279,7 +321,7 @@ if (isset($_POST['FamilySubmit']) || isset($_POST['FamilySubmitAndAdd'])) {
         //If the user added a new record, we need to key back to the route to the FamilyView page
         if ($iFamilyID < 1) {
             $iFamilyID = $family->getId();
-            RunPreparedQuery('INSERT INTO `family_custom` (`fam_ID`) VALUES (?)', 'i', [$iFamilyID]);
+            $customFieldService->ensureFamilyRow($iFamilyID);
 
             // Add property if assigned
             if ($iPropertyID) {
@@ -312,7 +354,8 @@ if (isset($_POST['FamilySubmit']) || isset($_POST['FamilySubmitAndAdd'])) {
                         ->setBirthDay($aBirthDays[$iCount])
                         ->setBirthMonth($aBirthMonths[$iCount])
                         ->setBirthYear($aBirthYears[$iCount])
-                        ->setClsId($aClassification[$iCount]);
+                        ->setClsId($aClassification[$iCount])
+                        ->setGradeId($aGrades[$iCount]);
                     $person->save();
                     $person->reload();
                     $personCustom = new PersonCustom();
@@ -333,7 +376,7 @@ if (isset($_POST['FamilySubmit']) || isset($_POST['FamilySubmitAndAdd'])) {
                     $sLastNameToEnter = strlen($aLastNames[$iCount]) && $aLastNames[$iCount] != $sName
                         ? $aLastNames[$iCount]
                         : $sName;
-                    $person = PersonQuery::create()->findOneById($aPersonIDs[$iCount]);
+                    $person = $members[(int) $aPersonIDs[$iCount]];
                     $person
                         ->setFirstName($aFirstNames[$iCount])
                         ->setMiddleName($aMiddleNames[$iCount])
@@ -344,6 +387,7 @@ if (isset($_POST['FamilySubmit']) || isset($_POST['FamilySubmitAndAdd'])) {
                         ->setBirthMonth($aBirthMonths[$iCount])
                         ->setBirthDay($aBirthDays[$iCount])
                         ->setClsId($aClassification[$iCount])
+                        ->setGradeId($aGrades[$iCount])
                         ->setDateLastEdited(date('YmdHis'))
                         ->setEditedBy(AuthenticationManager::getCurrentUser()->getId());
                     if ($aUpdateBirthYear[$iCount] & 1) {
@@ -356,27 +400,9 @@ if (isset($_POST['FamilySubmit']) || isset($_POST['FamilySubmitAndAdd'])) {
             $family->updateLanLng();
         }
 
-        // Update the custom person fields.
+        // Update the custom family fields.
         if ($numCustomFields > 0) {
-            $sSQL = 'REPLACE INTO family_custom SET ';
-            mysqli_data_seek($rsCustomFields, 0);
-
-            while ($rowCustomField = mysqli_fetch_array($rsCustomFields, MYSQLI_BOTH)) {
-                extract($rowCustomField);
-                if (AuthenticationManager::getCurrentUser()->isEnabledSecurity($aSecurityType[$fam_custom_FieldSec])) {
-                    $currentFieldData = trim($aCustomData[$fam_custom_Field]);
-
-                    CustomFieldUtils::buildSql($sSQL, $type_ID, $currentFieldData, $fam_custom_Field, $sCountry);
-                }
-            }
-
-            // chop off the last 2 characters (comma and space) added in the last while loop iteration.
-            $sSQL = mb_substr($sSQL, 0, -2);
-
-            $sSQL .= ", fam_ID = $iFamilyID";
-
-            //Execute the SQL
-            RunQuery($sSQL);
+            $customFieldService->saveFamilyValues((int) $iFamilyID, $aCustomData);
         }
 
         //Which submit button did they press?
@@ -405,10 +431,16 @@ if (isset($_POST['FamilySubmit']) || isset($_POST['FamilySubmitAndAdd'])) {
         $sState = $family->getState();
         $sZip = $family->getZip();
         $sCountry = $family->getCountry();
+        $sSecondAddress1 = $family->getSecondAddress1();
+        $sSecondAddress2 = $family->getSecondAddress2();
+        $sSecondCity = $family->getSecondCity();
+        $sSecondState = $family->getSecondState();
+        $sSecondZip = $family->getSecondZip();
+        $sSecondCountry = $family->getSecondCountry();
+        $bSecondIsMailing = (bool) $family->getSecondIsMailing();
         $sHomePhone = $family->getHomePhone();
-        $sEmail = $family->getEmail();
         $bSendNewsLetter = $family->getSendNewsletter() === 'TRUE';
-        $dWeddingDate = $family->getWeddingdate(SystemConfig::getValue("sDatePickerFormat"));
+        $dWeddingDate = $family->getWeddingdate(DateTimeUtils::datePickerFormat());
         $nLatitude = $family->getLatitude();
         $nLongitude = $family->getLongitude();
 
@@ -419,8 +451,7 @@ if (isset($_POST['FamilySubmit']) || isset($_POST['FamilySubmitAndAdd'])) {
         // If field is empty: checkbox unchecked, mask applied
         $bNoFormat_HomePhone = !empty($sHomePhone);
 
-        $rsCustomData = RunPreparedQuery('SELECT * FROM family_custom WHERE fam_ID = ?', 'i', [$iFamilyID]);
-        $aCustomData = mysqli_fetch_array($rsCustomData, MYSQLI_BOTH);
+        $aCustomData = $customFieldService->getFamilyValues((int) $iFamilyID);
 
         $aCustomErrors = [];
 
@@ -448,16 +479,17 @@ if (isset($_POST['FamilySubmit']) || isset($_POST['FamilySubmitAndAdd'])) {
             $aBirthDays[$iCount] = (int)$per_BirthDay;
             $aBirthYears[$iCount] = $per_BirthYear > 0 ? (int)$per_BirthYear : '';
             $aClassification[$iCount] = (int)$per_cls_ID;
+            $aGrades[$iCount] = GradeService::resolve($per_grd_ID);
             $aPersonIDs[$iCount] = (int)$per_ID;
             $aPerFlag[$iCount] = $per_Flags;
         }
     } else {
         //Adding....
         //Set defaults
-        $sCity = SystemConfig::getValue('sDefaultCity');
-        $sCountry = SystemConfig::getValue('sDefaultCountry');
-        $sState = SystemConfig::getValue('sDefaultState');
-        $sZip = SystemConfig::getValue('sDefaultZip');
+        $sCity = AddressDefaults::city();
+        $sCountry = AddressDefaults::country();
+        $sState = AddressDefaults::state();
+        $sZip = AddressDefaults::zip();
         $iClassification = '0';
         $iFamilyMemberRows = 4;
 
@@ -465,13 +497,23 @@ if (isset($_POST['FamilySubmit']) || isset($_POST['FamilySubmitAndAdd'])) {
         $sName = '';
         $sAddress1 = '';
         $sAddress2 = '';
+        // A new family's second address starts completely empty — unlike the primary
+        // address it is NOT seeded from sDefaultCity/State/Zip. (The Country select
+        // still falls back to sDefaultCountry because it has no blank option; the
+        // POST handler above discards the whole block when no address was typed.)
+        $sSecondAddress1 = '';
+        $sSecondAddress2 = '';
+        $sSecondCity = '';
+        $sSecondState = '';
+        $sSecondZip = '';
+        $sSecondCountry = '';
+        $bSecondIsMailing = false;
         $sHomePhone = '';
         $bNoFormat_HomePhone = isset($_POST['NoFormat_HomePhone']);
         $sWorkPhone = '';
         $bNoFormat_WorkPhone = isset($_POST['NoFormat_WorkPhone']);
         $sCellPhone = '';
         $bNoFormat_CellPhone = isset($_POST['NoFormat_CellPhone']);
-        $sEmail = '';
         $bSendNewsLetter = 'TRUE';
         $dWeddingDate = '';
         $nLatitude = 0.0;
@@ -492,6 +534,7 @@ if (isset($_POST['FamilySubmit']) || isset($_POST['FamilySubmitAndAdd'])) {
             $aBirthMonths[$iCount] = 0;
             $aBirthYears[$iCount] = '';
             $aClassification[$iCount] = 0;
+            $aGrades[$iCount] = null;
             $aPersonIDs[$iCount] = 0;
             $aUpdateBirthYear[$iCount] = 0;
         }
@@ -514,12 +557,22 @@ $aBreadcrumbs = PageHeader::breadcrumbs([
     [gettext('Families'), '/people/family'],
     [($iFamilyID > 0) ? gettext('Edit Family') : gettext('New Family')],
 ]);
+$sSecondAddress1Attr = InputUtils::escapeAttribute($sSecondAddress1 ?? '');
+$sSecondAddress2Attr = InputUtils::escapeAttribute($sSecondAddress2 ?? '');
+$sSecondCityAttr = InputUtils::escapeAttribute($sSecondCity ?? '');
+$sSecondStateAttr = InputUtils::escapeAttribute($sSecondState ?? '');
+$sSecondZipAttr = InputUtils::escapeAttribute($sSecondZip ?? '');
+$sSecondCountryAttr = InputUtils::escapeAttribute(Countries::toISO($sSecondCountry));
+$sCountry = Countries::toISO($sCountry);
+
 require_once __DIR__ . '/Include/Header.php';
 ?>
-<form method="post" action="FamilyEditor.php?FamilyID=<?php echo $iFamilyID ?>" id="familyEditor">
+<form method="post" action="FamilyEditor.php?FamilyID=<?php echo InputUtils::escapeAttribute($iFamilyID) ?>" id="familyEditor">
+                    <?= CSRFUtils::getTokenInputField() ?>
     <input type="hidden" name="iFamilyID" value="<?= $iFamilyID ?>">
     <input type="hidden" name="FamCount" value="<?= $iFamilyMemberRows ?>">
     <input type="hidden" id="stateType" name="stateType" value="">
+    <input type="hidden" id="secondStateType" name="secondStateType" value="">
 
     <?php if ($bErrorFlag) { ?>
     <div class="alert alert-danger alert-dismissable" role="alert">
@@ -554,7 +607,7 @@ require_once __DIR__ . '/Include/Header.php';
                     <label for="WeddingDate"><?= gettext('Wedding Date') ?>:</label>
                     <div class="input-group">
                         <span class="input-group-text"><i class="fa-solid fa-heart"></i></span>
-                        <input type="text" class="form-control date-picker" name="WeddingDate" id="WeddingDate" value="<?= DateTimeUtils::formatForDatePicker($dWeddingDate) ?>" maxlength="12" placeholder="<?= SystemConfig::getValueForAttr("sDatePickerPlaceHolder") ?>">
+                        <input type="text" class="form-control date-picker" name="WeddingDate" id="WeddingDate" value="<?= DateTimeUtils::formatForDatePicker($dWeddingDate) ?>" maxlength="12" placeholder="<?= InputUtils::escapeAttribute(DateTimeUtils::datePickerJsFormat()) ?>">
                     </div>
                     <?php if ($sWeddingDateError) { ?>
                     <span class="text-danger small"><?= $sWeddingDateError ?></span>
@@ -612,10 +665,7 @@ require_once __DIR__ . '/Include/Header.php';
                 </div>
                 <div class="mb-3 col-12 col-sm-6 col-md-2">
                     <label for="Zip"><?= gettext('Zip') ?>:</label>
-                    <input type="text" id="Zip" name="Zip" class="form-control" <?php
-                    if (SystemConfig::getBooleanValue('bForceUppercaseZip')) {
-                        echo 'style="text-transform:uppercase" ';
-                    }
+                    <input type="text" id="Zip" name="Zip" class="form-control<?= SystemConfig::getBooleanValue('bForceUppercaseZip') ? ' text-uppercase' : '' ?>" <?php
                     echo 'value="' . InputUtils::escapeAttribute($sZip) . '" '; ?> maxlength="10">
                 </div>
                 <div class="mb-3 col-12 col-sm-6 col-md-3">
@@ -647,6 +697,84 @@ require_once __DIR__ . '/Include/Header.php';
                 }
             } /* Lat/Lon can be hidden - General Settings */ ?>
 
+            <!-- Second Address Section (#9743) -->
+            <?php
+            $bSecondAddressExpanded = $bSecondIsMailing
+                || strlen(trim((string) $sSecondAddress1)) > 0
+                || strlen(trim((string) $sSecondAddress2)) > 0
+                || strlen(trim((string) $sSecondCity)) > 0
+                || strlen(trim((string) $sSecondZip)) > 0
+                || $sSecondAddressError !== '';
+            ?>
+            <div class="row mt-4">
+                <div class="col-12">
+                    <button class="btn btn-link p-0 text-decoration-none text-body-secondary fw-bold" type="button"
+                            id="secondAddressToggle" data-bs-toggle="collapse" data-bs-target="#secondAddressSection"
+                            aria-expanded="<?= $bSecondAddressExpanded ? 'true' : 'false' ?>" aria-controls="secondAddressSection">
+                        <i class="fa-solid fa-chevron-down me-1"></i><?= gettext('Second Address') ?>
+                        <span class="text-body-secondary fw-normal ms-1">(<?= gettext('optional') ?>)</span>
+                    </button>
+                    <?php if ($sSecondAddressError) { ?>
+                    <div class="small mt-1" id="SecondAddressError"><?= $sSecondAddressError ?></div>
+                    <?php } ?>
+                </div>
+            </div>
+            <div class="collapse<?= $bSecondAddressExpanded ? ' show' : '' ?>" id="secondAddressSection">
+                <div class="row mt-3">
+                    <div class="mb-3 col-12 col-md-6">
+                        <label for="SecondAddress1"><?= gettext('Address') ?> 1:</label>
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="fa-solid fa-location-dot"></i></span>
+                            <input type="text" id="SecondAddress1" name="SecondAddress1" value="<?= $sSecondAddress1Attr ?>" maxlength="250" class="form-control">
+                        </div>
+                    </div>
+                    <div class="mb-3 col-12 col-md-6">
+                        <label for="SecondAddress2"><?= gettext('Address') ?> 2:</label>
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="fa-solid fa-location-dot"></i></span>
+                            <input type="text" id="SecondAddress2" name="SecondAddress2" value="<?= $sSecondAddress2Attr ?>" maxlength="250" class="form-control">
+                        </div>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="mb-3 col-12 col-sm-6 col-md-4">
+                        <label for="SecondCity"><?= gettext('City') ?>:</label>
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="fa-solid fa-city"></i></span>
+                            <input type="text" id="SecondCity" name="SecondCity" value="<?= $sSecondCityAttr ?>" maxlength="50" class="form-control">
+                        </div>
+                    </div>
+                    <div id="secondStateOptionDiv" class="mb-3 col-12 col-sm-6 col-md-3">
+                        <label for="SecondState"><?= gettext('State') ?>:</label>
+                        <select id="SecondState" name="SecondState" class="form-select" data-user-selected="<?= $sSecondStateAttr ?>" data-system-default="">
+                        </select>
+                    </div>
+                    <div id="secondStateInputDiv" class="mb-3 col-12 col-sm-6 col-md-3 d-none">
+                        <label for="SecondStateTextbox"><?= gettext('State') ?>:</label>
+                        <input id="SecondStateTextbox" type="text" class="form-control" name="SecondStateTextbox" value="<?= $sSecondStateAttr ?>" maxlength="30">
+                    </div>
+                    <div class="mb-3 col-12 col-sm-6 col-md-2">
+                        <label for="SecondZip"><?= gettext('Zip') ?>:</label>
+                        <input type="text" id="SecondZip" name="SecondZip" class="form-control<?= SystemConfig::getBooleanValue('bForceUppercaseZip') ? ' text-uppercase' : '' ?>" <?php
+                        echo 'value="' . $sSecondZipAttr . '" '; ?> maxlength="10">
+                    </div>
+                    <div class="mb-3 col-12 col-sm-6 col-md-3">
+                        <label for="SecondCountry"><?= gettext('Country') ?>:</label>
+                        <select id="SecondCountry" name="SecondCountry" class="form-select" data-user-selected="<?= $sSecondCountryAttr ?>" data-system-default="<?= SystemConfig::getValueForAttr('sDefaultCountry') ?>">
+                        </select>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="mb-3 col-12">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="SecondIsMailing" name="SecondIsMailing" value="1" <?= $bSecondIsMailing ? 'checked' : '' ?>>
+                            <label class="form-check-label" for="SecondIsMailing"><?= gettext('This is the mailing address') ?></label>
+                        </div>
+                        <div class="form-text"><?= gettext('Mail goes to the second address; the primary address stays the physical location used for maps and directions.') ?></div>
+                    </div>
+                </div>
+            </div>
+
             <!-- Contact Information Section -->
             <div class="row mt-4">
                 <div class="col-12">
@@ -664,16 +792,6 @@ require_once __DIR__ . '/Include/Header.php';
                             <label class="form-check-label" for="NoFormat_HomePhone"><?= gettext('No format') ?></label>
                         </span>
                     </div>
-                </div>
-                <div class="mb-3 col-12 col-md-6">
-                    <label for="Email"><?= gettext('Email') ?>:</label>
-                    <div class="input-group">
-                        <span class="input-group-text"><i class="fa-solid fa-at"></i></span>
-                        <input type="email" id="Email" name="Email" class="form-control" value="<?= InputUtils::escapeAttribute($sEmail) ?>" maxlength="100">
-                    </div>
-                    <?php if ($sEmailError) { ?>
-                    <span class="text-danger small"><?= $sEmailError ?></span>
-                    <?php } ?>
                 </div>
             </div>
             <?php if (!SystemConfig::getBooleanValue('bHideFamilyNewsletter')) { /* Newsletter can be hidden - General Settings */ ?>
@@ -718,11 +836,11 @@ require_once __DIR__ . '/Include/Header.php';
                 mysqli_data_seek($rsCustomFields, 0);
                 while ($rowCustomField = mysqli_fetch_array($rsCustomFields, MYSQLI_BOTH)) {
                     extract($rowCustomField);
-                    if (AuthenticationManager::getCurrentUser()->isEnabledSecurity($aSecurityType[$fam_custom_FieldSec])) {
+                    if ($customFieldService->canView((int) $fam_custom_FieldSec)) {
                         ?>
                         <div class="row">
                             <div class="mb-3 col-12 col-md-6">
-                                <label for="<?= $fam_custom_Field ?>"><?= $fam_custom_Name ?></label>
+                                <label for="<?= InputUtils::escapeAttribute($fam_custom_Field) ?>"><?= InputUtils::escapeHTML($fam_custom_Name) ?></label>
                         <?php $currentFieldData = trim($aCustomData[$fam_custom_Field]);
 
                         CustomFieldUtils::renderForm($type_ID, $fam_custom_Field, $currentFieldData, $fam_custom_Special, !isset($_POST['FamilySubmit']));
@@ -764,6 +882,7 @@ require_once __DIR__ . '/Include/Header.php';
                                                 <th><?= gettext('Birth Day') ?></th>
                                                 <th><?= gettext('Birth Year') ?></th>
                                                 <th><?= gettext('Classification') ?></th>
+                                                <th><?= gettext('Grade') ?></th>
                                             </tr>
                                         </thead>
                                         <tbody id="familyMembersTbody">
@@ -818,7 +937,7 @@ require_once __DIR__ . '/Include/Header.php';
                                                             if ($aRoles[$iCount] === $aFamilyRoleIDs[$c]) {
                                                                 echo ' selected';
                                                             }
-                                                            echo '>' . $aFamilyRoleNames[$c] . '</option>';
+                                                            echo '>' . InputUtils::escapeHTML($aFamilyRoleNames[$c]) . '</option>';
                                                         } ?>
                                                     </select>
                                                 </td>
@@ -865,20 +984,22 @@ require_once __DIR__ . '/Include/Header.php';
                                                         <option value="0" <?= $aClassification[$iCount] === 0 ? 'selected' : '' ?>><?= gettext('Unassigned') ?></option>
                                                         <option value="" disabled>-----------------------</option>
                                                         <?php
-                                                        //Get Classifications for the drop-down
-                                                        $sSQL = 'SELECT * FROM list_lst WHERE lst_ID = 1 ORDER BY lst_OptionSequence';
-                                                        $rsClassifications = RunQuery($sSQL);
-
-                                                        //Display Classifications
-                                                        while ($aRow = mysqli_fetch_array($rsClassifications)) {
-                                                            extract($aRow);
-                                                            echo "<option value=\"$lst_OptionID\"";
-                                                            if ($aClassification[$iCount] == $lst_OptionID) {
+                                                        foreach (Classification::getAll() as $classification) {
+                                                            echo '<option value="' . $classification->getOptionId() . '"';
+                                                            if ((int) $aClassification[$iCount] === $classification->getOptionId()) {
                                                                 echo ' selected';
                                                             }
-                                                            echo '>' . InputUtils::escapeHTML($lst_OptionName) . '</option>';
+                                                            echo '>' . InputUtils::escapeHTML($classification->getOptionName()) . '</option>';
                                                         }
                                                         ?>
+                                                    </select>
+                                                </td>
+                                                <td>
+                                                    <select name="Grade<?= $iCount ?>" class="form-select form-select-sm">
+                                                        <option value=""><?= gettext('Unassigned') ?></option>
+                                                        <?php foreach (GradeService::names() as $gradeId => $gradeName) { ?>
+                                                            <option value="<?= (int) $gradeId ?>"<?= ($aGrades[$iCount] ?? null) === $gradeId ? ' selected' : '' ?>><?= InputUtils::escapeHTML($gradeName) ?></option>
+                                                        <?php } ?>
                                                     </select>
                                                 </td>
                                             </tr>
@@ -948,6 +1069,7 @@ require_once __DIR__ . '/Include/Header.php';
 <script nonce="<?= SystemURLs::getCSPNonce() ?>">
     window.CRM.familyRoles = <?= InputUtils::jsonEncodeForScript($familyRolesJS) ?>;
     window.CRM.classifications = <?= InputUtils::jsonEncodeForScript($classificationsJS) ?>;
+    window.CRM.grades = <?= InputUtils::jsonEncodeForScript(array_map(fn ($id, $name) => ['id' => $id, 'name' => $name], array_keys(GradeService::names()), GradeService::names())) ?>;
     window.CRM.customPhoneFields = <?= InputUtils::jsonEncodeForScript($customPhoneFields ?? []) ?>;
     window.CRM.initialFamilyMemberCount = <?= $iFamilyMemberRows ?>;
     window.CRM.i18n = {

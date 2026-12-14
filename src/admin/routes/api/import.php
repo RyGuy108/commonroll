@@ -11,7 +11,10 @@ use ChurchCRM\model\ChurchCRM\PersonCustomMasterQuery;
 use ChurchCRM\model\ChurchCRM\PropertyQuery;
 use ChurchCRM\model\ChurchCRM\RecordProperty;
 use ChurchCRM\model\ChurchCRM\RecordPropertyQuery;
+use ChurchCRM\Portal\Auth\EmailChangeChannel;
+use ChurchCRM\Portal\Auth\SignInEmailPolicy;
 use ChurchCRM\Slim\Middleware\Request\Auth\AdminRoleAuthMiddleware;
+use ChurchCRM\Service\GradeService;
 use ChurchCRM\Slim\SlimUtils;
 use ChurchCRM\Utils\DateTimeUtils;
 use ChurchCRM\Utils\InputUtils;
@@ -22,6 +25,7 @@ use Propel\Runtime\Propel;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Routing\RouteCollectorProxy;
+use ChurchCRM\Utils\AddressDefaults;
 
 // Prefixes used to encode extension-data mappings in the column-mapping payload
 const CSV_PERSON_CUSTOM_PREFIX = 'pcustom_';
@@ -56,16 +60,27 @@ const CSV_CORE_FIELD_LABELS = [
     'State'          => 'State',
     'Zip'            => 'Zip',
     'Country'        => 'Country',
+    'SecondAddress1' => 'Second Address 1',
+    'SecondAddress2' => 'Second Address 2',
+    'SecondCity'     => 'Second City',
+    'SecondState'    => 'Second State',
+    'SecondZip'      => 'Second Zip',
+    'SecondCountry'  => 'Second Country',
+    'MailingAddress' => 'Mailing Address',
     'HomePhone'      => 'Home Phone',
     'WorkPhone'      => 'Work Phone',
     'MobilePhone'    => 'Mobile Phone',
     'Email'          => 'Email',
     'WorkEmail'      => 'Work Email',
     'BirthDate'      => 'Birth Date',
+    'BirthYear'      => 'Birth Year',
+    'BirthMonth'     => 'Birth Month',
+    'BirthDay'       => 'Birth Day',
     'MembershipDate' => 'Membership Date',
     'WeddingDate'    => 'Wedding Date',
     'Classification' => 'Classification',
     'FamilyRole'     => 'Family Role',
+    'Grade'          => 'Grade',
 ];
 
 // Maps ChurchCRM field names to known CSV header aliases (all lowercase)
@@ -84,21 +99,45 @@ const CSV_FIELD_ALIASES = [
     'State'          => ['state', 'province', 'region'],
     'Zip'            => ['zip', 'zipcode', 'zip_code', 'postal', 'postal_code', 'postcode'],
     'Country'        => ['country'],
+    'SecondAddress1' => ['secondaddress1', 'second_address_1', 'second address 1', 'secondaddress', 'mailingaddress1', 'mailing_address_1', 'mailing address 1'],
+    'SecondAddress2' => ['secondaddress2', 'second_address_2', 'second address 2', 'mailingaddress2', 'mailing_address_2', 'mailing address 2'],
+    'SecondCity'     => ['secondcity', 'second_city', 'second city', 'mailingcity', 'mailing_city', 'mailing city'],
+    'SecondState'    => ['secondstate', 'second_state', 'second state', 'mailingstate', 'mailing_state', 'mailing state'],
+    'SecondZip'      => ['secondzip', 'second_zip', 'second zip', 'mailingzip', 'mailing_zip', 'mailing zip', 'mailing_postal_code'],
+    'SecondCountry'  => ['secondcountry', 'second_country', 'second country', 'mailingcountry', 'mailing_country', 'mailing country'],
+    'MailingAddress' => ['mailingaddress', 'mailing_address', 'mailing address', 'is_mailing', 'ismailing', 'is mailing'],
     'HomePhone'      => ['homephone', 'home_phone', 'home phone', 'phone', 'telephone'],
     'WorkPhone'      => ['workphone', 'work_phone', 'work phone', 'office_phone', 'office phone'],
     'MobilePhone'    => ['mobilephone', 'mobile_phone', 'mobile phone', 'cellphone', 'cell_phone', 'cell phone', 'mobile', 'cell'],
     'Email'          => ['email', 'e-mail', 'email_address', 'email address'],
     'WorkEmail'      => ['workemail', 'work_email', 'work email', 'business_email', 'business email'],
     'BirthDate'      => ['birthdate', 'birth_date', 'birth date', 'birthday', 'dob', 'date_of_birth', 'date of birth'],
+    'BirthYear'      => ['birthyear', 'birth_year', 'birth year', 'yearofbirth', 'year_of_birth', 'year of birth', 'byear'],
+    'BirthMonth'     => ['birthmonth', 'birth_month', 'birth month', 'monthofbirth', 'month_of_birth', 'month of birth', 'bmonth'],
+    'BirthDay'       => ['birthdayofmonth', 'birth_day', 'birth day', 'dayofbirth', 'day_of_birth', 'day of birth', 'bday'],
     'MembershipDate' => ['membershipdate', 'membership_date', 'membership date', 'joined', 'join_date', 'join date'],
     'WeddingDate'    => ['weddingdate', 'wedding_date', 'wedding date', 'anniversary'],
     'Classification' => ['classification', 'class', 'member_type', 'member type', 'membertype', 'membership_type', 'membership type'],
     'FamilyRole'     => ['familyrole', 'family_role', 'family role', 'role', 'household_role', 'household role'],
+    'Grade'          => ['grade', 'grade level', 'grade_level', 'gradelevel', 'school grade', 'school_grade'],
 ];
 
 function autoMapHeader(string $header, array $extensionFields = []): ?string
 {
-    $normalized = strtolower(trim($header));
+    $trimmed    = trim($header);
+    $normalized = strtolower($trimmed);
+    // Priority 1: exact case-sensitive match on the canonical machine key.
+    // This ensures the template round-trips cleanly: a downloaded "BirthDay"
+    // header maps back to 'BirthDay', not to the 'birthday' alias of 'BirthDate'.
+    // Case-sensitivity is intentional — a mixed-case header like "Birthday" does
+    // NOT match "BirthDay" here and falls through to the alias lookup, where the
+    // 'birthday' entry in BirthDate's alias list correctly routes it to BirthDate.
+    foreach (array_keys(CSV_FIELD_ALIASES) as $field) {
+        if ($field === $trimmed) {
+            return $field;
+        }
+    }
+    // Priority 2: alias lookup for human-readable variants.
     foreach (CSV_FIELD_ALIASES as $field => $aliases) {
         if (in_array($normalized, $aliases, true)) {
             return $field;
@@ -345,11 +384,7 @@ function formatCustomFieldValue(int $typeId, string $raw)
         case 2: // DATE — SQL DATE column requires a full year. Partial dates
             // (bare "7/4") are dropped rather than silently assigned the
             // current year, which is what strtotime() used to do.
-            $parsed = DateTimeUtils::parsePartialDate($raw);
-            if ($parsed === null || $parsed['month'] === 0 || $parsed['day'] === 0 || $parsed['year'] === null) {
-                return null;
-            }
-            return sprintf('%04d-%02d-%02d', $parsed['year'], $parsed['month'], $parsed['day']);
+            return DateTimeUtils::parseFullDate($raw);
         case 6: // YEAR
             return ctype_digit($raw) && strlen($raw) === 4 ? $raw : null;
         case 7: // ENUM('winter','spring','summer','fall')
@@ -415,7 +450,7 @@ $app->group('/api/import', function (RouteCollectorProxy $group): void {
             ['FamilyID' => '1001', 'Title' => 'Mr',   'FirstName' => 'John',  'LastName' => 'Smith',   'Gender' => 'Male',   'Address1' => '123 Church St', 'City' => 'Springfield',  'State' => 'IL', 'Zip' => '62704', 'Country' => 'USA', 'HomePhone' => '555-1234', 'Email' => 'john.smith@example.com',  'BirthDate' => '1980-05-12', 'MembershipDate' => '2020-01-01', 'WeddingDate' => '2010-06-15', 'Classification' => 'Member', 'FamilyRole' => 'Head of Household'],
             ['FamilyID' => '1001', 'Title' => 'Mrs',  'FirstName' => 'Jane',  'LastName' => 'Smith',   'Gender' => 'Female', 'Address1' => '123 Church St', 'City' => 'Springfield',  'State' => 'IL', 'Zip' => '62704', 'Country' => 'USA', 'HomePhone' => '555-4321', 'Email' => 'jane.smith@example.com',  'BirthDate' => '1982-08-20', 'MembershipDate' => '2020-01-01', 'WeddingDate' => '2010-06-15', 'Classification' => 'Member', 'FamilyRole' => 'Spouse'],
             ['FamilyID' => '1001', 'Title' => 'Miss', 'FirstName' => 'Emily', 'LastName' => 'Smith',   'Gender' => 'Female', 'Address1' => '123 Church St', 'City' => 'Springfield',  'State' => 'IL', 'Zip' => '62704', 'Country' => 'USA', 'HomePhone' => '555-0000', 'Email' => 'emily.smith@example.com', 'BirthDate' => '2010-03-05', 'MembershipDate' => '2020-01-01',                                     'Classification' => 'Member', 'FamilyRole' => 'Child'],
-            ['FamilyID' => '1002', 'Title' => 'Mr',   'FirstName' => 'Peter', 'LastName' => 'Johnson', 'Gender' => 'Male',   'Address1' => '456 Grace Ave', 'City' => 'Capital City', 'State' => 'IL', 'Zip' => '62999', 'Country' => 'USA', 'HomePhone' => '555-7777', 'Email' => 'peter.johnson@example.com', 'BirthDate' => '1975-11-03', 'MembershipDate' => '2019-03-15', 'WeddingDate' => '2005-09-20', 'Classification' => 'Member', 'FamilyRole' => 'Head of Household'],
+            ['FamilyID' => '1002', 'Title' => 'Mr',   'FirstName' => 'Peter', 'LastName' => 'Johnson', 'Gender' => 'Male',   'Address1' => '456 Grace Ave', 'City' => 'Capital City', 'State' => 'IL', 'Zip' => '62999', 'Country' => 'USA', 'SecondAddress1' => 'PO Box 88', 'SecondCity' => 'Capital City', 'SecondState' => 'IL', 'SecondZip' => '62998', 'SecondCountry' => 'USA', 'MailingAddress' => 'Yes', 'HomePhone' => '555-7777', 'Email' => 'peter.johnson@example.com', 'BirthDate' => '1975-11-03', 'MembershipDate' => '2019-03-15', 'WeddingDate' => '2005-09-20', 'Classification' => 'Member', 'FamilyRole' => 'Head of Household'],
             ['FamilyID' => '',     'Title' => 'Ms',   'FirstName' => 'Alice', 'LastName' => 'Walker',  'Gender' => 'Female', 'Address1' => '789 Solo Ave',  'City' => 'Capital City', 'State' => 'IL', 'Zip' => '62999', 'Country' => 'USA', 'HomePhone' => '555-8888', 'Email' => 'alice.walker@example.com', 'BirthDate' => '1990-02-02', 'MembershipDate' => '2021-05-01',                                     'Classification' => 'Member'],
         ];
 
@@ -588,6 +623,11 @@ $app->group('/api/import', function (RouteCollectorProxy $group): void {
             $classificationMap[strtolower($cls->getOptionName())] = $cls->getOptionId();
         }
 
+        $gradeMap = [];
+        foreach (GradeService::names() as $gradeId => $gradeName) {
+            $gradeMap[mb_strtolower($gradeName)] = $gradeId;
+        }
+
         // Build family role name → ID lookup
         $familyRoleMap = [];
         foreach (ListOptionQuery::create()->filterById($familyRoleListId)->find() as $role) {
@@ -626,7 +666,8 @@ $app->group('/api/import', function (RouteCollectorProxy $group): void {
         // Person/Family editors (PersonEditor.php, FamilyEditor.php) so rows whose
         // CSV omits a Country aren't silently stored blank and rendered as the
         // first country in the dropdown (Afghanistan). See issue #4347.
-        $defaultCountry = (string) SystemConfig::getValue('sDefaultCountry');
+        $defaultCountry = AddressDefaults::country();
+        $emailPolicy = new SignInEmailPolicy();
 
         try {
             foreach ($csv->getRecords() as $row) {
@@ -695,12 +736,36 @@ $app->group('/api/import', function (RouteCollectorProxy $group): void {
                         if (!empty($data['State']))    $family->setState($data['State']);
                         if (!empty($data['Zip']))      $family->setZip($data['Zip']);
                         if (!empty($data['Country']))  $family->setCountry($data['Country']);
+                        // Optional second address (#9743). Family-level only — the
+                        // person branch below deliberately does not read these keys.
+                        if (!empty($data['SecondAddress1'])) $family->setSecondAddress1($data['SecondAddress1']);
+                        if (!empty($data['SecondAddress2'])) $family->setSecondAddress2($data['SecondAddress2']);
+                        if (!empty($data['SecondCity']))     $family->setSecondCity($data['SecondCity']);
+                        if (!empty($data['SecondState']))    $family->setSecondState($data['SecondState']);
+                        if (!empty($data['SecondZip']))      $family->setSecondZip($data['SecondZip']);
+                        if (!empty($data['SecondCountry']))  $family->setSecondCountry($data['SecondCountry']);
+                        // Family::preSave() clears the flag when no second address
+                        // was supplied, so a stray "Yes" can never orphan it.
+                        // Only recognised Yes/No values set the flag; anything else (e.g. a
+                        // street address in a column headed "Mailing Address") is ignored.
+                        if (!empty($data['MailingAddress'])) {
+                            $isMailing = match (strtolower(trim((string) $data['MailingAddress']))) {
+                                '1', 'true', 'yes', 'y', 't'  => true,
+                                '0', 'false', 'no', 'n', 'f' => false,
+                                default                      => null,
+                            };
+                            if ($isMailing !== null) {
+                                $family->setSecondIsMailing($isMailing);
+                            }
+                        }
                         if (!empty($data['HomePhone'])) $family->setHomePhone($data['HomePhone']);
-                        if (!empty($data['Email']))    $family->setEmail($data['Email']);
                         if (!empty($data['Envelope'])) $family->setEnvelope((int) $data['Envelope']);
                         if (!empty($data['WeddingDate'])) {
-                            $ts = strtotime($data['WeddingDate']);
-                            if ($ts !== false) $family->setWeddingdate(date('Y-m-d', $ts));
+                            // WeddingDate is a SQL DATE column — partial dates are not storable.
+                            $wedding = DateTimeUtils::parseFullDate((string) $data['WeddingDate']);
+                            if ($wedding !== null) {
+                                $family->setWeddingdate($wedding);
+                            }
                         }
                         $family->setDateEntered(date('YmdHis'));
                         $family->setEnteredBy(AuthenticationManager::getCurrentUser()->getId());
@@ -762,20 +827,54 @@ $app->group('/api/import', function (RouteCollectorProxy $group): void {
 
                 // Birth date — see DateTimeUtils::parsePartialDate() for accepted formats.
                 // Year may be null for month-day-only inputs; BirthYear is nullable on Person.
+                // A bare 4-digit year (e.g. "2020") returns month=0/day=0/year=YYYY — we
+                // write BirthYear alone even when month and day are absent.
                 if (!empty($data['BirthDate'])) {
                     $parsed = DateTimeUtils::parsePartialDate((string) $data['BirthDate']);
-                    if ($parsed !== null && $parsed['month'] > 0 && $parsed['day'] > 0) {
-                        $person->setBirthMonth($parsed['month']);
-                        $person->setBirthDay($parsed['day']);
-                        if ($parsed['year'] !== null) {
+                    if ($parsed !== null) {
+                        if ($parsed['month'] > 0 && $parsed['day'] > 0) {
+                            $person->setBirthMonth($parsed['month']);
+                            $person->setBirthDay($parsed['day']);
+                        }
+                        if (isset($parsed['year']) && $parsed['year'] !== null) {
                             $person->setBirthYear($parsed['year']);
+                        }
+                    }
+                }
+                // Separate BirthYear / BirthMonth / BirthDay columns override the combined
+                // BirthDate when present in the CSV. Each column is individually optional.
+                if (isset($data['BirthYear']) && $data['BirthYear'] !== '') {
+                    if (ctype_digit($data['BirthYear']) && strlen($data['BirthYear']) === 4) {
+                        $person->setBirthYear((int) $data['BirthYear']);
+                    }
+                }
+                if (isset($data['BirthMonth']) && $data['BirthMonth'] !== '') {
+                    $bm = (int) $data['BirthMonth'];
+                    if ($bm >= 1 && $bm <= 12) {
+                        $person->setBirthMonth($bm);
+                    }
+                }
+                if (isset($data['BirthDay']) && $data['BirthDay'] !== '') {
+                    $bd = (int) $data['BirthDay'];
+                    if ($bd >= 1 && $bd <= 31) {
+                        // Cross-validate against the effective BirthMonth (set from
+                        // the combined BirthDate or the standalone BirthMonth column
+                        // above) when both are known. This matches checkdate() validation
+                        // in the BirthDate path and prevents impossible dates like
+                        // BirthMonth=2 / BirthDay=30 slipping through.
+                        $effectiveBirthMonth = $person->getBirthMonth() ?? 0;
+                        if ($effectiveBirthMonth <= 0 || checkdate($effectiveBirthMonth, $bd, 2000)) {
+                            $person->setBirthDay($bd);
                         }
                     }
                 }
 
                 if (!empty($data['MembershipDate'])) {
-                    $ts = strtotime($data['MembershipDate']);
-                    if ($ts !== false) $person->setMembershipDate(date('Y-m-d', $ts));
+                    // MembershipDate is a SQL DATE column — partial dates are not storable.
+                    $member = DateTimeUtils::parseFullDate((string) $data['MembershipDate']);
+                    if ($member !== null) {
+                        $person->setMembershipDate($member);
+                    }
                 }
 
                 // Classification: resolve name → ID (valid for any person, with or without family)
@@ -784,6 +883,10 @@ $app->group('/api/import', function (RouteCollectorProxy $group): void {
                     if (isset($classificationMap[$clsKey])) {
                         $person->setClsId($classificationMap[$clsKey]);
                     }
+                }
+
+                if (!empty($data['Grade'])) {
+                    $person->setGradeId($gradeMap[mb_strtolower(trim($data['Grade']))] ?? null);
                 }
 
                 if ($family !== null) {
@@ -801,6 +904,7 @@ $app->group('/api/import', function (RouteCollectorProxy $group): void {
                 $person->setDateEntered(date('YmdHis'));
                 $person->setEnteredBy(AuthenticationManager::getCurrentUser()->getId());
                 $person->save($con);
+                $emailPolicy->recordChange($person, null, EmailChangeChannel::IMPORT, AuthenticationManager::getCurrentUser());
 
                 writeCustomFields($con, 'person_custom', 'per_ID', $person->getId(), $personCustoms, $personCustomTypes);
                 writeProperties($con, $person->getId(), $personProps, $personPropPrompts);

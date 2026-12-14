@@ -27,7 +27,7 @@ if ($emailErrorReason !== '') {
     switch ($emailErrorReason) {
         case ConfirmReportEmailResult::STATUS_NO_RECIPIENTS:
             $emailAlertClass = 'danger';
-            $emailAlertIcon  = 'fa-solid fa-envelope-off';
+            $emailAlertIcon  = 'fa-solid fa-envelope';
             break;
         case ConfirmReportEmailResult::STATUS_SMTP_FAILURE:
             $emailAlertClass = 'danger';
@@ -35,7 +35,7 @@ if ($emailErrorReason !== '') {
             break;
         case ConfirmReportEmailResult::STATUS_EMAIL_DISABLED:
             $emailAlertClass = 'danger';
-            $emailAlertIcon  = 'fa-solid fa-envelope-off';
+            $emailAlertIcon  = 'fa-solid fa-envelope';
             break;
         case ConfirmReportEmailResult::STATUS_PARTIAL_FAILURE:
             $emailAlertClass = 'warning';
@@ -89,7 +89,7 @@ if ($emailErrorReason !== '') {
     <i class="fa-solid fa-circle-check me-2" aria-hidden="true"></i>
     <?= htmlspecialchars(
         sprintf(
-            ngettext('PDF successfully emailed to %d family.', 'PDFs successfully emailed to %d families.', $emailSuccessCount),
+            ngettext('Verification email sent to %d family.', 'Verification emails sent to %d families.', $emailSuccessCount),
             $emailSuccessCount
         ),
         ENT_QUOTES,
@@ -130,17 +130,6 @@ if ($emailErrorReason !== '') {
     </div>
 </div>
 
-<div class="card">
-    <div class="card-header d-flex align-items-center">
-        <h3 class="card-title"><?= _("Pending Self Verify") ?></h3>
-    </div>
-    <div class="table-responsive">
-        <table id="families-pending" class="table table-vcenter table-hover card-table">
-            <tbody></tbody>
-        </table>
-    </div>
-</div>
-
 <!-- ================================================================
      Send Confirmation Preview Modal
      ================================================================ -->
@@ -163,7 +152,7 @@ if ($emailErrorReason !== '') {
             <!-- Loading state -->
             <div id="modalLoading" class="modal-body text-center py-4">
                 <div class="spinner-border text-primary" role="status">
-                    <span class="visually-hidden"><?= gettext('Loading…') ?></span>
+                    <span class="visually-hidden"><?= gettext('Loading...') ?></span>
                 </div>
             </div>
 
@@ -273,17 +262,17 @@ if ($emailErrorReason !== '') {
 
             // Recipient count sentence
             document.getElementById('recipientCountText').textContent = i18next.t(
-                'You are about to send confirmation emails to {{count}} families.',
-                { count: recipientCount }
+                'Families to receive confirmation emails: {{total}}',
+                { total: recipientCount }
             );
 
-            // No-email warning with link to /v2/email/missing
+            // No-email warning with link to /people/email/missing
             var noEmailEl = document.getElementById('noEmailWarningText');
             if (noEmailCount > 0) {
-                var linkHref = window.CRM.root + '/v2/email/missing';
+                var linkHref = window.CRM.root + '/people/email/missing';
                 var sentence = i18next.t(
-                    '{{count}} families have no email address on file and will be skipped',
-                    { count: noEmailCount }
+                    'Families skipped (no email address on file): {{total}}',
+                    { total: noEmailCount }
                 );
                 // Build via DOM APIs so linkHref is never concatenated raw into innerHTML
                 var link = document.createElement('a');
@@ -312,7 +301,7 @@ if ($emailErrorReason !== '') {
             sendBtn.disabled = true;
             sendBtn.innerHTML =
                 '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>' +
-                i18next.t('Sending…');
+                i18next.t('Sending...');
 
             // Guard against missing CSRF form (partial render, CSP block, etc.)
             var csrfInput = document.querySelector('#verifyEmailAllForm input[name="csrf_token"]');
@@ -357,7 +346,7 @@ if ($emailErrorReason !== '') {
             var isSuccess = (data.status === 'success');
             var isPartial = (data.status === 'partial_failure');
             var alertClass = isSuccess ? 'success' : (isPartial ? 'warning' : 'danger');
-            var icon       = isSuccess ? 'ti-circle-check' : (isPartial ? 'ti-alert-triangle' : 'ti-alert-circle');
+            var icon       = isSuccess ? 'fa-circle-check' : (isPartial ? 'fa-triangle-exclamation' : 'fa-circle-exclamation');
 
             // Cancel any listener registered by a previous call
             if (_pendingHiddenListener) {
@@ -368,7 +357,7 @@ if ($emailErrorReason !== '') {
             banner.innerHTML =
                 '<div class="alert alert-' + alertClass + ' alert-dismissible fade show mt-0 mb-0 rounded-0" ' +
                 'data-cy="modal-result-banner">' +
-                '<i class="ti ' + icon + ' me-2" aria-hidden="true"></i>' +
+                '<i class="fa-solid ' + icon + ' me-2" aria-hidden="true"></i>' +
                 escapeHtml(data.message || '') +
                 '<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>' +
                 '</div>';
@@ -438,8 +427,8 @@ if ($emailErrorReason !== '') {
                     title: i18next.t('Date'),
                     data: 'DateEntered',
                     searchable: false,
-                    render: function (data) {
-                        return moment(data).format("MM-DD-YY");
+                    render: function (data, type, row) {
+                        return type === "display" ? row.DateEnteredDisplay : data;
                     }
                 }
             ],
@@ -447,43 +436,6 @@ if ($emailErrorReason !== '') {
         };
         $.extend(dataTableConfig, window.CRM.plugin.dataTable);
         $("#families-complete").DataTable(dataTableConfig);
-
-        dataTableConfig = {
-            ajax: {
-                url: window.CRM.root + '/api/families/pending-self-verify',
-                dataSrc: 'families'
-            },
-            autoWidth: false,
-            columns: [
-                {
-                    width: '20%',
-                    title: i18next.t('Family Id'),
-                    data: 'FamilyId',
-                    searchable: false,
-                    render: function (data) {
-                        return '<a href=' + window.CRM.root + '/people/family/' + data + '>' + data + '</a>';
-                    }
-                },
-                {
-                    width: '50%',
-                    title: i18next.t('Family'),
-                    data: 'FamilyName',
-                    searchable: true
-                },
-                {
-                    width: '30%',
-                    title: i18next.t('Valid Until'),
-                    data: 'ValidUntilDate',
-                    searchable: false,
-                    render: function (data) {
-                        return moment(data).format("MM-DD-YY");
-                    }
-                }
-            ],
-            order: [[0, "asc"]]
-        };
-        $.extend(dataTableConfig, window.CRM.plugin.dataTable);
-        $("#families-pending").DataTable(dataTableConfig);
     }
 
     // Wait for locales to load before initializing

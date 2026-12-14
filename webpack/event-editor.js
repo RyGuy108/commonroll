@@ -5,7 +5,10 @@
  * identical between the two entry points.
  */
 
-import { deleteEvent, renderEventEditor, saveEvent } from "./event-form.js";
+import { confirmAction } from "./common/confirm-action";
+import { renderInlineError } from "./common/inline-error";
+import { deleteEvent, renderEventEditor, saveEvent, toWallClockString } from "./event-form.js";
+import { escapeHtml } from "./utils/escape-html";
 
 const CRMRoot = window.CRM.root;
 const t = (key) => (window.i18next ? window.i18next.t(key) : key);
@@ -20,17 +23,8 @@ function fetchJSON(url, fallback = null) {
     .catch(() => fallback);
 }
 
-function escapeHtml(str) {
-  if (!str) return "";
-  const div = document.createElement("div");
-  div.textContent = str;
-  return div.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
-
 function showError(message) {
-  const mount = document.getElementById("event-editor-mount");
-  if (!mount) return;
-  mount.innerHTML = `<div class="alert alert-danger mb-0"><i class="fa-solid fa-triangle-exclamation me-1"></i>${escapeHtml(message)}</div>`;
+  renderInlineError(document.getElementById("event-editor-mount"), message);
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -85,8 +79,8 @@ document.addEventListener("DOMContentLoaded", () => {
         LinkedGroupId: 0,
         AttendanceCounts: [],
       };
-      if (event.Start && !(event.Start instanceof Date)) event.Start = new Date(event.Start);
-      if (event.End && !(event.End instanceof Date)) event.End = new Date(event.End);
+      if (event.Start) event.Start = toWallClockString(event.Start);
+      if (event.End) event.End = toWallClockString(event.End);
 
       // Seed Type for brand-new events: the first available type is the
       // sensible default and ensures the save payload never submits Type:0.
@@ -114,10 +108,12 @@ document.addEventListener("DOMContentLoaded", () => {
             .then(() => {
               window.location.href = cfg.redirectUrl;
             })
-            .catch(() => {
+            .catch((err) => {
               saveBtn.disabled = false;
               if (window.CRM?.notify) {
-                window.CRM.notify(t("Failed to save event. Please try again."), { type: "danger" });
+                window.CRM.notify(err.serverMessage || t("Failed to save event. Please try again."), {
+                  type: "danger",
+                });
               }
             });
         });
@@ -125,28 +121,28 @@ document.addEventListener("DOMContentLoaded", () => {
 
       if (deleteBtn && cfg.eventId > 0) {
         deleteBtn.addEventListener("click", () => {
-          window.bootbox.confirm({
-            title: t("Delete this event?"),
-            message:
-              t("Deleting this event will also delete all attendance records. This cannot be undone.") +
+          confirmAction(
+            t("Delete this event?"),
+            t("Deleting this event will also delete all attendance records. This cannot be undone.") +
               ` <strong>${escapeHtml(event.Title || "")}</strong>`,
-            buttons: {
-              cancel: { label: `<i class="ti ti-x"></i> ${t("Cancel")}` },
-              confirm: { label: `<i class="fa-solid fa-trash"></i> ${t("Delete")}`, className: "btn-danger" },
-            },
-            callback: (confirmed) => {
-              if (!confirmed) return;
+            () => {
               deleteEvent(cfg.eventId, CRMRoot)
                 .then(() => {
                   window.location.href = cfg.redirectUrl;
                 })
-                .catch(() => {
+                .catch((err) => {
                   if (window.CRM?.notify) {
-                    window.CRM.notify(t("Failed to delete event. Please try again."), { type: "danger" });
+                    window.CRM.notify(err.serverMessage || t("Failed to delete event. Please try again."), {
+                      type: "danger",
+                    });
                   }
                 });
             },
-          });
+            {
+              confirmLabel: `<i class="fa-solid fa-trash"></i> ${t("Delete")}`,
+              cancelLabel: `<i class="fa-solid fa-xmark"></i> ${t("Cancel")}`,
+            },
+          );
         });
       }
     })

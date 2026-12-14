@@ -57,3 +57,108 @@ describe("Fundraiser Delete Operations", () => {
         });
     });
 });
+
+// Issue #10684: fundraiser resources use ManageFundraisers; person/family
+// DeleteRecords is not an additional requirement. Positive tests use the
+// existing standard account (ManageFundraisers=1) and a non-existent record
+// ID (0), so they verify the guarded route without deleting seeded data.
+// A ManageFundraisers=1/DeleteRecords=0 fixture is not currently seeded;
+// that cross-role integration case must be verified once such a fixture exists.
+describe("Fundraiser delete routes use the shared ManageFundraisers gate", () => {
+    beforeEach(() => cy.setupStandardSession());
+
+    const extractCsrf = (html) => {
+        const match = html.match(/name="csrf_token"\s+value="([a-f0-9]+)"/i);
+        expect(match, "CSRF synchronizer token in the fundraiser editor").to.not.be.null;
+        return match[1];
+    };
+
+    [
+        {
+            url: "/fundraiser/1/donated-items/0/delete",
+            target: "/fundraiser/editor/1",
+        },
+        {
+            url: "/fundraiser/1/paddle-numbers/0/delete",
+            target: "/fundraiser/1/paddle-numbers",
+        },
+    ].forEach(({ url, target }) => {
+        it(`accepts a manager's POST on ${url} with a valid CSRF token`, () => {
+            cy.request("/fundraiser/1/donated-items/editor").then(({ body }) => {
+                cy.request({
+                    method: "POST",
+                    url,
+                    form: true,
+                    followRedirect: false,
+                    failOnStatusCode: false,
+                    body: { csrf_token: extractCsrf(body) },
+                }).then((resp) => {
+                    expect(resp.status).to.eq(302);
+                    expect(resp.headers.location).to.include(target);
+                });
+            });
+        });
+    });
+});
+
+describe("Fundraiser delete confirmation", () => {
+    let fundraiserId;
+
+    beforeEach(() => {
+        cy.setupAdminSession();
+        cy.request("/fundraiser/editor").then(({ body }) => {
+            const token = Cypress.$(body).find('input[name="csrf_token"]').val();
+            cy.request({
+                method: "POST",
+                url: "/fundraiser/editor",
+                form: true,
+                followRedirect: false,
+                body: {
+                    csrf_token: token,
+                    Date: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+                    Title: "CY Confirm Fundraiser",
+                    Status: "Planning",
+                    Type: "Auction",
+                    FundRaiserSubmit: "Save",
+                },
+            }).then(({ headers }) => {
+                fundraiserId = headers.location.match(/editor\/(\d+)/)[1];
+            });
+        });
+    });
+
+    afterEach(() => {
+        cy.request("/fundraiser/").then(({ body }) => {
+            const form = Cypress.$(body).find(`form[action$="/fundraiser/${fundraiserId}/delete"]`);
+            if (form.length) {
+                cy.request({
+                    method: "POST",
+                    url: `/fundraiser/${fundraiserId}/delete`,
+                    form: true,
+                    body: { csrf_token: form.find('input[name="csrf_token"]').val() },
+                });
+            }
+        });
+    });
+
+    it("keeps the fundraiser on cancel and submits its CSRF-protected form on accept", () => {
+        cy.visit("/fundraiser/");
+        const form = () => cy.get(`form[action$="/fundraiser/${fundraiserId}/delete"]`);
+        cy.intercept("POST", `**/fundraiser/${fundraiserId}/delete`).as("deleteFundraiser");
+        form().closest(".dropdown").find('[data-bs-toggle="dropdown"]').click();
+        form().find('button[type="submit"]').click();
+        cy.get(".bootbox-confirm").should("be.visible").find(".bootbox-cancel").click();
+        cy.get(".bootbox-confirm").should("not.exist");
+        cy.get("@deleteFundraiser.all").should("have.length", 0);
+        form().should("exist");
+
+        form().closest(".dropdown").find('[data-bs-toggle="dropdown"]').click();
+        form().find('button[type="submit"]').click();
+        cy.get(".bootbox-confirm").should("be.visible").find(".bootbox-accept").click();
+        cy.wait("@deleteFundraiser").then(({ request, response }) => {
+            expect(request.body).to.include("csrf_token=");
+            expect(response.statusCode).to.eq(302);
+        });
+        form().should("not.exist");
+    });
+});

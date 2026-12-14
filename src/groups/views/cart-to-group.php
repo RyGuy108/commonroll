@@ -58,6 +58,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                 </div>
                 <div class="card-body">
                     <form name="CartToGroup" action="<?= $sRootPath ?>/groups/cart/add" method="POST">
+                        <input type="hidden" name="csrf_token" value="<?= InputUtils::escapeAttribute($csrfToken) ?>">
                         <div class="mb-3">
                             <label class="form-label" for="GroupID"><?= gettext('Select Group') ?></label>
                             <select id="GroupID" name="GroupID" class="form-select" onchange="UpdateRoles();" required>
@@ -96,7 +97,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
             <div class="card">
                 <div class="card-body text-center py-5">
                     <div class="mb-3">
-                        <i class="fa-solid fa-cart-arrow-down" style="font-size: 3rem; color: var(--tblr-muted);"></i>
+                        <i class="fa-solid fa-cart-arrow-down cart-empty-icon"></i>
                     </div>
                     <h3 class="text-body-secondary"><?= gettext('Your cart is empty') ?></h3>
                     <p class="text-secondary"><?= gettext('Add people to your cart first, then come back to add them to a group.') ?></p>
@@ -106,7 +107,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
     </div>
 <?php } ?>
 
-<script nonce="<?= SystemURLs::getCSPNonce() ?>" src="<?= $sRootPath ?>/skin/js/GroupRoles.js"></script>
+<script nonce="<?= SystemURLs::getCSPNonce() ?>" src="<?= SystemURLs::assetVersioned('/skin/js/GroupRoles.js') ?>"></script>
 
 <?php
 require SystemURLs::getDocumentRoot() . '/Include/Footer.php';

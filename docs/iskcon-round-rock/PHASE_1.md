@@ -21,7 +21,7 @@ a browser; it is not installed separately on every staff computer.
 
 ### 1. Local baseline
 
-- [x] Start from stable ChurchCRM 7.6.1.
+- [x] Start from stable ChurchCRM 7.6.1; upgraded to 7.8.8 in December 2026.
 - [x] Preserve the official repository as the `upstream` Git remote.
 - [x] Create a local `main` branch for temple work.
 - [x] Give the DDEV project an ISKCON Round Rock-specific name and URL.

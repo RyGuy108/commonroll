@@ -7,6 +7,9 @@ use ChurchCRM\Utils\InputUtils;
 
 require SystemURLs::getDocumentRoot() . '/Include/Header.php';
 
+$dashboardSwitchActive = 'groups';
+include SystemURLs::getDocumentRoot() . '/Include/partials/dashboard-switch.php';
+
 // Dashboard metrics — 2 queries: total+active at DB level; inactive = total - active
 $totalGroups      = GroupQuery::create()->count();
 $activeGroups     = GroupQuery::create()->filterByActive(true)->count();
@@ -15,10 +18,9 @@ $totalMemberships = Person2group2roleP2g2rQuery::create()->count();
 
 ?>
 
-<div class="container-fluid">
 
     <!-- Stat Cards Row -->
-    <div class="row mb-3">
+    <div class="row row-cards mb-3 g-2">
         <div class="col-6 col-lg-3">
             <div class="card card-sm">
                 <div class="card-body">
@@ -142,7 +144,7 @@ $totalMemberships = Person2group2roleP2g2rQuery::create()->count();
                         <i class="fa-solid fa-sitemap"></i> <?= gettext('Groups') ?>
                     </h5>
                 </div>
-                <div class="card-body" style="overflow: visible;">
+                <div class="card-body overflow-visible">
                     <table class="table" id="groupsTable"></table>
                 </div>
             </div>
@@ -151,33 +153,7 @@ $totalMemberships = Person2group2roleP2g2rQuery::create()->count();
 
     </div>
 
-</div>
 
-<script src="<?= SystemURLs::getRootPath() ?>/skin/js/GroupList.js"></script>
-
-<?php if ($isAdmin): ?>
-<link rel="stylesheet" href="<?= SystemURLs::assetVersioned('/skin/v2/system-settings-panel.min.css') ?>">
-<script src="<?= SystemURLs::assetVersioned('/skin/v2/system-settings-panel.min.js') ?>" nonce="<?= SystemURLs::getCSPNonce() ?>"></script>
-<script nonce="<?= SystemURLs::getCSPNonce() ?>">
-$(document).ready(function () {
-    window.CRM.settingsPanel.init({
-        container: '#groupSettings',
-        title: <?= json_encode(gettext('Group Settings'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
-        icon: 'fa-solid fa-sliders',
-        settings: [
-            {
-                name: 'bEnabledSundaySchool',
-                type: 'boolean',
-                label: <?= json_encode(gettext('Sunday School Module'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
-                tooltip: <?= json_encode(gettext('Enable or disable the Sunday School module and sidebar menu.'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
-            }
-        ],
-        onSave: function () {
-            setTimeout(function () { window.location.reload(); }, 1500);
-        }
-    });
-});
-</script>
-<?php endif; ?>
+<script src="<?= SystemURLs::assetVersioned('/skin/js/GroupList.js') ?>"></script>
 
 <?php require SystemURLs::getDocumentRoot() . '/Include/Footer.php'; ?>

@@ -7,9 +7,8 @@
  * into event 1 (Sunday School Class Changes) via the events checkin API.
  * Cleaned up in after(). This avoids hardcoded assumptions about seed data.
  *
- * NOTE: all standard seeded API-key users have usr_EditRecords=1, so they cannot
- * trigger a 403. The IDOR test uses `limited.user` (per_id=4, EditRecords=0) whose
- * key is inlined per the pattern in cypress/e2e/ui/security/limited-access.spec.js.
+ * NOTE: the standard seeded API-key user has usr_EditRecords=1, so it cannot
+ * trigger a 403. The IDOR test uses `noperm.user` (per_id=901, every flag 0).
  */
 describe("Person Attendance History API", () => {
     // Person 2 (Mathew Campbell) in family 1 is used for attendance seeding.
@@ -26,8 +25,18 @@ describe("Person Attendance History API", () => {
     });
 
     after(() => {
-        // Cleanup: checkout person 2 from event 1 (removes the attendance record)
+        // Cleanup: checkout person 2 from event 1, then remove the attendance
+        // row itself. Checking out only stamps a checkout date — the
+        // event_attend row stays, which used to leave one behind per run
+        // (#9769). DELETE /events/{id}/attendance/{personId} is what actually
+        // removes it.
         cy.makePrivateAdminAPICall("POST", `/api/events/${EVENT_ID}/checkout`, { personId: PERSON_WITH_ATTENDANCE }, 200);
+        cy.makePrivateAdminAPICall(
+            "DELETE",
+            `/api/events/${EVENT_ID}/attendance/${PERSON_WITH_ATTENDANCE}`,
+            null,
+            [200, 404],
+        );
     });
 
     context("GET /api/attendance/person/:id — admin caller", () => {
@@ -133,19 +142,27 @@ describe("Person Attendance History API", () => {
         });
     });
 
-    context("GET /api/attendance/person/:id — 403 IDOR (limited.user)", () => {
+    context("GET /api/attendance/person/:id — 403 IDOR (noperm.user)", () => {
         it("returns 403 when caller cannot edit the target person (IDOR)", () => {
-            // limited.user (per_id=4) has usr_EditRecords=0, usr_EditSelf=0, usr_Admin=0
-            // → canEditPerson(anyone) returns false → strict 403.
-            // Target person 26 (family 5) — clearly outside limited.user's family (family 1).
-            // Inline key per existing precedent in cypress/e2e/ui/security/limited-access.spec.js.
-            cy.apiRequest({
-                method: "GET",
-                url: "/api/attendance/person/26",
-                headers: { "x-api-key": "limitedUserApiKeyForTesting123456789012345678" },
-                failOnStatusCode: false,
-            }).then((resp) => {
-                expect(resp.status).to.eq(403);
+            // noperm.user has usr_EditRecords=0, usr_Admin=0
+            // → canEditPerson(anyone else) returns false → strict 403.
+            cy.makePrivateNoPermAPICall("GET", "/api/attendance/person/26", null, 403);
+        });
+    });
+
+    context("GET /api/timeline/person/:id — attended events follow the attendance rule", () => {
+        const attendedEventItems = (response) =>
+            Object.values(response.body.timeline).filter((item) => item.type === "cal");
+
+        it("lists attended events for a caller who may edit the person", () => {
+            cy.makePrivateAdminAPICall("GET", `/api/timeline/person/${PERSON_WITH_ATTENDANCE}`, null, 200).then((response) => {
+                expect(attendedEventItems(response)).to.not.be.empty;
+            });
+        });
+
+        it("omits attended events for a caller who may not edit the person", () => {
+            cy.makePrivateNoPermAPICall("GET", `/api/timeline/person/${PERSON_WITH_ATTENDANCE}`, null, 200).then((response) => {
+                expect(attendedEventItems(response)).to.be.empty;
             });
         });
     });

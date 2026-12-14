@@ -8,210 +8,72 @@ complexity: "intermediate"
 
 # Routing & Project Architecture
 
-Guide to organizing code in ChurchCRM across API routes, admin pages, and the finance module.
+How routes, modules, and menus are organized. Inventory of every Slim app: [`slim-mvc-skill.md`](./slim-mvc-skill.md). Middleware ordering: [`slim-4-best-practices.md`](./slim-4-best-practices.md).
 
----
+## Route files
 
-## Overview
+A route file is a plain PHP script. It registers routes on the ambient `$app` created by the entry point, and `index.php` pulls it in with a bare `require`.
 
-ChurchCRM uses a consolidated routing structure with three main entry points:
-
-| Module | Entry Point | Purpose |
-|--------|------------|---------|
-| **API** | `src/api/index.php` | REST API endpoints (`/api/*`) |
-| **Admin** | `src/admin/routes/` | System administration pages (`/admin/system/*` & `/admin/api/*`) |
-| **Finance** | `src/finance/index.php` | Financial module (`/finance/*`) |
-| **Legacy** | `src/*.php` | Traditional PHP pages (older codebase) |
-
----
-
-## API Routes (`/api/*`)
-
-### Location & Structure
-
-```
-src/api/
-├── index.php              # Slim 4 app initialization
-├── middleware/
-│   ├── AuthMiddleware.php
-│   └── VersionMiddleware.php
-└── routes/
-    ├── families.php
-    ├── payments.php
-    ├── events.php
-    └── [feature].php      # One file per API resource
-```
-
-### Patterns
-
-**Endpoint Naming:**
-- Use kebab-case for all endpoints: `/api/group-members`, `/api/donation-funds`
-- Use HTTP verbs correctly:
-  - `GET /resource` - List or fetch
-  - `POST /resource` - Create new
-  - `PUT /resource/{id}` - Update
-  - `DELETE /resource/{id}` - Delete
-
-**Route Definition:**
 ```php
-// src/api/routes/payments.php
-<?php
-use Psr\Http\Message\ResponseInterface as Response;
-use Psr\Http\Message\ServerRequestInterface as Request;
-use Slim\Routing\RouteCollectorProxy;
-
-return function (RouteCollectorProxy $group): void {
-    $group->get('', function (Request $request, Response $response): Response {
-        // Query service for list
-        return SlimUtils::renderJSON($response, ['data' => $payments]);
-    });
-
-    $group->post('', function (Request $request, Response $response): Response {
-        // Create new payment via service
-        return SlimUtils::renderJSON($response, ['data' => $newPayment], 201);
-    });
-
-    $group->put('/{id}', function (Request $request, Response $response, array $args): Response {
-        // Update payment
-        return SlimUtils::renderJSON($response, ['data' => $updated]);
-    });
-};
+require __DIR__ . '/routes/finance/finance-payments.php';
 ```
 
-**Mounting Routes in index.php:**
+Route paths are relative to the module base path. `MvcAppFactory::create('/finance', ...)` sets the base path, so Slim strips `/finance` before matching: use `'/'` for the module root and `'/reports'` for a sub-page. The same holds for `/admin`, `/event`, `/people`, `/groups`, `/api` and every other module.
+
+`PageHeader::breadcrumbs()` URLs are relative to the site root and include the module prefix (`'/finance/'`).
+
+Services are instantiated directly (`new FinancialService()`); see [`service-layer.md`](./service-layer.md). Middleware classes live under `src/ChurchCRM/Slim/Middleware/` and are added in the entry point or on a route group.
+
+## API routes (`/api/*`)
+
+`src/api/index.php` bootstraps with `AppFactory`. Route files sit under `src/api/routes/<domain>/` (`calendar`, `finance`, `people`, `public`, `system`, `users`, `ministries`); a cross-cutting resource may sit at `src/api/routes/<feature>.php`. Add a `require` line to `src/api/index.php` for each new file.
+
+- Endpoints are kebab-case: `/api/group-members`, `/api/donation-funds`
+- Verbs: `GET /resource` list or fetch, `POST /resource` create, `PUT /resource/{id}` update, `DELETE /resource/{id}` delete
+
 ```php
-// src/api/index.php
-$app->group('/api/payments', require __DIR__ . '/routes/payments.php');
-$app->group('/api/families', require __DIR__ . '/routes/families.php');
-$app->group('/api/events', require __DIR__ . '/routes/events.php');
-```
+$app->group('/payments', function (RouteCollectorProxy $group): void {
+    $group->get('/', function (Request $request, Response $response, array $args): Response {
+        $financialService = new FinancialService();
 
----
-
-## Admin Pages (`/admin/system/*`)
-
-### Location & Structure
-
-```
-src/admin/
-├── routes/
-│   ├── system.php          # Admin system page routes
-│   └── api/
-│       ├── database.php    # Database admin APIs
-│       ├── users.php       # User management APIs
-│       └── [feature-api].php
-├── views/
-│   ├── dashboard.php       # Tabler dashboard page
-│   ├── settings.php        # Settings/configuration panel
-│   ├── users.php           # User list/management
-│   ├── backup.php          # Backup & restore
-│   └── [feature].php
-└── middleware/
-    └── AdminRoleAuthMiddleware.php
-```
-
-### Patterns
-
-**Admin Page Routes (system.php):**
-```php
-// src/admin/routes/system.php
-<?php
-use Psr\Http\Message\ResponseInterface as Response;
-use Psr\Http\Message\ServerRequestInterface as Request;
-use Slim\Views\PhpRenderer;
-
-return function ($app): void {
-    // Dashboard
-    $app->get('/system/dashboard', function (Request $request, Response $response) {
-        $renderer = new PhpRenderer(__DIR__ . '/../views/');
-        $data = $container->get('AdminService')->getDashboardData();
-        
-        return $renderer->render($response, 'dashboard.php', [
-            'sPageTitle' => gettext('Admin Dashboard'),
-            'sRootPath' => SystemURLs::getRootPath(),
-            'data' => $data
-        ]);
-    })->setName('admin.dashboard');
-
-    // Settings page
-    $app->get('/system/settings', function (Request $request, Response $response) {
-        $renderer = new PhpRenderer(__DIR__ . '/../views/');
-        $settingsConfig = SystemConfig::getSettingsConfig(['iSessionTimeout', 'iMaxFailedLogins']);
-        
-        return $renderer->render($response, 'settings.php', [
-            'sPageTitle' => gettext('System Settings'),
-            'sRootPath' => SystemURLs::getRootPath(),
-            'settings' => $settingsConfig
-        ]);
-    })->setName('admin.settings');
-};
-```
-
-**Admin Page Requirements:**
-- Routes return HTML (use PhpRenderer)
-- ALL pages must have element IDs for test selectors
-- Initial state rendered server-side (PHP)
-- Dynamic updates via `/admin/api/*` endpoints
-
-### Admin APIs (`/admin/api/*`)
-
-API endpoints for admin operations. Accessible ONLY to admin-role users.
-
-**Location & Patterns:**
-```php
-// src/admin/routes/api/database.php
-<?php
-use Psr\Http\Message\ResponseInterface as Response;
-use Psr\Http\Message\ServerRequestInterface as Request;
-use Slim\Routing\RouteCollectorProxy;
-
-return function (RouteCollectorProxy $group): void {
-    $group->post('/backup', function (Request $request, Response $response) {
-        // Call admin service for backup operation
-        $result = $container->get('BackupService')->createBackup();
-        return SlimUtils::renderJSON($response, ['data' => $result]);
+        return SlimUtils::renderJSON($response, ['payments' => $financialService->getPayments()]);
     });
-
-    $group->delete('/reset', function (Request $request, Response $response) {
-        // Reset database (dangerous operation)
-        $confirmed = $request->getParsedBody()['confirmed'] ?? false;
-        if (!$confirmed) {
-            return SlimUtils::renderErrorJSON($response, gettext('Confirmation required'), [], 400);
-        }
-        
-        $result = $container->get('DatabaseService')->resetDatabase();
-        return SlimUtils::renderJSON($response, ['data' => $result]);
-    });
-};
+});
 ```
 
-**Admin API Mounting (in admin index.php):**
+Admin-only operations go in `/admin/api/`. `src/api/routes/system/` holds the non-admin system endpoints.
+
+## Admin pages (`/admin/*`)
+
+`src/admin/index.php` calls `MvcAppFactory::create('/admin', [...])` with `AdminRoleAuthMiddleware` as the module gate. Page routes are in `src/admin/routes/` (system pages in a `$app->group('/system', ...)` in `system.php`), views in `src/admin/views/`, admin JSON endpoints in `src/admin/routes/api/`.
+
 ```php
-$app->group('/admin/api/database', require __DIR__ . '/routes/api/database.php')
-    ->add(new AdminRoleAuthMiddleware());
-    
-$app->group('/admin/api/users', require __DIR__ . '/routes/api/users.php')
-    ->add(new AdminRoleAuthMiddleware());
+// Served at /admin/get-started
+$app->get('/get-started', function (Request $request, Response $response) {
+    $renderer = new PhpRenderer(__DIR__ . '/../views/');
+
+    $pageArgs = [
+        'sRootPath'  => SystemURLs::getRootPath(),
+        'sPageTitle' => gettext('Get Your Data Into ChurchCRM'),
+        'sPageSubtitle' => gettext('Choose how you would like to populate your database.'),
+        'aBreadcrumbs' => PageHeader::breadcrumbs([
+            [gettext('Admin'), '/admin/'],
+            [gettext('Get Started')],
+        ]),
+    ];
+
+    return $renderer->render($response, 'get-started.php', $pageArgs);
+});
 ```
 
-**Nameing Convention:**
-- Use kebab-case: `/admin/api/orphaned-files/delete-all`
-- Group logical operations: `/admin/api/users/*`, `/admin/api/database/*`
-- Clear action verbs: `delete-all`, `reset`, `export`
+- Admin pages return HTML through `PhpRenderer`, with element IDs on test targets
+- Render initial state server-side; update dynamically through `/admin/api/*`
+- Admin API groups use `$app->group('/api/database', ...)` and a bare `require` in `index.php`; the module middleware already gates them
+- Admin API paths are kebab-case with clear verbs: `/admin/api/orphaned-files/delete-all`
 
----
+## V2 template conventions
 
-## V2 Template Conventions <!-- learned: 2026-03-25 -->
-
-V2 pages live in `src/v2/templates/` and are rendered by `Slim\Views\PhpRenderer`. Inside a template, `$this` is the PhpRenderer instance.
-
-### Do NOT use `$this->fetch()` for sub-templates
-
-`PhpRenderer::fetch()` can render sub-templates, but **do not use this pattern**. Inline all content directly in the main template file. Sub-template splitting adds indirection without benefit — every other v2 template inlines its content, and the cart page was the last holdout (fixed 2026-03-25).
-
-### Required page variables
-
-Every v2 route **must** pass these to the renderer:
+V2 pages live in `src/v2/templates/` and render through `Slim\Views\PhpRenderer`. Inline all content in the main template. Every v2 route passes:
 
 ```php
 $pageArgs = [
@@ -225,299 +87,177 @@ $pageArgs = [
 ];
 ```
 
-Omitting `aBreadcrumbs` or `sPageSubtitle` results in a page with no navigation context. See `tabler-components.md` → "Unified Page Header" for full reference.
+See `code-standards.md` -> "Admin Page Headers".
 
----
+## Finance module (`/finance/*`)
 
-## Finance Module (`/finance/*`)
-
-### Location & Structure
-
-```
-src/finance/
-├── index.php              # Slim 4 app initialization
-├── routes/
-│   ├── dashboard.php
-│   ├── reports.php
-│   └── [feature].php
-├── views/
-│   ├── dashboard.php      # Finance dashboard
-│   ├── reports.php        # Reporting page
-│   └── [feature].php
-└── middleware/
-    └── FinanceRoleAuthMiddleware.php
-```
-
-### Patterns
-
-**Entry Point (index.php):**
-
-All MVC modules now use `MvcAppFactory` — see [`slim-4-best-practices.md`](./slim-4-best-practices.md) for middleware ordering rules.
+`src/finance/index.php`:
 
 ```php
-<?php
-// src/finance/index.php
-use ChurchCRM\Slim\MvcAppFactory;
-
 $app = MvcAppFactory::create('/finance', [
+    'dashboardUrl' => '/finance/',
+    'dashboardText' => gettext('Back to Finance Dashboard'),
     'roleMiddleware' => FinanceRoleAuthMiddleware::class,
 ]);
 
-// Load routes
 require __DIR__ . '/routes/dashboard.php';
 require __DIR__ . '/routes/reports.php';
 
 $app->run();
 ```
 
-**Finance Page Routes:**
 ```php
-// src/finance/routes/dashboard.php
-<?php
-use Psr\Http\Message\ResponseInterface as Response;
-use Psr\Http\Message\ServerRequestInterface as Request;
-use Slim\Views\PhpRenderer;
-
-return function ($app): void {
-    $app->get('/finance/', function (Request $request, Response $response) use ($app) {
-        $renderer = new PhpRenderer(__DIR__ . '/../views/');
-        $financeService = $app->getContainer()->get('FinanceService');
-        
-        return $renderer->render($response, 'dashboard.php', [
-            'sPageTitle' => gettext('Finance Dashboard'),
-            'sRootPath' => SystemURLs::getRootPath(),
-            'summary' => $financeService->getDashboardSummary(),
-            'recentTransactions' => $financeService->getRecentTransactions(10)
-        ]);
-    })->setName('finance.dashboard');
-
-    $app->get('/finance/reports', function (Request $request, Response $response) use ($app) {
-        $renderer = new PhpRenderer(__DIR__ . '/../views/');
-        $financeService = $app->getContainer()->get('FinanceService');
-        
-        return $renderer->render($response, 'reports.php', [
-            'sPageTitle' => gettext('Financial Reports'),
-            'sRootPath' => SystemURLs::getRootPath(),
-            'reports' => $financeService->getAvailableReports()
-        ]);
-    })->setName('finance.reports');
-};
+// src/finance/routes/reports.php: served at /finance/reports
+$app->group('/reports', function (RouteCollectorProxy $group): void {
+    $group->get('', function (Request $request, Response $response): Response {
+        // '' is the group's own root
+        ...
+    });
+});
 ```
 
-**Finance Authorization:**
+### Role middleware
+
+Role middlewares live in `src/ChurchCRM/Slim/Middleware/Request/Auth/` and extend `BaseAuthRoleMiddleware`, which resolves the user, redirects browsers to `/v2/access-denied`, and returns a JSON 403 to API clients. A subclass supplies three methods:
+
 ```php
-// src/finance/middleware/FinanceRoleAuthMiddleware.php
-<?php
-class FinanceRoleAuthMiddleware implements \Psr\Http\Server\MiddlewareInterface
+class FinanceRoleAuthMiddleware extends BaseAuthRoleMiddleware
 {
-    public function process(\Psr\Http\Message\ServerRequestInterface $request, \Psr\Http\Server\RequestHandlerInterface $handler): \Psr\Http\Message\ResponseInterface
+    protected function hasRole(): bool
     {
-        $user = AuthenticationManager::getCurrentUser();
-        
-        // Allow admin OR users with finance permission
-        if (!$user->isAdmin() && !$user->isFinanceEnabled()) {
-            RedirectUtils::securityRedirect('FinanceAccess');
-        }
-        
-        return $handler->handle($request);
+        return $this->user->isAdmin() || $this->user->isFinanceEnabled();
+    }
+
+    protected function noRoleMessage(): string
+    {
+        return gettext('User must be an Admin or have Finance permission');
+    }
+
+    protected function getRoleName(): string
+    {
+        return 'Finance';
     }
 }
 ```
 
----
+Pass the class to the factory (`'roleMiddleware' => FinanceRoleAuthMiddleware::class`) for module-wide gating. Attach a stricter middleware to a single route with `})->add(new AddEventsRoleAuthMiddleware());`.
 
-## Menu System Integration
+## Menu system
 
-### Registering Pages in Menu
+Register every admin, finance and module page in `src/ChurchCRM/Config/Menu/Menu.php`. A top-level menu is a `MenuItem` with an empty URI; attach pages with `addSubMenu()`.
 
-All admin/finance pages must be registered in the main menu system.
+`new MenuItem($name, $uri, $hasPermission = true, $icon = '')`:
 
-**Location:**
+| Argument | Meaning |
+|----------|---------|
+| `$name` | Label, wrapped in `gettext()` |
+| `$uri` | Path relative to the site root (`'admin/system/users'`); `getURI()` prepends the root path. Empty string = header-only parent |
+| `$hasPermission` | `bool`; the item is hidden or disabled when false |
+| `$icon` | Font Awesome class, e.g. `'fa-gauge'` |
+
 ```php
-// src/ChurchCRM/Config/Menu/Menu.php
+private static function getAdminMenu(bool $isAdmin): MenuItem
+{
+    $menu = new MenuItem(gettext('Admin'), '', true, 'fa-screwdriver-wrench');
+    $menu->addSubMenu(new MenuItem(gettext('Admin Dashboard'), 'admin/', $isAdmin, 'fa-gauge'));
+    $menu->addSubMenu(new MenuItem(gettext('System Users'), 'admin/system/users', $isAdmin, 'fa-user-gear'));
+
+    return $menu;
+}
 ```
 
-**Pattern:**
-```php
-// Admin System Pages
-$adminMenu = new MenuSection('Admin', 'fa-cog');
-$adminMenu->addItem(
-    new MenuItem(
-        gettext('Dashboard'),
-        'admin/routes/system.php',
-        'admin.dashboard',
-        'fa-chart-line'
-    )
-);
-$adminMenu->addItem(
-    new MenuItem(
-        gettext('System Settings'),
-        'admin/routes/system.php',
-        'admin.settings',
-        'fa-sliders-h'
-    )
-);
+Add the builder to the `$menus` array in `Menu::buildMenuItems()`. Badges use `MenuItem::addCounter(new MenuCounter(...))` (see `Menu::getCalendarMenu()`).
 
-// Finance Module
-$financeMenu = new MenuSection(gettext('Finance'), 'fa-dollar-sign');
-$financeMenu->addItem(
-    new MenuItem(
-        gettext('Dashboard'),
-        'finance/routes/dashboard.php',
-        'finance.dashboard',
-        'fa-chart-pie'
-    )
-);
-$financeMenu->addItem(
-    new MenuItem(
-        gettext('Reports'),
-        'finance/routes/reports.php',
-        'finance.reports',
-        'fa-file-pdf'
-    )
-);
+### Data-driven entries (one per record)
+
+Groups, Sunday School classes and ministries list records in the menu. The menu is built on every page load, so run one batched query per request that selects ids and names only:
+
+```php
+$groups = GroupQuery::create()->filterByType($types)->orderByName()
+    ->select(['Id', 'Name'])->find()->toArray();
 ```
 
----
+- `MenuRenderer` escapes every label with `InputUtils::escapeHTML()`; pass the raw record name
+- `MenuItem::getName()` truncates labels to 22 characters plus `" ..."`; Cypress assertions on long names match the truncated form or use the `href`
 
-## Event MVC Module (`/event/*`) <!-- learned: 2026-04-07, updated 2026-04-09 -->
+### Highlighting an entry for a page outside its URL
 
-The `/event` MVC module follows the same pattern as `/admin` and `/finance`:
+`MenuItem::isActive()` compares the request path with the item's URI. When a page belongs to an entry without living under its URL (`/ministries/occurrences/{id}` belongs to the ministry whose schedule generated it), the menu builder resolves the relationship and sets the override:
+
+```php
+$item = new MenuItem($ministryName, 'ministries/' . $id, true, 'fa-handshake-angle');
+if ($activeMinistryId === $id) {
+    $item->setActiveOverride(true);
+}
+```
+
+Resolve the relationship only on the route that needs it: match `$_SERVER['REQUEST_URI']` first, then query. See `Menu::getVolunteerMinistryIdForCurrentRoute()`.
+
+## Event module (`/event/*`)
+
+`src/event/index.php` uses `MvcAppFactory::create('/event', ['roleMiddleware' => ViewEventsRoleAuthMiddleware::class])`. The module gate is View, so read-only pages stay reachable for users with view-only events permission. Mutating routes add `->add(new AddEventsRoleAuthMiddleware())` for the elevated permission.
+
+### One route file per resource
+
+Split a module's routes by resource:
+
+- One route file per page or feature in `src/<module>/routes/`, with a matching view of the same base name in `src/<module>/views/`
+- Register each file with a `require` in the module's `index.php`
+- Define small helper functions at the top of the route file; a one-off helper does not need a service class
+
+## Member Portal module (`/portal/*`)
+
+The member-facing area; design in [`member-portal-design.md`](./member-portal-design.md). It is an `MvcAppFactory` module with three distinctions.
 
 | Component | Location |
 |-----------|----------|
-| Entry point | `src/event/index.php` using `MvcAppFactory::create('/event', [...])` |
-| Module-level middleware | `ViewEventsRoleAuthMiddleware` (gates the entire `/event/*` namespace) |
-| Per-route write middleware | `AddEventsRoleAuthMiddleware` added explicitly to mutating routes |
-| Routes | `src/event/routes/*.php` (one file per resource) |
-| Views | `src/event/views/*.php` rendered via PhpRenderer |
-| `.htaccess` | Blocks direct PHP access and routes through Slim |
+| Entry point | `src/portal/index.php`, no module role middleware, `'errorHandler' => PortalTwig::createErrorHandler()` |
+| Page gate | `ChurchCRM\Portal\Auth\PortalSessionMiddleware`, then `PortalAccessMiddleware` + `CSRFMiddleware`, on the route group. `/api/portal/*` groups use `PortalSessionMiddleware` + `PortalApiMiddleware`. Portal code reads who it serves from `PortalContext`, never `AuthenticationManager::getCurrentUser()` |
+| Routes | `src/portal/routes/*.php`: page files use `$group` inside the gated group; `theme-asset.php` and `email-confirm.php` are public and use `$app`; `login.php` is its own public `/login` group |
+| Views | Twig: `src/Include/themes/default/templates/**/*.twig` |
+| `.htaccess` | `src/portal/.htaccess` blocks `routes/*.php` and routes the rest through `index.php` |
 
-**Why split View vs Add at the middleware level**: Read-only pages in the module (`/event/dashboard`, `/event/calendars`, `/event/checkin`, `/event/view/{id}`) must be reachable by users with View-only events permission. Write routes (`POST /event/editor`, `POST /event/types/*`, `POST /event/repeat-editor`) explicitly add `->add(new AddEventsRoleAuthMiddleware())` for the elevated permission. Putting `AddEventsRoleAuthMiddleware` at the module level was the original mistake — it 403'd menu items for view-only users.
+**Landing rule instead of a role gate.** Every login may open the portal, and a member session (no account, signed in at `/portal/login`) passes `AuthMiddleware` only on `/portal`, `/api/portal` and the volunteer API (`/api/ministries/`). An `isEditSelfExclusive()` session is confined to it: `AuthMiddleware::isLimitedAccessAllowedPath()` allows `/portal`, `/api/portal`, the auth-flow pages and `/api/ministries/me/`, and redirects everything else to `/portal/`. `Include/PageInit.php` applies the same rule to PHP pages, and `AuthenticationManager::getDefaultLandingPath()` picks the post-login destination.
 
-```
-src/event/
-├── index.php              # MvcAppFactory::create('/event', [
-│                          #     'roleMiddleware' => ViewEventsRoleAuthMiddleware::class
-│                          # ])
-├── .htaccess              # Blocks direct PHP, routes through Slim
-├── routes/
-│   ├── event.php          # /event/cart-to-event
-│   ├── checkin.php        # /event/checkin[/{eventId}]
-│   ├── repeat-editor.php  # /event/repeat-editor[/{typeId}]
-│   ├── calendar.php       # /event/calendars
-│   ├── list-events.php    # /event/dashboard
-│   ├── types.php          # /event/types[/{id}]
-│   ├── editor.php         # /event/editor[/{id}]
-│   ├── view.php           # /event/view/{id}
-│   └── audit.php          # /event/audit
-└── views/
-    └── [feature].php      # Tabler-rendered views
-```
+**Public routes.** `GET /portal/theme/{name}/{path}` (theme assets), `/portal/login` (member sign-in) and `/portal/email/confirm/{token}` (an email-change link) work without a session. `AuthMiddleware::isPublicPath()` includes them, and the session and access middlewares sit on the page group instead of the app. A public page calls `PortalTwig::preparePage()` itself. A missing asset returns a bare 404.
 
-### Route File Naming & Organization — One File per Resource <!-- learned: 2026-04-08 -->
+**Theme templates.** `ChurchCRM\Portal\PortalTwig::render()` turns a portal page into a response. The loader order is active theme, then default theme; `@default/...` addresses core. A render failure shows administrators `errors/theme-error.html.twig` and members `errors/unavailable.html.twig` (both from the default theme) and logs through `LoggerUtils::getAppLogger()` and `error_log()`.
 
-For modules with many legacy pages (the `/event` migration had ~10), split routes by
-logical resource rather than cramming everything into one `event.php`:
-
-- One route file per page/feature in `src/event/routes/` (e.g., `event-types.php`,
-  `event-attendance.php`, `event-checkin.php`)
-- Matching view file of the same base name in `src/event/views/`
-- Register each route file in `src/event/index.php`:
-  ```php
-  require __DIR__ . '/routes/event-types.php';
-  require __DIR__ . '/routes/event-attendance.php';
-  require __DIR__ . '/routes/event-checkin.php';
-  ```
-- Small per-route helper functions can be defined at the top of the route file — do
-  not create a dedicated service class for one-off helpers that only serve that page.
-
-This keeps each file under ~300 lines and makes it obvious which route handles which view.
-
----
-
-## Deprecated Locations (DO NOT USE)
-
-| Path | Status | Reason |
-|------|--------|--------|
-| `src/v2/routes/admin/` | REMOVED | Admin routes consolidated to `/admin/` |
-| `src/api/routes/system/` | LEGACY | Use `/admin/api/` for admin operations |
-| `src/ChurchCRM/Admin/` | LEGACY | Use `/admin/` structure instead |
-
-**Migration Path:**
-- Consolidate admin pages to `/admin/system/`
-- Move admin APIs to `/admin/api/`
-- Update menu registrations in `Menu.php`
-- **Update all callers** to use the new URL, then **delete** the legacy file — never redirect from the old location (see `admin-mvc-migration.md` → "No Redirect Shims")
-
----
-
-## File Organization Principles
-
-### When Creating a New Feature
-
-1. **If it's a public API** (`/api/endpoint`):
-   - Create route file in `src/api/routes/[feature].php`
-   - Create service in `src/ChurchCRM/Service/[Feature]Service.php`
-   - Mount in `src/api/index.php`
-
-2. **If it's admin functionality** (`/admin/system/feature`):
-   - Create route in `src/admin/routes/system.php` (or separate file)
-   - Create view in `src/admin/views/[feature].php`
-   - Create API in `src/admin/routes/api/[feature]-api.php` if needed dynamics
-   - Create service in `src/ChurchCRM/Service/[Feature]Service.php`
-   - Register in `src/ChurchCRM/Config/Menu/Menu.php`
-
-3. **If it's finance-related** (`/finance/feature`):
-   - Create route in `src/finance/routes/[feature].php`
-   - Create view in `src/finance/views/[feature].php`
-   - Create service in `src/ChurchCRM/Service/Finance/[Feature]Service.php`
-   - Register in `Menu.php` under Finance section
-
-4. **If it's a legacy page** (`src/Page.php`):
-   - Gradually migrate to one of the above
-   - Start by extracting business logic to Service class
-   - Create new route structure and views
-   - **Search for every link/reference to the legacy file** (use `grep -r "LegacyPage.php" src/`) and update them to the new route
-   - **Delete the legacy file** — do NOT leave it as a redirect shim (see `admin-mvc-migration.md` → "No Redirect Shims")
-
----
-
-## Testing Routes
-
-### Unit Tests
 ```php
-// Test admin auth middleware
-$user = new User();
-$user->setRole('user'); // Not admin
-
-$middleware = new AdminRoleAuthMiddleware();
-$response = $middleware->process($request, $handler);
-
-// Should redirect to access-denied
-$this->assertEquals(302, $response->getStatusCode());
+// src/portal/routes/<page>.php: inside the gated group
+$group->get('/profile', function (Request $request, Response $response): Response {
+    return PortalTwig::render($response, 'profile/index.html.twig', $model, PortalNav::PROFILE);
+});
 ```
 
-### Integration Tests (Cypress)
+The template contract (blocks, partials, globals) is in https://docs.churchcrm.io/administration/member-portal-template-reference. Adding a variable or block is compatible; renaming or removing one is breaking.
+
+`MvcAppFactory` takes `'errorHandler' => callable` for modules whose users must not see the admin shell that the shared Tabler error page renders.
+
+## Volunteer Management (`/ministries`)
+
+The coordinator area is the `src/ministries/` module (`MvcAppFactory::create('/ministries')`) with pages `/ministries/dashboard`, `/ministries/{id}`, `/ministries/occurrences/{id}`. Its API is `/api/ministries/*` (route files in `src/api/routes/ministries/`, each opening `$app->group('/ministries', ...)`; the member surface is `/api/ministries/me/*`). PHP for the feature lives under `src/ChurchCRM/Volunteer/` (`Service/`, `Middleware/`, `Email/`, `VolunteerException`). Webpack bundles use `volunteer-*` names.
+
+## File organization for a new feature
+
+1. **Public API** (`/api/<feature>`): route file under the matching `src/api/routes/<domain>/`, `$app->group('/<feature>', ...)` (the `/api` prefix is the base path), service in `src/ChurchCRM/Service/<Feature>Service.php`, `require` line in `src/api/index.php`.
+2. **Admin** (`/admin/system/<feature>`): route in `src/admin/routes/system.php` or its own file, view in `src/admin/views/<feature>.php`, optional API in `src/admin/routes/api/<feature>-api.php`, service in `src/ChurchCRM/Service/`, menu entry in `Menu.php`.
+3. **Finance** (`/finance/<feature>`): route in `src/finance/routes/<feature>.php` (path relative to `/finance`), view in `src/finance/views/`, service, `require` line in `src/finance/index.php`, menu entry in `Menu::getDepositsMenu()`.
+4. **Converting a PHP page**: extract business logic to a service, create the route and view, update every reference (`grep -r "OldPage.php" src/`), and delete the old file (`admin-mvc-migration.md` -> "No Redirect Shims").
+5. **New module directory**: add its own `.htaccess` (copy `src/fundraiser/.htaccess`) so the module's rule sends everything to its `index.php`.
+
+## Testing routes
+
+Cypress:
+
 ```javascript
-// Test admin page access
 cy.setupAdminSession();
 cy.visit('/admin/system/dashboard');
 cy.contains('Admin Dashboard').should('exist');
 
-// Test standard user gets redirected
 cy.setupStandardSession();
 cy.visit('/admin/system/dashboard');
 cy.url().should('include', 'access-denied');
 ```
 
----
-
-**Related Skills:**
-- [Slim 4 Best Practices](./slim-4-best-practices.md) - Routing foundation
-- [PHP Best Practices](./php-best-practices.md) - Service layer patterns
-- [Tabler Components](./tabler-components.md) - Admin page UI
-
----
-
-Last updated: February 16, 2026
+Related: [`slim-4-best-practices.md`](./slim-4-best-practices.md), [`php-best-practices.md`](./php-best-practices.md), [`frontend-development.md`](./frontend-development.md).

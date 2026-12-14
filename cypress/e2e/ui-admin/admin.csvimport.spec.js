@@ -15,23 +15,63 @@ describe(
         // because it only restores the client cookie, not the server-side PHP
         // session. Bypass cy.session() entirely with a direct form login:
         // clearCookies → POST /session/begin → verify we landed past login.
-        const freshAdminLogin = () => {
-            const username = Cypress.env("admin.username");
-            const password = Cypress.env("admin.password");
-            cy.clearCookies();
-            // Match setupLoginSession's canonical path: /login resolves to the
-            // session/begin form but goes through the front-controller, which
-            // is the path the app's session cookie gets minted on.
-            cy.visit("/login");
-            cy.get("input[name=User]", { timeout: 10000 })
-                .should("be.visible")
-                .type(username);
-            cy.get("input[name=Password]").type(`${password}{enter}`);
-            cy.url().should("not.include", "/session/begin");
-        };
 
         beforeEach(() => {
-            freshAdminLogin();
+            cy.freshAdminFormLogin({ path: "/login", visible: true, timeout: 10000 });
+        });
+
+        // The importer creates real people and families, and nothing used to
+        // remove them — one pass left 22 people and 8 families behind (#9769).
+        // Every fixture gives its rows a distinctive LastName, so the imported
+        // records can be found again and deleted by family (which takes the
+        // members with it) and then by person for anyone unaffiliated.
+        const IMPORTED_LAST_NAMES = [
+            "ImportTest",
+            "ExtTest",
+            "ExtSfxTest",
+            "BareYrTest",
+            "CountryTest",
+            "ClsRoleTest",
+            "GradeImportTest",
+            "EmojiTest",
+        ];
+
+        after(() => {
+            const personIds = [];
+
+            IMPORTED_LAST_NAMES.forEach((lastName) => {
+                cy.makePrivateAdminAPICall(
+                    "GET",
+                    `/api/persons/search/${lastName}`,
+                    null,
+                    200,
+                ).then((resp) => {
+                    (resp.body || []).forEach((hit) => {
+                        if (hit.objid) {
+                            personIds.push(hit.objid);
+                        }
+                    });
+                });
+            });
+
+            cy.then(() => {
+                const familyIds = [];
+                personIds.forEach((personId) => {
+                    cy.makePrivateAdminAPICall("GET", `/api/person/${personId}`, null, [
+                        200, 404,
+                    ]).then((resp) => {
+                        const familyId = Number(resp.body?.FamId || 0);
+                        if (familyId > 0 && !familyIds.includes(familyId)) {
+                            familyIds.push(familyId);
+                        }
+                    });
+                });
+
+                cy.then(() => {
+                    cy.cleanupFamilies(familyIds);
+                    cy.cleanupPeople(personIds);
+                });
+            });
         });
 
         it("Verify CSV Import", () => {
@@ -52,6 +92,27 @@ describe(
                 expect(response.status).to.eq(200);
                 const personsGroup = response.body.find((g) => g.text.startsWith("Persons"));
                 expect(personsGroup.children.length).to.be.at.least(5);
+            });
+        });
+
+        it("Verify CSV Import keeps each row's email on its person and gives the family none", () => {
+            cy.visit("admin/import/csv");
+            cy.get("#csvFile").selectFile("cypress/fixtures/test_import.csv", { force: true });
+            cy.get("#csv-import-form").submit();
+            cy.get("#mapping-card").should("be.visible");
+            cy.get("#execute-import").click();
+            cy.get("#summary-card").should("be.visible");
+
+            cy.request("GET", "/api/search/ImportTest").then((response) => {
+                const personsGroup = response.body.find((g) => g.text.startsWith("Persons"));
+                const hit = personsGroup.children.find((child) => child.text.startsWith("noBday "));
+                const personId = hit.uri.match(/\/people\/view\/(\d+)/)[1];
+                cy.makePrivateAdminAPICall("GET", `/api/person/${personId}`, null, 200).then((resp) => {
+                    expect(resp.body.Email).to.eq("noBday@example.com");
+                    cy.makePrivateAdminAPICall("GET", `/api/family/${resp.body.FamId}`, null, 200)
+                        .its("body.Email")
+                        .should("eq", "");
+                });
             });
         });
 
@@ -245,6 +306,73 @@ describe(
             cy.get("#summary-card").should("have.class", "d-none");
         });
 
+        it("Verify CSV Import bare-year dates do not corrupt to today; year-only BirthDate sets BirthYear alone", () => {
+            // Guards against the regression where strtotime("2020") returned
+            // today's date because PHP interpreted bare 4-digit years as a time.
+            cy.visit("admin/import/csv");
+            cy.get("#csvFile").selectFile("cypress/fixtures/test_import_bareyear.csv", { force: true });
+            cy.get("#csv-import-form").submit();
+            cy.get("#mapping-card").should("be.visible");
+            cy.get("#execute-import").click();
+            cy.get("#summary-card").should("be.visible");
+            cy.get("#summary-imported").should("not.have.text", "0");
+
+            cy.request("GET", "/api/search/BareYrTest").then((response) => {
+                expect(response.status).to.eq(200);
+                const personsGroup = response.body.find((g) =>
+                    g.text.startsWith("Persons"),
+                );
+                expect(personsGroup, "BareYrTest persons found").to.exist;
+
+                const byFirstName = {};
+                personsGroup.children.forEach((child) => {
+                    const match = child.uri.match(/\/people\/view\/(\d+)/);
+                    if (match) byFirstName[child.text.split(" ")[0]] = match[1];
+                });
+
+                // bareYrBday: BirthDate="2020" (bare year) → BirthYear=2020, month/day not set
+                const bareYrBdayId = byFirstName["bareYrBday"];
+                expect(bareYrBdayId, "bareYrBday person exists").to.exist;
+                cy.makePrivateAdminAPICall("GET", `/api/person/${bareYrBdayId}`, null, 200).then((resp) => {
+                    expect(resp.body.BirthYear).to.eq(2020);
+                    expect(resp.body.BirthMonth).to.be.oneOf([0, null]);
+                    expect(resp.body.BirthDay).to.be.oneOf([0, null]);
+                });
+
+                // bareYrMember: MembershipDate="2019" (bare year) → must NOT become today's date
+                const bareYrMemberId = byFirstName["bareYrMember"];
+                expect(bareYrMemberId, "bareYrMember person exists").to.exist;
+                cy.makePrivateAdminAPICall("GET", `/api/person/${bareYrMemberId}`, null, 200).then((resp) => {
+                    const md = resp.body.MembershipDate;
+                    // Bare year must be dropped entirely, not stored as any date value
+                    // (including today, unix epoch, or any other corruption).
+                    expect(md, "MembershipDate bare-year must not store any date").to.be.oneOf([null, "", undefined]);
+                });
+
+                // splitBirth: BirthYear=1995, BirthMonth=3, BirthDay=15 (separate columns)
+                const splitBirthId = byFirstName["splitBirth"];
+                expect(splitBirthId, "splitBirth person exists").to.exist;
+                cy.makePrivateAdminAPICall("GET", `/api/person/${splitBirthId}`, null, 200).then((resp) => {
+                    expect(resp.body.BirthYear).to.eq(1995);
+                    expect(resp.body.BirthMonth).to.eq(3);
+                    expect(resp.body.BirthDay).to.eq(15);
+                });
+
+                // bareYrWedding: WeddingDate="2018" (bare year) → family WeddingDate must be null,
+                // not today's date or any other corruption.
+                const bareYrWeddingId = byFirstName["bareYrWedding"];
+                expect(bareYrWeddingId, "bareYrWedding person exists").to.exist;
+                cy.makePrivateAdminAPICall("GET", `/api/person/${bareYrWeddingId}`, null, 200).then((personResp) => {
+                    const famId = personResp.body.FamId;
+                    expect(famId, "bareYrWedding attached to family").to.be.greaterThan(0);
+                    cy.makePrivateAdminAPICall("GET", `/api/family/${famId}`, null, 200).then((famResp) => {
+                        const wd = famResp.body.WeddingDate;
+                        expect(wd, "WeddingDate bare-year must not store any date").to.be.oneOf([null, "", undefined]);
+                    });
+                });
+            });
+        });
+
         it("Verify CSV Import sets Classification and FamilyRole", () => {
             cy.visit("admin/import/csv");
             // Attach the classification fixture (has Classification + FamilyRole columns)
@@ -278,6 +406,31 @@ describe(
                         expect(person.FmrId, `FmrId for person ${personId}`).to.be.greaterThan(0);
                     });
                 });
+            });
+        });
+
+        it("Verify CSV Import maps a Grade column by grade name (#10189)", () => {
+            cy.visit("admin/import/csv");
+            cy.get("#csvFile").selectFile("cypress/fixtures/test_import_grade.csv", { force: true });
+            cy.get("#csv-import-form").submit();
+            cy.get("#mapping-card").should("be.visible");
+            cy.get('#mapping-tbody select.mapping-select[data-header="Grade"]').should("have.value", "Grade");
+            cy.get("#execute-import").click();
+            cy.get("#summary-card").should("be.visible");
+
+            const grades = {};
+            cy.makePrivateAdminAPICall("GET", "/api/persons/search/GradeImportTest", null, 200).then((resp) => {
+                resp.body
+                    .filter((hit) => hit.objid)
+                    .forEach((hit) => {
+                        cy.makePrivateAdminAPICall("GET", `/api/person/${hit.objid}`, null, 200).then(({ body }) => {
+                            grades[body.FirstName] = body.GradeId;
+                        });
+                    });
+            });
+            cy.then(() => {
+                expect(grades.Gary).to.eq(8);
+                expect(grades.Gwen).to.be.null;
             });
         });
 
@@ -341,6 +494,32 @@ describe(
                         cy.makePrivateAdminAPICall("GET", `/api/family/${famId}`, null, 200).then((famResp) => {
                             expect(famResp.body.Country, "Family (explicit-Canada creation row) Country").to.eq("Canada");
                         });
+                    });
+                });
+            });
+        });
+
+        it("Verify CSV Import keeps 4-byte characters in family and person fields (#10465)", () => {
+            cy.visit("admin/import/csv");
+            cy.get("#csvFile").selectFile("cypress/fixtures/test_import_emoji.csv", { force: true });
+            cy.get("#csv-import-form").submit();
+            cy.get("#mapping-card").should("be.visible");
+            cy.get("#execute-import").click();
+            cy.get("#summary-card").should("be.visible");
+            cy.get("#summary-imported").should("have.text", "2");
+
+            cy.request("GET", "/api/search/EmojiTest").then((response) => {
+                const personsGroup = response.body.find((g) => g.text.startsWith("Persons"));
+                const hit = personsGroup.children.find((child) => child.text.startsWith("emojiHead "));
+                const personId = hit.uri.match(/\/people\/view\/(\d+)/)[1];
+                cy.makePrivateAdminAPICall("GET", `/api/person/${personId}`, null, 200).then((resp) => {
+                    expect(resp.body.LastName).to.eq("EmojiTest 🎂");
+                    expect(resp.body.City).to.eq("Gladtown 😀");
+                    cy.makePrivateAdminAPICall("GET", `/api/family/${resp.body.FamId}`, null, 200).then((famResp) => {
+                        expect(famResp.body.Name).to.eq("EmojiTest 🎂");
+                        expect(famResp.body.Address1).to.eq("1 Joy St 🎉");
+                        expect(famResp.body.City).to.eq("Gladtown 😀");
+                        expect(famResp.body.Country).to.eq("Canada 🍁");
                     });
                 });
             });

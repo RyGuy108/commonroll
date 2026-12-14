@@ -46,10 +46,7 @@ function initializeGroupList() {
       })
       .fail((xhr, status, error) => {
         console.error("Failed to create group:", error);
-        window.CRM.notify(i18next.t("Failed to create group. Please try again."), {
-          type: "danger",
-          delay: 5000,
-        });
+        window.CRM.notifyAPIError(xhr, i18next.t("Failed to create group. Please try again."));
       });
   });
 
@@ -74,7 +71,7 @@ function initializeGroupList() {
         data: "Name",
         render: (data, type, full, meta) => {
           const nameLink = document.createElement("a");
-          nameLink.href = `${window.CRM.root}/groups/view/${full.Id}`;
+          nameLink.href = full.viewUri;
           nameLink.textContent = data;
           return nameLink.outerHTML;
         },
@@ -128,21 +125,36 @@ function initializeGroupList() {
           const hasMembers = full.memberCount > 0;
           const cartBtn = hasMembers
             ? inCart
-              ? `<button class="dropdown-item text-danger RemoveFromCart" data-cart-id="${full.Id}" data-cart-type="group" data-label-add="${i18next.t("Add all to Cart")}" data-label-remove="${i18next.t("Remove all from Cart")}"><i class="fa-solid fa-cart-arrow-down me-2"></i><span class="cart-label">${i18next.t("Remove all from Cart")}</span></button>`
-              : `<button class="dropdown-item AddToCart" data-cart-id="${full.Id}" data-cart-type="group" data-label-add="${i18next.t("Add all to Cart")}" data-label-remove="${i18next.t("Remove all from Cart")}"><i class="fa-solid fa-cart-plus me-2"></i><span class="cart-label">${i18next.t("Add all to Cart")}</span></button>`
+              ? `<button class="dropdown-item text-danger RemoveFromCart" data-cart-id="${full.Id}" data-cart-type="group" data-label-add="${i18next.t("Add All to Cart")}" data-label-remove="${i18next.t("Remove All from Cart")}"><i class="fa-solid fa-cart-arrow-down me-2"></i><span class="cart-label">${i18next.t("Remove All from Cart")}</span></button>`
+              : `<button class="dropdown-item AddToCart" data-cart-id="${full.Id}" data-cart-type="group" data-label-add="${i18next.t("Add All to Cart")}" data-label-remove="${i18next.t("Remove All from Cart")}"><i class="fa-solid fa-cart-plus me-2"></i><span class="cart-label">${i18next.t("Add All to Cart")}</span></button>`
             : "";
-          const escapedName = window.CRM.escapeHtml(full.Name || "");
+          const escapedName = window.CRM.escapeAttribute(full.Name || "");
+          // Volunteer v2 (D19): a group owned by a ministry is renamed and deleted from
+          // that ministry, and the API answers 409 here. The items stay in the menu,
+          // disabled and with a title saying why, rather than disappearing — a
+          // coordinator looking for Edit should find out where it went, not wonder
+          // whether the row is broken.
+          const managedByMinistry = Boolean(full.ministryId);
+          const managedTitle = window.CRM.escapeAttribute(
+            i18next.t("Managed from the {{ministry}} ministry", { ministry: full.ministryName || "" }),
+          );
+          const editItem = managedByMinistry
+            ? `<span class="dropdown-item disabled" aria-disabled="true" title="${managedTitle}"><i class="fa-solid fa-pencil me-2"></i>${i18next.t("Edit")}</span>`
+            : `<a class="dropdown-item" href="${window.CRM.root}/groups/editor/${full.Id}"><i class="fa-solid fa-pencil me-2"></i>${i18next.t("Edit")}</a>`;
+          const deleteItem = managedByMinistry
+            ? `<button type="button" class="dropdown-item text-danger" disabled aria-disabled="true" title="${managedTitle}"><i class="fa-solid fa-trash me-2"></i>${i18next.t("Delete")}</button>`
+            : `<button type="button" class="dropdown-item text-danger delete-group" data-group-id="${full.Id}" data-group-name="${escapedName}"><i class="fa-solid fa-trash me-2"></i>${i18next.t("Delete")}</button>`;
           return (
             '<div class="dropdown">' +
             '<button class="btn btn-sm btn-ghost-secondary" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">' +
             '<i class="fa-solid fa-ellipsis-vertical"></i>' +
             "</button>" +
             '<div class="dropdown-menu dropdown-menu-end">' +
-            `<a class="dropdown-item" href="${window.CRM.root}/groups/view/${full.Id}"><i class="fa-solid fa-eye me-2"></i>${i18next.t("View")}</a>` +
-            `<a class="dropdown-item" href="${window.CRM.root}/groups/editor/${full.Id}"><i class="fa-solid fa-pencil me-2"></i>${i18next.t("Edit")}</a>` +
+            `<a class="dropdown-item" href="${full.viewUri}"><i class="fa-solid fa-eye me-2"></i>${i18next.t("View")}</a>` +
+            editItem +
             (hasMembers ? '<div class="dropdown-divider"></div>' + cartBtn : "") +
             '<div class="dropdown-divider"></div>' +
-            `<button type="button" class="dropdown-item text-danger delete-group" data-group-id="${full.Id}" data-group-name="${escapedName}"><i class="fa-solid fa-trash me-2"></i>${i18next.t("Delete")}</button>` +
+            deleteItem +
             "</div></div>"
           );
         },
@@ -157,15 +169,10 @@ function initializeGroupList() {
   $(document).on("click", ".delete-group", function () {
     const groupId = $(this).data("group-id");
     const groupName = $(this).data("group-name");
-    bootbox.confirm({
-      message:
-        i18next.t("Are you sure you want to delete") + " <strong>" + window.CRM.escapeHtml(groupName) + "</strong>?",
-      buttons: {
-        confirm: { label: i18next.t("Delete"), className: "btn-danger" },
-        cancel: { label: i18next.t("Cancel"), className: "btn-secondary" },
-      },
-      callback: (result) => {
-        if (!result) return;
+    window.CRM.confirmAction(
+      "",
+      i18next.t("Are you sure you want to delete") + " <strong>" + window.CRM.escapeHtml(groupName) + "</strong>?",
+      () => {
         $.ajax({
           method: "DELETE",
           url: `${window.CRM.root}/api/groups/${groupId}`,
@@ -176,14 +183,15 @@ function initializeGroupList() {
           })
           .fail((xhr) => {
             console.error("Failed to delete group:", xhr);
-            window.CRM.notify(i18next.t("Failed to delete group. Please try again."), { type: "danger", delay: 5000 });
+            window.CRM.notifyAPIError(xhr, i18next.t("Failed to delete group. Please try again."));
           });
       },
-    });
+      { confirmLabel: i18next.t("Delete"), cancelLabel: i18next.t("Cancel") },
+    );
   });
 }
 
 // Wait for locales to load before initializing
-$(document).ready(function () {
+$(document).ready(() => {
   window.CRM.onLocalesReady(initializeGroupList);
 });

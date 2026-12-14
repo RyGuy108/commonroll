@@ -174,7 +174,11 @@ function initLocalePreview() {
     } else if (s.systemAvailable) {
       supportEl.innerHTML = `<span class="text-success"><i class="fa-solid fa-circle-check me-1"></i>${esc(i18n.supported || "")}</span>`;
     } else {
-      supportEl.innerHTML = `<span class="text-warning"><i class="fa-solid fa-triangle-exclamation me-1"></i>${esc(i18n.notSupported || "")}</span>`;
+      const [tone, message] = window.CRM.localeMessagesFallback
+        ? ["text-warning", i18n.notSupported]
+        : ["text-danger", i18n.notSupportedNoFallback];
+      supportEl.innerHTML = `<span class="${tone}"><i class="fa-solid fa-triangle-exclamation me-1"></i>${esc(message || "")}</span>
+        <a href="${esc(window.CRM.localeDocsUrl || "")}" target="_blank" rel="noopener" class="d-block mt-1">${esc(i18n.installLocales || "")}</a>`;
     }
   }
 
@@ -199,7 +203,10 @@ document.addEventListener("DOMContentLoaded", () => {
     window.CRM.populateLocaleDropdown(langSelect, selected)
       .then(() => {
         if (window.TomSelect && !langSelect.tomselect) {
-          new window.TomSelect(langSelect, { allowEmptyOption: false, dropdownParent: "body" });
+          // maxOptions defaults to 50; the locale list (49 today) sits right at
+          // that boundary and would truncate the moment another locale is added.
+          // See issue #9677.
+          new window.TomSelect(langSelect, { allowEmptyOption: false, dropdownParent: "body", maxOptions: null });
         }
         // Locale dropdown is now populated — render the preview for the selection.
         if (renderLocalePreview) {
@@ -216,6 +223,9 @@ document.addEventListener("DOMContentLoaded", () => {
         new window.TomSelect(el, {
           allowEmptyOption: true,
           placeholder: "Search or select...",
+          // #sTimeZone carries 419 options; without this the list truncates at 50
+          // (inside America/*), so most of the world is unreachable. See issue #9677.
+          maxOptions: null,
         });
       }
     });

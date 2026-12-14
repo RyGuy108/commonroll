@@ -3,29 +3,38 @@
 use ChurchCRM\Authentication\AuthenticationManager;
 use ChurchCRM\Authentication\Exceptions\PasswordChangeException;
 use ChurchCRM\data\Countries;
+use ChurchCRM\data\GradePresets;
 use ChurchCRM\dto\ChurchMetaData;
 use ChurchCRM\dto\LocaleInfo;
 use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
-use ChurchCRM\Emails\TestEmail;
 use ChurchCRM\model\ChurchCRM\GroupQuery;
 use ChurchCRM\model\ChurchCRM\ListOptionQuery;
 use ChurchCRM\model\ChurchCRM\PersonQuery;
 use ChurchCRM\model\ChurchCRM\User;
 use ChurchCRM\model\ChurchCRM\UserQuery;
 use ChurchCRM\Service\AppIntegrityService;
+use ChurchCRM\Service\ClassificationService;
+use ChurchCRM\Service\FlashService;
+use ChurchCRM\Service\GradeService;
+use ChurchCRM\Service\InstallSetupService;
 use ChurchCRM\Service\LocaleService;
+use ChurchCRM\Service\LoginAsPersonHistoryService;
+use ChurchCRM\Service\UserPermissionsService;
 use ChurchCRM\Service\UserService;
 use ChurchCRM\Slim\Middleware\CSRFMiddleware;
 use ChurchCRM\Slim\Middleware\InputSanitizationMiddleware;
 use ChurchCRM\Slim\SlimUtils;
 use ChurchCRM\Utils\ChurchCRMReleaseManager;
+use ChurchCRM\Utils\CSRFUtils;
+use ChurchCRM\Utils\DateTimeUtils;
 use ChurchCRM\Utils\GeoUtils;
 use ChurchCRM\Utils\InputUtils;
 use ChurchCRM\Utils\VersionUtils;
 use ChurchCRM\view\PageHeader;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
+use Slim\Exception\HttpNotFoundException;
 use Slim\Routing\RouteCollectorProxy;
 use Slim\Views\PhpRenderer;
 
@@ -63,9 +72,8 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
                 [gettext('Admin'), '/admin/'],
                 [gettext('System Users')],
             ]),
-            'sSettingsCollapseId' => 'userSettingsPanel',
             'sPageHeaderButtons' => PageHeader::buttons([
-                ['label' => gettext('Settings'), 'icon' => 'fa-cog', 'collapse' => '#userSettingsPanel'],
+                ['label' => gettext('Security Settings'), 'url' => '/admin/settings#securitySettings', 'icon' => 'fa-shield-halved'],
                 ['label' => gettext('Add User'), 'url' => '/admin/system/users/new', 'icon' => 'fa-user-plus'],
             ]),
         ];
@@ -83,7 +91,7 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
         $renderer = new PhpRenderer(__DIR__ . '/../views/');
         $queryParams = $request->getQueryParams();
         // Mode is a simple string — use sanitizeText (no SQL context needed).
-        // Avoid legacyFilterInput which depends on the $cnInfoCentral global.
+        // legacyFilterInput would open the legacy mysqli connection for nothing.
         $mode = InputUtils::sanitizeText((string) ($queryParams['mode'] ?? ''));
 
         $customListId = (int) ($queryParams['ListID'] ?? 0);
@@ -92,6 +100,7 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
         $listConfig = match ($mode) {
             'famroles' => ['listId' => 2, 'title' => gettext('Family Roles Editor'), 'noun' => gettext('Family Role')],
             'classes' => ['listId' => 1, 'title' => gettext('Person Classifications Editor'), 'noun' => gettext('Person Classification')],
+            'grades' => ['listId' => GradeService::listId(), 'title' => gettext('Grades Editor'), 'noun' => gettext('Grade')],
             'grptypes' => ['listId' => 3, 'title' => gettext('Group Types Editor'), 'noun' => gettext('Group Type')],
             'securitygrp' => ['listId' => 5, 'title' => gettext('Security Groups Editor'), 'noun' => gettext('Security Group')],
             'grproles' => $customListId > 0 && GroupQuery::create()->findOneByRoleListId($customListId) !== null
@@ -119,37 +128,43 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
             ->orderByOptionSequence()
             ->find();
 
-        // For classifications mode, compute which options are marked inactive
+        // For classifications mode, compute which options are inactive / included in the directory
         $inactiveClasses = [];
+        $directoryClasses = [];
         if ($mode === 'classes') {
-            $inactiveRaw = (string) SystemConfig::getValue('sInactiveClassification');
-            if ($inactiveRaw !== '') {
-                $inactiveClasses = array_filter(
-                    explode(',', $inactiveRaw),
-                    fn($k) => is_numeric($k)
-                );
-            }
+            $classificationService = new ClassificationService();
+            $inactiveClasses = $classificationService->getInactiveIds();
+            $directoryClasses = $classificationService->getDirectoryIds();
         }
 
         $breadcrumbParent = match ($mode) {
             'grptypes', 'grproles', 'groupcustom' => [gettext('Groups'), '/groups/dashboard'],
-            'famroles', 'famcustom' => [gettext('People'), '/people/dashboard'],
-            'classes', 'custom' => [gettext('People'), '/people/dashboard'],
+            'famroles', 'famcustom', 'classes', 'custom', 'grades' => [gettext('People'), '/people/dashboard'],
             default => [gettext('Admin'), '/admin/'],
         };
         $pageArgs = [
             'sRootPath' => SystemURLs::getRootPath(),
             'sPageTitle' => $listConfig['title'],
-            'sPageSubtitle' => sprintf(gettext('Manage %s options'), $listConfig['noun']),
-            'aBreadcrumbs' => PageHeader::breadcrumbs([
+            'sPageSubtitle' => $mode === 'grades'
+                ? gettext('Every year each person moves to the next grade in this order, and the last grade is cleared.')
+                : sprintf(gettext('Manage %s options'), $listConfig['noun']),
+            'aBreadcrumbs' => PageHeader::breadcrumbs(array_values(array_filter([
                 $breadcrumbParent,
+                in_array($mode, ['famroles', 'famcustom', 'classes', 'custom', 'grades'], true)
+                    ? [gettext('People Settings'), '/admin/people']
+                    : null,
                 [$listConfig['title']],
-            ]),
+            ]))),
+            'sPageHeaderButtons' => in_array($mode, ['famroles', 'famcustom', 'classes', 'custom', 'grades'], true) ? PageHeader::peopleSettingsButton() : '',
             'mode' => $mode,
             'listId' => $listConfig['listId'],
             'noun' => $listConfig['noun'],
+            'addLabel' => $mode === 'grades' ? gettext('Add New Grade') : gettext('Add New') . ' ' . $listConfig['noun'],
             'optionRows' => $optionRows,
             'inactiveClasses' => $inactiveClasses,
+            'directoryClasses' => $directoryClasses,
+            'gradePresets' => $mode === 'grades' ? array_map(static fn (array $preset): string => $preset['name'], GradePresets::all()) : [],
+            'currentGradePreset' => $mode === 'grades' ? GradeService::currentPresetKey() : '',
         ];
 
         return $renderer->render($response, 'option-manager.php', $pageArgs);
@@ -224,10 +239,6 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
                 [gettext('Admin'), '/admin/'],
                 [gettext('System Logs')],
             ]),
-            'sSettingsCollapseId' => 'logSettings',
-            'sPageHeaderButtons' => PageHeader::buttons([
-                ['label' => gettext('Settings'), 'icon' => 'fa-cog', 'collapse' => '#logSettings'],
-            ]),
             'logFiles'   => $logFiles,
         ];
 
@@ -246,95 +257,6 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
                 [gettext('Admin'), '/admin/'],
                 [gettext('Debug')],
             ]),
-        ];
-
-        return $renderer->render($response, 'debug.php', $pageArgs);
-    });
-
-    // Email Debug page — sends a test message to the church's own email
-    // address so an admin can confirm the SMTP settings work end-to-end.
-    $group->get('/debug/email', function (Request $request, Response $response): Response {
-        $renderer = new PhpRenderer(__DIR__ . '/../../v2/templates/email/');
-
-        $configError = null;
-        $configErrorFixUrl = null; // page where the setting actually lives
-        $churchEmail = ChurchMetaData::getChurchEmail();
-        if (!SystemConfig::getBooleanValue('bEnabledEmail')) {
-            $configError = gettext('Email is disabled. Enable it in the Email Dashboard settings before testing.');
-            $configErrorFixUrl = SystemURLs::getRootPath() . '/v2/email/dashboard?settings=open';
-        } elseif (empty(SystemConfig::getValue('sSMTPHost'))) {
-            $configError = gettext('SMTP Host is not configured.');
-            $configErrorFixUrl = SystemURLs::getRootPath() . '/v2/email/dashboard?settings=open';
-        } elseif (empty($churchEmail)) {
-            // Church email is configured on the Church Information page, not
-            // the Email Dashboard — point the admin at the right page.
-            $configError = gettext('Church Email address is not set — the test email has nowhere to go.');
-            $configErrorFixUrl = SystemURLs::getRootPath() . '/admin/system/church-info';
-        }
-
-        // Gather SMTP settings up-front so the page can render them even when
-        // we abort before the send (config errors) — admins still get the
-        // summary of what IS configured.
-        $smtpSettings = [
-            'host'     => SystemConfig::getValue('sSMTPHost') ?: '(not set)',
-            'secure'   => SystemConfig::getValue('sPHPMailerSMTPSecure') ?: gettext('(none)'),
-            'auth'     => SystemConfig::getBooleanValue('bSMTPAuth') ? gettext('Yes') : gettext('No'),
-            'username' => SystemConfig::getBooleanValue('bSMTPAuth') ? SystemConfig::getValue('sSMTPUser') : null,
-            'autoTLS'  => SystemConfig::getBooleanValue('bPHPMailerAutoTLS') ? gettext('Yes') : gettext('No'),
-            'timeout'  => SystemConfig::getIntValue('iSMTPTimeout') . 's',
-        ];
-
-        $sendResult = [
-            'attempted' => false,
-            'success'   => false,
-            'error'     => null,
-            'debugLog'  => '',
-            'from'      => null,
-            'fromName'  => null,
-            'to'        => null,
-        ];
-
-        if ($configError === null) {
-            $email = new TestEmail([$churchEmail]);
-            $sendResult['attempted'] = true;
-            $sendResult['from']     = $churchEmail;
-            $sendResult['fromName'] = ChurchMetaData::getChurchName();
-            $sendResult['to']       = $churchEmail;
-
-            // Capture PHPMailer's HTML debug output (Debugoutput='html' echoes
-            // directly during send) so we can show it inline instead of bleeding
-            // into the rendered page.
-            ob_start();
-            try {
-                $sendResult['success'] = $email->send();
-            } catch (\Throwable $e) {
-                $sendResult['success'] = false;
-                $sendResult['error']   = $e->getMessage();
-            }
-            $sendResult['debugLog'] = ob_get_clean() ?: '';
-
-            if (!$sendResult['success'] && empty($sendResult['error'])) {
-                $sendResult['error'] = $email->getError();
-            }
-        }
-
-        $pageArgs = [
-            'sRootPath'    => SystemURLs::getRootPath(),
-            'sPageTitle'   => gettext('Email Debug'),
-            'sPageSubtitle' => gettext('Send a test message to verify your SMTP configuration'),
-            'aBreadcrumbs' => PageHeader::breadcrumbs([
-                [gettext('Admin'), '/admin/'],
-                [gettext('Email Dashboard'), '/v2/email/dashboard'],
-                [gettext('Debug')],
-            ]),
-            'configError'  => $configError,
-            'configErrorFixUrl' => $configErrorFixUrl,
-            'smtpSettings' => $smtpSettings,
-            'sendResult'   => $sendResult,
-            // ?settings=open matches the dashboard tile behavior — opens the
-            // settings panel so the admin lands directly on the fields they
-            // need to edit, not the dashboard landing view.
-            'emailDashboardUrl' => SystemURLs::getRootPath() . '/v2/email/dashboard?settings=open',
         ];
 
         return $renderer->render($response, 'debug.php', $pageArgs);
@@ -423,10 +345,6 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
                 [gettext('Admin'), '/admin/'],
                 [gettext('System Upgrade')],
             ]),
-            'sSettingsCollapseId'   => 'upgradeSettingsPanel',
-            'sPageHeaderButtons'    => PageHeader::buttons([
-                ['label' => gettext('Settings'), 'icon' => 'fa-cog', 'collapse' => '#upgradeSettingsPanel'],
-            ]),
             'hasWarnings'           => $hasWarnings,
             'integrityCheckFailed'  => $integrityCheckFailed,
             'integrityCheckData'    => $integrityCheckData,
@@ -441,18 +359,42 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
         return $renderer->render($response, 'upgrade.php', $pageArgs);
     });
 
+    // Report Settings page: the letterhead PDF letters print
+    $group->get('/report-settings', function (Request $request, Response $response): Response {
+        $renderer = new PhpRenderer(__DIR__ . '/../views/');
+
+        $labels = [
+            'sTaxSignatureStoragePath' => gettext('Signature storage folder'),
+        ];
+        $letterSettings = array_map(function (array $setting) use ($labels): array {
+            $setting['label'] = $labels[$setting['name']];
+            if ($setting['tooltip'] === $setting['label']) {
+                unset($setting['tooltip']);
+            }
+
+            return $setting;
+        }, SystemConfig::getSettingsConfig(array_keys($labels)));
+
+        return $renderer->render($response, 'report-settings.php', [
+            'csrfToken' => CSRFUtils::generateToken(),
+            'letterSettings' => $letterSettings,
+            'sRootPath' => SystemURLs::getRootPath(),
+            'sPageTitle' => gettext('Report Settings'),
+            'sPageSubtitle' => gettext('Set the letterhead that PDF letters print'),
+            'aBreadcrumbs' => PageHeader::breadcrumbs([
+                [gettext('Admin'), '/admin/'],
+                [gettext('Report Settings')],
+            ]),
+        ]);
+    });
+
     // Church Information page
     $group->get('/church-info', function (Request $request, Response $response): Response {
         $renderer = new PhpRenderer(__DIR__ . '/../views/');
 
-        // Read flash message from session (set by POST handler)
-        $sGlobalMessage      = '';
-        $sGlobalMessageClass = 'success';
-        if (isset($_SESSION['sGlobalMessage'])) {
-            $sGlobalMessage      = $_SESSION['sGlobalMessage'];
-            $sGlobalMessageClass = $_SESSION['sGlobalMessageClass'] ?? 'success';
-            unset($_SESSION['sGlobalMessage'], $_SESSION['sGlobalMessageClass']);
-        }
+        $flash = FlashService::take();
+        $sGlobalMessage      = $flash['message'] ?? '';
+        $sGlobalMessageClass = $flash['class'] ?? 'success';
 
         // iChurchLatitude / iChurchLongitude are stored as strings in
         // config_cfg but are semantically floats. Cast on read so the view
@@ -476,10 +418,7 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
             'iChurchLatitude'  => ($latFloat !== 0.0 || $lngFloat !== 0.0) ? (string) $latFloat : '',
             'iChurchLongitude' => ($latFloat !== 0.0 || $lngFloat !== 0.0) ? (string) $lngFloat : '',
             'sChurchWebSite'   => SystemConfig::getValue('sChurchWebSite'),
-            'sDefaultCity'     => SystemConfig::getValue('sDefaultCity'),
-            'sDefaultState'    => SystemConfig::getValue('sDefaultState'),
-            'sDefaultZip'      => SystemConfig::getValue('sDefaultZip'),
-            'sDefaultCountry'  => SystemConfig::getValue('sDefaultCountry'),
+            'sChurchTaxId'     => SystemConfig::getValue('sChurchTaxId'),
         ];
 
         $pageArgs = [
@@ -492,6 +431,7 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
             ]),
             'churchInfo'         => $churchInfo,
             'countries'          => Countries::getNames(),
+            'socialNetworks'     => ChurchMetaData::getChurchSocialNetworkFields(),
             'sGlobalMessage'     => $sGlobalMessage,
             'sGlobalMessageClass' => $sGlobalMessageClass,
         ];
@@ -502,6 +442,7 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
     $group->post('/church-info', function (Request $request, Response $response): Response {
         // Body fields have already been sanitized by InputSanitizationMiddleware
         $body = $request->getParsedBody();
+        $firstSave = InstallSetupService::needsChurchSetup();
 
         $churchName    = trim($body['sChurchName'] ?? '');
         $churchAddress = trim($body['sChurchAddress'] ?? '');
@@ -517,6 +458,13 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
         // and means "let me geocode from the address" (fallback path).
         $rawLatInput = trim((string) ($body['iChurchLatitude'] ?? ''));
         $rawLngInput = trim((string) ($body['iChurchLongitude'] ?? ''));
+
+        // Social media links — every network is optional, so we only keep the
+        // posted values here and validate the non-empty ones further down.
+        $socialNetworks = ChurchMetaData::getChurchSocialNetworkFields();
+        foreach ($socialNetworks as $index => $network) {
+            $socialNetworks[$index]['url'] = trim($body[$network['config']] ?? '');
+        }
 
         // Validation: Required fields
         $validationError = '';
@@ -536,6 +484,21 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
             $validationError = gettext('Phone number is required.');
         } elseif (empty($churchEmail)) {
             $validationError = gettext('Email address is required.');
+        }
+
+        // Social link validation — blank is fine ("not set"); anything else
+        // must be an absolute https:// URL, since these render as outbound
+        // links on pages members see.
+        if ($validationError === '') {
+            foreach ($socialNetworks as $network) {
+                if (!ChurchMetaData::isValidSocialUrl($network['url'])) {
+                    $validationError = sprintf(
+                        gettext('%s must be a full https:// web address, for example https://example.org/yourchurch.'),
+                        $network['label']
+                    );
+                    break;
+                }
+            }
         }
 
         // Coordinate validation — only if the user provided one or both fields.
@@ -578,10 +541,7 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
                 'iChurchLatitude'  => $rawLatInput !== '' ? $rawLatInput : (string) (float) SystemConfig::getValue('iChurchLatitude'),
                 'iChurchLongitude' => $rawLngInput !== '' ? $rawLngInput : (string) (float) SystemConfig::getValue('iChurchLongitude'),
                 'sChurchWebSite'   => $body['sChurchWebSite'] ?? '',
-                'sDefaultCity'     => $body['sDefaultCity'] ?? '',
-                'sDefaultState'    => $body['sDefaultState'] ?? '',
-                'sDefaultZip'      => $body['sDefaultZip'] ?? '',
-                'sDefaultCountry'  => $body['sDefaultCountry'] ?? '',
+                'sChurchTaxId'     => $body['sChurchTaxId'] ?? '',
             ];
 
             $pageArgs = [
@@ -594,6 +554,7 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
                 ]),
                 'churchInfo'         => $churchInfo,
                 'countries'          => Countries::getNames(),
+                'socialNetworks'     => $socialNetworks,
                 'sGlobalMessage'     => $validationError,
                 'sGlobalMessageClass' => 'danger',
                 'validationError'    => $validationError,
@@ -648,25 +609,23 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
         SystemConfig::setValue('iChurchLatitude', $latitude);
         SystemConfig::setValue('iChurchLongitude', $longitude);
         SystemConfig::setValue('sChurchWebSite', $body['sChurchWebSite'] ?? '');
-        SystemConfig::setValue('sDefaultCity', $body['sDefaultCity'] ?? '');
-        SystemConfig::setValue('sDefaultState', $body['sDefaultState'] ?? '');
-        SystemConfig::setValue('sDefaultZip', $body['sDefaultZip'] ?? '');
-        SystemConfig::setValue('sDefaultCountry', $body['sDefaultCountry'] ?? '');
+        SystemConfig::setValue('sChurchTaxId', $body['sChurchTaxId'] ?? '');
+        foreach ($socialNetworks as $network) {
+            SystemConfig::setValue($network['config'], $network['url']);
+        }
 
         // Flash success via the system-wide notify. If geocoding silently
         // failed (Nominatim returned no result for a non-empty address) we
         // still saved the rest of the form, but warn the admin so they know
         // to enter coordinates manually.
         if ($geocodingFailed) {
-            $_SESSION['sGlobalMessage']      = gettext('Church information saved, but the address could not be auto-located. Please enter the latitude and longitude manually under Map Coordinates.');
-            $_SESSION['sGlobalMessageClass'] = 'warning';
+            FlashService::set(gettext('Church information saved, but the address could not be auto-located. Please enter the latitude and longitude manually under Map Coordinates.'), 'warning');
         } else {
-            $_SESSION['sGlobalMessage']      = gettext('Church information saved successfully');
-            $_SESSION['sGlobalMessageClass'] = 'success';
+            FlashService::set(gettext('Church information saved successfully'));
         }
 
         return $response
-            ->withHeader('Location', SystemURLs::getRootPath() . '/admin/system/church-info')
+            ->withHeader('Location', SystemURLs::getRootPath() . ($firstSave ? '/admin/setup' : '/admin/system/church-info'))
             ->withStatus(303);
     })->add(new InputSanitizationMiddleware([
         'sChurchName'    => 'text',
@@ -678,10 +637,11 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
         'sChurchPhone'   => 'text',
         'sChurchEmail'   => 'text',
         'sChurchWebSite'  => 'text',
-        'sDefaultCity'    => 'text',
-        'sDefaultState'   => 'text',
-        'sDefaultZip'     => 'text',
-        'sDefaultCountry' => 'text',
+        'sChurchTaxId'    => 'text',
+        'sChurchX'         => 'text',
+        'sChurchYouTube'   => 'text',
+        'sChurchFacebook'  => 'text',
+        'sChurchInstagram' => 'text',
     ]));
 
     // ── Localization & Formats ───────────────────────────────────────────────
@@ -690,13 +650,9 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
     $group->get('/localization', function (Request $request, Response $response): Response {
         $renderer = new PhpRenderer(__DIR__ . '/../views/');
 
-        $sGlobalMessage      = '';
-        $sGlobalMessageClass = 'success';
-        if (isset($_SESSION['sGlobalMessage'])) {
-            $sGlobalMessage      = $_SESSION['sGlobalMessage'];
-            $sGlobalMessageClass = $_SESSION['sGlobalMessageClass'] ?? 'success';
-            unset($_SESSION['sGlobalMessage'], $_SESSION['sGlobalMessageClass']);
-        }
+        $flash = FlashService::take();
+        $sGlobalMessage      = $flash['message'] ?? '';
+        $sGlobalMessageClass = $flash['class'] ?? 'success';
 
         $localeSettings = [
             'sLanguage'              => SystemConfig::getValue('sLanguage'),
@@ -708,7 +664,6 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
             'sDateTimeFormat'        => SystemConfig::getValue('sDateTimeFormat')        ?: SystemConfig::getConfigItem('sDateTimeFormat')->getDefault(),
             'sDateFilenameFormat'    => SystemConfig::getValue('sDateFilenameFormat')    ?: SystemConfig::getConfigItem('sDateFilenameFormat')->getDefault(),
             'sDatePickerFormat'      => SystemConfig::getValue('sDatePickerFormat')      ?: SystemConfig::getConfigItem('sDatePickerFormat')->getDefault(),
-            'sDatePickerPlaceHolder' => SystemConfig::getValue('sDatePickerPlaceHolder') ?: SystemConfig::getConfigItem('sDatePickerPlaceHolder')->getDefault(),
             // Currency & Finance Formats
             'sCurrencySymbol'        => SystemConfig::getValue('sCurrencySymbol')        ?: SystemConfig::getConfigItem('sCurrencySymbol')->getDefault(),
             'sCurrencyPosition'      => SystemConfig::getValue('sCurrencyPosition')      ?: SystemConfig::getConfigItem('sCurrencyPosition')->getDefault(),
@@ -721,7 +676,7 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
         ];
 
         // Per-locale stats for the Display Preview: translation completeness %
-        // (from locale/poeditor.json) + whether the GNU locale is installed on
+        // (from locale/locale-stats.json) + whether the GNU locale is installed on
         // the host OS (so the admin knows date/number formatting will work).
         // The system-locale check shells out via LocaleService; if exec() is
         // disabled we degrade gracefully (systemAvailable = null = "unknown").
@@ -753,7 +708,7 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
                     || in_array(str_replace('_', '-', $code), $availableNormalized, true);
             }
 
-            // Translation % comes from locale/poeditor.json; guard so a missing
+            // Translation % comes from locale/locale-stats.json; guard so a missing
             // file on a given install degrades to "not tracked" instead of 500.
             $showPercentage = false;
             $percentage     = 0;
@@ -785,7 +740,8 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
             'localeSettings'     => $localeSettings,
             'localeStats'        => $localeStats,
             'systemCheckEnabled' => $systemCheckEnabled,
-            'timezones'          => timezone_identifiers_list(),
+            'messagesFallback'   => LocaleInfo::hasMessagesFallback(),
+            'timezones'         => timezone_identifiers_list(),
             'sGlobalMessage'     => $sGlobalMessage,
             'sGlobalMessageClass' => $sGlobalMessageClass,
         ];
@@ -797,9 +753,9 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
         // Body fields have already been sanitized by InputSanitizationMiddleware
         $body = $request->getParsedBody();
 
-        $supportedLocales = array_keys(LocaleService::getSupportedLocales());
+        $supportedLocaleCodes = array_column(LocaleService::getSupportedLocales(), 'locale');
         $lang = $body['sLanguage'] ?? 'en_US';
-        SystemConfig::setValue('sLanguage', in_array($lang, $supportedLocales, true) ? $lang : 'en_US');
+        SystemConfig::setValue('sLanguage', in_array($lang, $supportedLocaleCodes, true) ? $lang : 'en_US');
         $tz = trim((string)($body['sTimeZone'] ?? ''));
         SystemConfig::setValue('sTimeZone', in_array($tz, timezone_identifiers_list(), true) ? $tz : date_default_timezone_get());
         $distanceUnit = $body['sDistanceUnit'] ?? 'miles';
@@ -808,8 +764,11 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
         // Date & Time Formats — fall back to each key's declared default when
         // empty/whitespace. An empty string passed to PHP's date() produces
         // empty output app-wide.
-        foreach (['sDateFormatLong', 'sDateFormatNoYear', 'sDateTimeFormat', 'sDateFilenameFormat', 'sDatePickerFormat', 'sDatePickerPlaceHolder'] as $key) {
+        foreach (['sDateFormatLong', 'sDateFormatNoYear', 'sDateTimeFormat', 'sDateFilenameFormat', 'sDatePickerFormat'] as $key) {
             $val = trim((string) ($body[$key] ?? ''));
+            if ($key === 'sDatePickerFormat' && !DateTimeUtils::isCompleteDateFormat($val)) {
+                $val = '';
+            }
             SystemConfig::setValue($key, $val !== '' ? $val : SystemConfig::getConfigItem($key)->getDefault());
         }
         // Phone Number Formats — same empty-value guard.
@@ -838,8 +797,7 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
         $effectiveThousands = $thousands !== '' ? $thousands : SystemConfig::getConfigItem('sThousandsSeparator')->getDefault();
         $effectiveDecimal   = $decimal !== '' ? $decimal : SystemConfig::getConfigItem('sDecimalSeparator')->getDefault();
         if ($effectiveThousands === $effectiveDecimal) {
-            $_SESSION['sGlobalMessage']      = gettext('Thousands separator and decimal separator must be different characters.');
-            $_SESSION['sGlobalMessageClass'] = 'danger';
+            FlashService::set(gettext('Thousands separator and decimal separator must be different characters.'), 'danger');
             return $response
                 ->withHeader('Location', SystemURLs::getRootPath() . '/admin/system/localization')
                 ->withStatus(303);
@@ -850,8 +808,7 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
         SystemConfig::setValue('sThousandsSeparator', $effectiveThousands);
         SystemConfig::setValue('sDecimalSeparator', $effectiveDecimal);
 
-        $_SESSION['sGlobalMessage']      = gettext('Localization settings saved successfully');
-        $_SESSION['sGlobalMessageClass'] = 'success';
+        FlashService::set(gettext('Localization settings saved successfully'));
 
         return $response
             ->withHeader('Location', SystemURLs::getRootPath() . '/admin/system/localization')
@@ -865,7 +822,6 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
         'sDateTimeFormat'      => 'text',
         'sDateFilenameFormat'  => 'text',
         'sDatePickerFormat'    => 'text',
-        'sDatePickerPlaceHolder' => 'text',
         'sPhoneFormat'         => 'text',
         'sPhoneFormatWithExt'  => 'text',
         'sPhoneFormatCell'     => 'text',
@@ -875,15 +831,88 @@ $app->group('/system', function (RouteCollectorProxy $group): void {
         // trims, which would strip a space separator. The handler caps them to one char.
     ]));
 
+    // Feature Toggles page
+    $group->get('/feature-toggles', function (Request $request, Response $response): Response {
+        $renderer = new PhpRenderer(__DIR__ . '/../views/');
+
+        $pageArgs = [
+            'sRootPath' => SystemURLs::getRootPath(),
+            'sPageTitle' => gettext('Feature Toggles'),
+            'sPageSubtitle' => gettext('Enable or disable features for your organization'),
+            'aBreadcrumbs' => PageHeader::breadcrumbs([
+                [gettext('Admin'), '/admin/'],
+                [gettext('Feature Toggles')],
+            ]),
+        ];
+
+        return $renderer->render($response, 'feature-toggles.php', $pageArgs);
+    });
+
     // User editor — create new user (GET shows form, POST processes it)
     $group->get('/users/new', 'adminUserEditorNew');
     $group->post('/users/new', 'adminUserEditorNew')->add(new CSRFMiddleware('user_editor'));
+
+    $group->get('/users/{personId:[0-9]+}', 'adminViewUserAccount');
 
     // User editor — edit existing user (GET shows form, POST processes it)
     $group->get('/users/{personId:[0-9]+}/edit', 'adminUserEditorEdit');
     $group->post('/users/{personId:[0-9]+}/edit', 'adminUserEditorEdit')->add(new CSRFMiddleware('user_editor'));
 
 });
+
+function adminViewUserAccount(Request $request, Response $response, array $args): Response
+{
+    $personId = (int) $args['personId'];
+    if ($personId === (int) AuthenticationManager::getCurrentUser()->getId()) {
+        return SlimUtils::renderRedirect($response, SystemURLs::getRootPath() . '/account');
+    }
+
+    $user = UserQuery::create()->findPk($personId);
+    if ($user === null) {
+        throw new HttpNotFoundException($request, gettext('User not found'));
+    }
+
+    $isLocked = $user->isLocked();
+    $canAdminister = AuthenticationManager::getCurrentUser()->isAdmin();
+    $statusRows = [
+        ['label' => gettext('Sign-in status'), 'value' => $user->getSignInBlockedLabel() ?? gettext('Enabled')],
+        ['label' => gettext('Last successful login'), 'value' => $user->getLastLogin(SystemConfig::getValue('sDateTimeFormat')) ?: gettext('Never')],
+        ['label' => gettext('Failed login attempts'), 'value' => (string) $user->getFailedLogins()],
+        ['label' => gettext('Lockout state'), 'value' => $isLocked ? gettext('Locked') : gettext('Not locked')],
+        ['label' => gettext('Password change required at next login'), 'value' => $user->getNeedPasswordChange() ? gettext('Yes') : gettext('No')],
+        ['label' => gettext('Two-factor authentication enrolled'), 'value' => $user->is2FactorAuthEnabled() ? gettext('Yes') : gettext('No')],
+    ];
+    if ($isLocked) {
+        $statusRows[] = ['label' => gettext('Minutes until automatic unlock'), 'value' => (string) \ChurchCRM\Authentication\SignInThrottle::minutesUntilUnlock($user)];
+    }
+    if ($user->getPerson() !== null) {
+        $portalStatus = (new \ChurchCRM\Service\PersonSignInService())->statusFor($user->getPerson(), $canAdminister);
+        $statusRows[] = ['label' => gettext('Portal sign-in'), 'value' => $portalStatus['reasonLabel'] ?? gettext('Enabled')];
+        if ($portalStatus['signInDisabled']) {
+            $statusRows[] = ['label' => gettext('Reason'), 'value' => $portalStatus['disabledReason'] ?? gettext('Not set')];
+            $statusRows[] = ['label' => gettext('Disabled by'), 'value' => $portalStatus['disabledBy']['name'] ?? gettext('Not set')];
+            $statusRows[] = ['label' => gettext('Disabled at'), 'value' => $portalStatus['disabledAt'] ?? gettext('Not set')];
+        }
+    }
+
+    return (new PhpRenderer(__DIR__ . '/../views/'))->render($response, 'user-view.php', [
+        'sRootPath' => SystemURLs::getRootPath(),
+        'sPageTitle' => gettext('User Details'),
+        'sPageSubtitle' => $user->getFullName(),
+        'user' => $user,
+        'statusRows' => $statusRows,
+        'canAdminister' => $canAdminister,
+        'canDelete' => $canAdminister && (new UserService())->getUserDeletionBlockedReason($user, AuthenticationManager::getCurrentUser()) === null,
+        'canResetPassword' => $canAdminister && SystemConfig::isEmailEnabled() && !empty($user->getEmail()),
+        'permissionGroups' => (new UserPermissionsService())->getEffectivePermissions($user),
+        'loginAsPersonHistory' => (new LoginAsPersonHistoryService())->cardForUser($personId),
+        'aBreadcrumbs' => PageHeader::breadcrumbs([
+            [gettext('Admin'), '/admin/'],
+            [gettext('Users'), '/admin/system/users'],
+            [$user->getFullName()],
+        ]),
+    ]);
+}
 
 function adminChangeUserPassword(Request $request, Response $response, array $args): Response
 {
@@ -894,13 +923,12 @@ function adminChangeUserPassword(Request $request, Response $response, array $ar
     $user = UserQuery::create()->findPk($userId);
 
     if (empty($user)) {
-        return SlimUtils::renderRedirect($response, SystemURLs::getRootPath() . '/v2/user/not-found?id=' . $args['id']);
+        return SlimUtils::renderRedirect($response, SystemURLs::getRootPath() . '/admin/system/users');
     }
 
     if ($user->equals($curUser)) {
-        // Don't allow the current user (if admin) to set their new password
-        // make the user go through the "self-service" password change procedure
-        return SlimUtils::renderRedirect($response, SystemURLs::getRootPath() . '/v2/user/current/changepassword');
+        // An administrator changes their own password through the self-service form, which checks the old one.
+        return SlimUtils::renderRedirect($response, SystemURLs::getRootPath() . '/account/password');
     }
 
     $pageArgs = [
@@ -915,10 +943,19 @@ function adminChangeUserPassword(Request $request, Response $response, array $ar
     ];
 
     if ($request->getMethod() === 'POST') {
-        $loginRequestBody = $request->getParsedBody();
+        $loginRequestBody = (array) $request->getParsedBody();
+        $newPassword = (string) ($loginRequestBody['NewPassword1'] ?? '');
 
         try {
-            $user->adminSetUserPassword($loginRequestBody['NewPassword1']);
+            if (trim($newPassword) === '') {
+                throw new PasswordChangeException('New', gettext('Enter a new password'));
+            }
+
+            if ($newPassword !== (string) ($loginRequestBody['NewPassword2'] ?? '')) {
+                throw new PasswordChangeException('New', gettext('You must enter the same password in both boxes'));
+            }
+
+            $user->adminSetUserPassword($newPassword);
 
             $pageArgs['sPasswordChangeSuccess'] = true;
 
@@ -985,10 +1022,11 @@ function adminUserEditorNew(Request $request, Response $response): Response
             $pageArgs['showPersonSelect'] = true;
             $pageArgs['people']           = $userService->getAssignablePeople();
             $pageArgs['sUserName']        = '';
-            $pageArgs['perms']            = ['admin' => 0, 'editSelf' => 0, 'addRecords' => 0,
+            $pageArgs['perms']            = ['admin' => 0, 'addRecords' => 0,
                                              'editRecords' => 0, 'deleteRecords' => 0,
-                                             'menuOptions' => 0, 'manageGroups' => 0,
-                                             'finance' => 0, 'manageFundraisers' => 0, 'notes' => 0,
+                                             'manageGroups' => 0,
+                                             'finance' => 0, 'manageFundraisers' => 0,
+                                             'manageMinistries' => 0, 'manageMyMinistries' => 0, 'notes' => 0,
                                              'addEvent' => 0];
             return $renderer->render($response, 'user-editor.php', $pageArgs);
         }
@@ -1036,10 +1074,10 @@ function adminUserEditorNew(Request $request, Response $response): Response
     }
 
     $pageArgs['perms'] = [
-        'admin' => 0, 'editSelf' => 0, 'addRecords' => 0,
+        'admin' => 0, 'addRecords' => 0,
         'editRecords' => 0, 'deleteRecords' => 0,
-        'menuOptions' => 0, 'manageGroups' => 0,
-        'finance' => 0, 'manageFundraisers' => 0, 'notes' => 0,
+        'manageGroups' => 0,
+        'finance' => 0, 'manageFundraisers' => 0, 'manageMinistries' => 0, 'manageMyMinistries' => 0, 'notes' => 0,
         'addEvent' => 0,
     ];
     $pageArgs['formAction'] = SystemURLs::getRootPath() . '/admin/system/users/new';
@@ -1079,7 +1117,7 @@ function adminUserEditorEdit(Request $request, Response $response, array $args):
             [gettext('Edit User')],
         ]),
         'sPageHeaderButtons' => PageHeader::buttons(array_filter([
-            ['label' => gettext('View User'), 'url' => '/v2/user/' . $personId, 'icon' => 'fa-eye'],
+            ['label' => gettext('View User'), 'url' => '/admin/system/users/' . $personId, 'icon' => 'fa-eye'],
             ['label' => gettext('User List'), 'url' => '/admin/system/users', 'icon' => 'fa-users'],
         ])),
         'isNew'            => false,
@@ -1122,14 +1160,14 @@ function adminUserEditorEdit(Request $request, Response $response, array $args):
     $pageArgs['sUserName']  = $user->getUserName();
     $pageArgs['perms']      = [
         'admin'        => $user->getAdmin(),
-        'editSelf'     => $user->getEditSelf(),
         'addRecords'   => $user->getAddRecords(),
         'editRecords'  => $user->getEditRecords(),
         'deleteRecords' => $user->getDeleteRecords(),
-        'menuOptions'  => $user->getMenuOptions(),
         'manageGroups'       => $user->getManageGroups(),
         'finance'            => $user->getFinance(),
         'manageFundraisers'  => $user->getManageFundraisers(),
+        'manageMinistries'   => $user->getManageMinistries(),
+        'manageMyMinistries' => $user->getManageMyMinistries(),
         'notes'              => $user->getNotes(),
         'addEvent'           => $userService->getAddEventPermission($personId),
     ];

@@ -1,6 +1,6 @@
 # ISKCON Round Rock CRM
 
-An internal CRM for ISKCON of Round Rock, based on [ChurchCRM](https://github.com/ChurchCRM/CRM). It brings people, households, groups, events, attendance, and finance records into one staff application. The public temple website is a separate system.
+An internal CRM for ISKCON of Round Rock, based on [ChurchCRM](https://github.com/ChurchCRM/CRM) 7.8.8. It brings people, households, groups, events, attendance, and finance records into one staff application. The public temple website is a separate system.
 
 ## How it works
 
@@ -14,6 +14,7 @@ Use Docker and DDEV. From the repository root:
 
 ```bash
 ddev start
+ddev setup-churchcrm
 ddev configure-iskcon
 ddev describe
 ```

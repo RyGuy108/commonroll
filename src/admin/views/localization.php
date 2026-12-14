@@ -31,7 +31,7 @@ $sGlobalMessageClass = $sGlobalMessageClass ?? 'success';
                     <!-- Selected language: translation completeness + system support -->
                     <div class="mb-3">
                         <h5 class="mb-2 d-flex align-items-center justify-content-between"><span><i class="fa-solid fa-language me-2"></i><?= gettext('Selected Language') ?></span><a href="#section-language" class="btn btn-sm btn-ghost-secondary"><i class="fa-solid fa-pen me-1"></i><?= gettext('Edit') ?></a></h5>
-                        <div class="card-body bg-light rounded" id="locale-preview"
+                        <div class="card-body bg-surface-secondary rounded" id="locale-preview"
                              data-system-check="<?= $systemCheckEnabled ? '1' : '0' ?>">
                             <div class="d-flex align-items-center mb-2">
                                 <span class="fs-3 me-2" id="locale-preview-flag"></span>
@@ -46,7 +46,7 @@ $sGlobalMessageClass = $sGlobalMessageClass ?? 'success';
                                     <span class="text-body-secondary"><?= gettext('Translation completeness') ?></span>
                                     <span class="fw-medium" id="locale-preview-percent">—</span>
                                 </div>
-                                <div class="progress" style="height: 6px;">
+                                <div class="progress admin-progress-hairline">
                                     <div class="progress-bar" id="locale-preview-bar" role="progressbar" style="width: 0;"></div>
                                 </div>
                                 <div class="small text-body-secondary mt-1" id="locale-preview-translation-note"></div>
@@ -58,22 +58,26 @@ $sGlobalMessageClass = $sGlobalMessageClass ?? 'success';
 
                     <script nonce="<?= SystemURLs::getCSPNonce() ?>">
                         window.CRM = window.CRM || {};
-                        window.CRM.localeStats = <?= json_encode($localeStats, JSON_THROW_ON_ERROR) ?>;
+                        window.CRM.localeStats = <?= InputUtils::jsonEncodeForScript($localeStats) ?>;
                         window.CRM.localeSystemCheckEnabled = <?= $systemCheckEnabled ? 'true' : 'false' ?>;
+                        window.CRM.localeMessagesFallback = <?= $messagesFallback ? 'true' : 'false' ?>;
+                        window.CRM.localeDocsUrl = <?= InputUtils::jsonEncodeForScript(SystemURLs::attributed('https://docs.churchcrm.io/administration/server-locale', 'server_locale')) ?>;
                         window.CRM.localePreviewI18n = {
-                            translated: <?= json_encode(gettext('%d% of interface text is translated for this language.'), JSON_THROW_ON_ERROR) ?>,
-                            fullyTranslated: <?= json_encode(gettext('Fully translated.'), JSON_THROW_ON_ERROR) ?>,
-                            notTracked: <?= json_encode(gettext('Translation tracking is not available for this language.'), JSON_THROW_ON_ERROR) ?>,
-                            supported: <?= json_encode(gettext('Supported — this locale is installed on the server.'), JSON_THROW_ON_ERROR) ?>,
-                            notSupported: <?= json_encode(gettext('Not installed on the server — dates and numbers may not format correctly for this locale. Ask your host to install it (e.g. locale-gen).'), JSON_THROW_ON_ERROR) ?>,
-                            checkUnavailable: <?= json_encode(gettext('Server locale support could not be checked (exec is disabled).'), JSON_THROW_ON_ERROR) ?>,
+                            translated: <?= InputUtils::jsonEncodeForScript(gettext('%d% of interface text is translated for this language.')) ?>,
+                            fullyTranslated: <?= InputUtils::jsonEncodeForScript(gettext('Fully translated.')) ?>,
+                            notTracked: <?= InputUtils::jsonEncodeForScript(gettext('Translation tracking is not available for this language.')) ?>,
+                            supported: <?= InputUtils::jsonEncodeForScript(gettext('Supported — this locale is installed on the server.')) ?>,
+                            notSupported: <?= InputUtils::jsonEncodeForScript(gettext('Not installed on the server — dates and numbers may not format correctly for this locale. Ask your host to install it (e.g. locale-gen).')) ?>,
+                            notSupportedNoFallback: <?= InputUtils::jsonEncodeForScript(gettext('Not installed on the server, and no English fallback locale is installed either, so the interface will show in English.')) ?>,
+                            installLocales: <?= InputUtils::jsonEncodeForScript(gettext('How to install server locales')) ?>,
+                            checkUnavailable: <?= InputUtils::jsonEncodeForScript(gettext('Server locale support could not be checked (exec is disabled).')) ?>,
                         };
                     </script>
 
                     <div class="row">
                         <div class="col-md-4 mb-3 mb-md-0">
                             <h5 class="mb-2 d-flex align-items-center justify-content-between"><span><i class="fa-solid fa-calendar-days me-2"></i><?= gettext('Date &amp; Time Formats') ?></span><a href="#section-datetime" class="btn btn-sm btn-ghost-secondary"><i class="fa-solid fa-pen me-1"></i><?= gettext('Edit') ?></a></h5>
-                            <div class="card-body bg-light rounded">
+                            <div class="card-body bg-surface-secondary rounded">
                                 <dl class="row row-cols-1 mb-0 small">
                                     <dt class="col-7 fw-normal text-body-secondary"><?= gettext('Long Date Format') ?></dt>
                                     <dd class="col-5 mb-1 text-end fw-medium format-preview-value" data-source="sDateFormatLong" data-kind="date">&mdash;</dd>
@@ -89,15 +93,12 @@ $sGlobalMessageClass = $sGlobalMessageClass ?? 'success';
 
                                     <dt class="col-7 fw-normal text-body-secondary"><?= gettext('Date Picker Format') ?></dt>
                                     <dd class="col-5 mb-1 text-end fw-medium format-preview-value" data-source="sDatePickerFormat" data-kind="date">&mdash;</dd>
-
-                                    <dt class="col-7 fw-normal text-body-secondary"><?= gettext('Date Picker Placeholder') ?></dt>
-                                    <dd class="col-5 mb-0 text-end fw-medium format-preview-value" data-source="sDatePickerPlaceHolder" data-kind="literal">&mdash;</dd>
                                 </dl>
                             </div>
                         </div>
                         <div class="col-md-4 mb-3 mb-md-0">
                             <h5 class="mb-2 d-flex align-items-center justify-content-between"><span><i class="fa-solid fa-phone me-2"></i><?= gettext('Phone Number Formats') ?></span><a href="#section-phone" class="btn btn-sm btn-ghost-secondary"><i class="fa-solid fa-pen me-1"></i><?= gettext('Edit') ?></a></h5>
-                            <div class="card-body bg-light rounded">
+                            <div class="card-body bg-surface-secondary rounded">
                                 <dl class="row row-cols-1 mb-0 small">
                                     <dt class="col-7 fw-normal text-body-secondary"><?= gettext('Home/Work Phone Format') ?></dt>
                                     <dd class="col-5 mb-1 text-end fw-medium format-preview-value" data-source="sPhoneFormat" data-kind="phone">&mdash;</dd>
@@ -112,7 +113,7 @@ $sGlobalMessageClass = $sGlobalMessageClass ?? 'success';
                         </div>
                         <div class="col-md-4">
                             <h5 class="mb-2 d-flex align-items-center justify-content-between"><span><i class="fa-solid fa-dollar-sign me-2"></i><?= gettext('Currency Format') ?></span><a href="#section-currency" class="btn btn-sm btn-ghost-secondary"><i class="fa-solid fa-pen me-1"></i><?= gettext('Edit') ?></a></h5>
-                            <div class="card-body bg-light rounded">
+                            <div class="card-body bg-surface-secondary rounded">
                                 <dl class="row row-cols-1 mb-0 small">
                                     <dt class="col-7 fw-normal text-body-secondary"><?= gettext('Sample Amount') ?></dt>
                                     <dd class="col-5 mb-0 text-end fw-medium currency-preview-target">&mdash;</dd>
@@ -128,7 +129,7 @@ $sGlobalMessageClass = $sGlobalMessageClass ?? 'success';
     <!-- Language & Region -->
     <div class="row">
         <div class="col-12">
-            <div class="card" id="section-language" style="scroll-margin-top: 1rem;">
+            <div class="card admin-scroll-anchor" id="section-language">
                 <div class="card-header">
                     <h3 class="card-title"><i class="fa-solid fa-globe me-2"></i><?= gettext('Language &amp; Region') ?></h3>
                 </div>
@@ -136,16 +137,15 @@ $sGlobalMessageClass = $sGlobalMessageClass ?? 'success';
                     <div class="row">
                         <div class="mb-3 col-md-4">
                             <label class="form-label" for="sLanguage"><?= gettext('Language') ?></label>
-                            <select class="form-select" id="sLanguage" name="sLanguage"
-                                data-selected-locale="<?= InputUtils::escapeAttribute($localeSettings['sLanguage']) ?>"
-                                style="width: 100%;"></select>
+                            <select class="form-select w-100" id="sLanguage" name="sLanguage"
+                                data-selected-locale="<?= InputUtils::escapeAttribute($localeSettings['sLanguage']) ?>"></select>
                             <small class="form-text text-body-secondary">
                                 <?= gettext('System language for the church.') ?>
                             </small>
                         </div>
                         <div class="mb-3 col-md-4">
                             <label class="form-label" for="sTimeZone"><?= gettext('Time Zone') ?></label>
-                            <select class="form-select auto-tomselect" id="sTimeZone" name="sTimeZone" style="width: 100%;">
+                            <select class="form-select auto-tomselect w-100" id="sTimeZone" name="sTimeZone">
                                 <?php foreach ($timezones as $tz): ?>
                                 <option value="<?= InputUtils::escapeHTML($tz) ?>"
                                     <?= ($localeSettings['sTimeZone'] === $tz) ? 'selected' : '' ?>>
@@ -180,7 +180,7 @@ $sGlobalMessageClass = $sGlobalMessageClass ?? 'success';
     <!-- Date & Time Formats -->
     <div class="row">
         <div class="col-12">
-            <div class="card" id="section-datetime" style="scroll-margin-top: 1rem;">
+            <div class="card admin-scroll-anchor" id="section-datetime">
                 <div class="card-header">
                     <h3 class="card-title"><i class="fa-solid fa-calendar-days me-2"></i><?= gettext('Date &amp; Time Formats') ?></h3>
                 </div>
@@ -196,7 +196,7 @@ $sGlobalMessageClass = $sGlobalMessageClass ?? 'success';
                     </p>
 
                     <div class="collapse mb-3" id="dateTokenReference">
-                        <div class="card-body bg-light rounded">
+                        <div class="card-body bg-surface-secondary rounded">
                             <p class="small text-body-secondary mb-2">
                                 <?= gettext('Common formatting codes (examples use Friday, 7 March 2025, 3:09 PM)') ?>
                             </p>
@@ -308,19 +308,6 @@ $sGlobalMessageClass = $sGlobalMessageClass ?? 'success';
                                 <?= gettext('PHP format for date picker inputs. Default: Y-m-d') ?>
                             </small>
                         </div>
-                        <div class="mb-3 col-md-4">
-                            <label class="form-label" for="sDatePickerPlaceHolder"><?= gettext('Date Picker Placeholder') ?></label>
-                            <input type="text"
-                                   class="form-control"
-                                   id="sDatePickerPlaceHolder"
-                                   name="sDatePickerPlaceHolder"
-                                   value="<?= InputUtils::escapeHTML($localeSettings['sDatePickerPlaceHolder']) ?>"
-                                   maxlength="50"
-                                   placeholder="yyyy-mm-dd">
-                            <small class="form-text text-body-secondary">
-                                <?= gettext('Hint text shown in date inputs. Default: yyyy-mm-dd') ?>
-                            </small>
-                        </div>
                     </div>
                 </div>
             </div>
@@ -330,7 +317,7 @@ $sGlobalMessageClass = $sGlobalMessageClass ?? 'success';
     <!-- Currency & Finance Formats -->
     <div class="row">
         <div class="col-12">
-            <div class="card" id="section-currency" style="scroll-margin-top: 1rem;">
+            <div class="card admin-scroll-anchor" id="section-currency">
                 <div class="card-header">
                     <h3 class="card-title"><i class="fa-solid fa-dollar-sign me-2"></i><?= gettext('Currency & Finance Formats') ?></h3>
                 </div>
@@ -405,7 +392,7 @@ $sGlobalMessageClass = $sGlobalMessageClass ?? 'success';
                         <div class="mb-3 col-md-4 d-flex align-items-end">
                             <div class="w-100">
                                 <label class="form-label"><?= gettext('Live Preview') ?></label>
-                                <div class="card-body bg-light rounded py-2 px-3">
+                                <div class="card-body bg-surface-secondary rounded py-2 px-3">
                                     <span class="fw-medium currency-preview-target" id="currency-format-preview">&mdash;</span>
                                 </div>
                                 <small class="form-text text-body-secondary"><?= gettext('Updates as you type.') ?></small>
@@ -420,7 +407,7 @@ $sGlobalMessageClass = $sGlobalMessageClass ?? 'success';
     <!-- Phone Number Formats -->
     <div class="row">
         <div class="col-12">
-            <div class="card" id="section-phone" style="scroll-margin-top: 1rem;">
+            <div class="card admin-scroll-anchor" id="section-phone">
                 <div class="card-header">
                     <h3 class="card-title"><i class="fa-solid fa-phone me-2"></i><?= gettext('Phone Number Formats') ?></h3>
                 </div>

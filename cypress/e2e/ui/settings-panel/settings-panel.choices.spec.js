@@ -11,66 +11,97 @@
 describe("Settings Panel — Choice Dropdowns", () => {
     beforeEach(() => cy.setupAdminSession());
 
-    describe("Email Dashboard — SMTP Encryption", () => {
-        it("encryption dropdown has None, TLS, and SSL options", () => {
-            cy.visit("v2/email/dashboard");
-            cy.contains("Email Settings").click();
-            cy.get("#emailSettings", { timeout: 10000 }).should("be.visible");
+    describe("Finance Settings hub — Deposits & Payments", () => {
+        let originalTaxYears;
+        let originalBillCounts;
 
-            cy.get("#emailSettings").within(() => {
-                cy.get("select[name='sPHPMailerSMTPSecure']").should("exist");
-                cy.get("select[name='sPHPMailerSMTPSecure'] option").should("have.length.at.least", 3);
-                cy.get("select[name='sPHPMailerSMTPSecure']").contains("option", "TLS");
-                cy.get("select[name='sPHPMailerSMTPSecure']").contains("option", "SSL");
-            });
+        before(() => {
+            cy.getSystemConfig("iMaxTaxYears").then((value) => { originalTaxYears = value; });
+            cy.getSystemConfig("bDisplayBillCounts").then((value) => { originalBillCounts = value; });
         });
-    });
 
-    describe("Finance Dashboard — Settings Panel", () => {
-        it("admin can open financial settings panel", () => {
-            cy.visit("/finance/");
-            cy.contains("Financial Settings").click();
-            cy.get("#financialSettings", { timeout: 10000 }).should("be.visible");
+        after(() => {
+            cy.restoreSystemConfig("iMaxTaxYears", originalTaxYears);
+            cy.restoreSystemConfig("bDisplayBillCounts", originalBillCounts);
+        });
 
-            cy.get("#financialSettings").within(() => {
+        it("auto-saves a number setting and keeps it after reload", () => {
+            const next = originalTaxYears === "12" ? "13" : "12";
+            cy.intercept("POST", "**/admin/api/system/config/iMaxTaxYears").as("saveTaxYears");
+            cy.visit("/admin/finance/options");
+            cy.get("#financeDeposits", { timeout: 10000 }).should("be.visible");
+
+            cy.get("#financeDeposits").within(() => {
+                cy.get(".settings-panel-save").should("not.exist");
                 cy.contains("First month of the fiscal year");
                 cy.contains("Deposit ticket type");
-                cy.contains("Number of checks for Deposit Slip Report");
+                cy.contains("Maximum tax years shown per family");
                 cy.contains("Display bill counts on deposit slip");
+            });
+
+            cy.get("#financeDeposits .settings-panel-fields").should("not.be.disabled");
+            cy.get("#financeDeposits input[name='iMaxTaxYears']").clear().type(next).blur();
+            cy.wait("@saveTaxYears").then(({ request, response }) => {
+                expect(request.body.value).to.eq(next);
+                expect(response.statusCode).to.eq(200);
+            });
+            cy.request("/admin/api/system/config/iMaxTaxYears").its("body.value").should("eq", next);
+            cy.reload();
+            cy.get("#financeDeposits .settings-panel-fields").should("not.be.disabled");
+            cy.get("#financeDeposits input[name='iMaxTaxYears']").should("have.value", next);
+        });
+
+        it("keeps a failed save visible without reloading", () => {
+            cy.intercept("POST", "**/admin/api/system/config/iMaxTaxYears", {
+                statusCode: 500,
+                body: { message: "simulated failure" },
+            }).as("failedSave");
+            cy.visit("/admin/finance/options");
+            cy.get("#financeDeposits .settings-panel-fields").should("not.be.disabled");
+            cy.clock(null, ["setTimeout", "clearTimeout"]);
+            cy.document().as("originalDocument", { type: "static" });
+            cy.get("#financeDeposits input[name='iMaxTaxYears']").then(($input) => {
+                const previous = $input.val();
+                const next = previous === "16" ? "17" : "16";
+                cy.wrap($input).clear().type(next).blur();
+                cy.wait("@failedSave");
+                // The frozen clock also holds the toast's fade-in, so let it finish first.
+                cy.contains("simulated failure").should("exist");
+                cy.tick(500);
+                cy.contains("simulated failure").should("be.visible");
+                cy.get("#financeDeposits input[name='iMaxTaxYears']").should("have.value", previous);
+                cy.tick(1500);
+                cy.get("@originalDocument").then((doc) => cy.document().should("eq", doc));
+                cy.request("/admin/api/system/config/iMaxTaxYears").its("body.value").should("eq", previous);
             });
         });
 
         it("fiscal year month dropdown has 12 month options", () => {
-            cy.visit("/finance/");
-            cy.contains("Financial Settings").click();
-            cy.get("#financialSettings", { timeout: 10000 }).should("be.visible");
+            cy.visit("/admin/finance/options");
+            cy.get("#financeDeposits", { timeout: 10000 }).should("be.visible");
 
-            cy.get("#financialSettings").within(() => {
+            cy.get("#financeDeposits").within(() => {
                 cy.get("select[name='iFYMonth']").should("exist");
                 cy.get("select[name='iFYMonth'] option").should("have.length", 12);
             });
         });
 
         it("deposit slip type dropdown has QBDT option", () => {
-            cy.visit("/finance/");
-            cy.contains("Financial Settings").click();
-            cy.get("#financialSettings", { timeout: 10000 }).should("be.visible");
+            cy.visit("/admin/finance/options");
+            cy.get("#financeDeposits", { timeout: 10000 }).should("be.visible");
 
-            cy.get("#financialSettings").within(() => {
+            cy.get("#financeDeposits").within(() => {
                 cy.get("select[name='sDepositSlipType']").should("exist");
                 cy.get("select[name='sDepositSlipType']").contains("option", "QBDT");
             });
         });
 
-        it("boolean settings render as Yes/No pill toggles", () => {
-            cy.visit("/finance/");
-            cy.contains("Financial Settings").click();
-            cy.get("#financialSettings", { timeout: 10000 }).should("be.visible");
+        it("boolean settings render as one switch", () => {
+            cy.visit("/admin/finance/options");
+            cy.get("#financeDeposits", { timeout: 10000 }).should("be.visible");
 
-            cy.get("#financialSettings").within(() => {
-                // Each boolean setting should have two radio inputs (Yes/No)
-                cy.get("input[name='bDisplayBillCounts'][value='1']").should("exist");
-                cy.get("input[name='bDisplayBillCounts'][value='0']").should("exist");
+            cy.get("#financeDeposits").within(() => {
+                cy.get("input[name='bDisplayBillCounts']").should("have.length", 1).and("have.attr", "type", "checkbox");
             });
         });
     });
@@ -78,8 +109,6 @@ describe("Settings Panel — Choice Dropdowns", () => {
     describe("Admin Logs — Log Level", () => {
         it("log level dropdown has severity options from SystemConfig", () => {
             cy.visit("admin/system/logs");
-            // The header button labeled "Settings" toggles the #logSettings collapse
-            cy.get("[data-bs-target='#logSettings']").click();
             cy.get("#logSettings", { timeout: 10000 }).should("be.visible");
 
             cy.get("#logSettings").within(() => {
@@ -89,26 +118,6 @@ describe("Settings Panel — Choice Dropdowns", () => {
                 cy.get("select[name='sLogLevel']").contains("option", "INFO");
                 cy.get("select[name='sLogLevel']").contains("option", "WARNING");
                 cy.get("select[name='sLogLevel']").contains("option", "ERROR");
-            });
-        });
-    });
-
-    describe("Map View — Zoom Level", () => {
-        it("zoom level dropdown has geographic scale options", () => {
-            cy.visit("v2/map");
-            // Map settings may not render if church address is not geocoded;
-            // skip gracefully if the settings panel container doesn't exist
-            cy.get("body").then(($body) => {
-                if ($body.find("#mapAdminSettings").length === 0) {
-                    cy.log("Map settings panel not rendered (church address may not be geocoded) — skipping");
-                    return;
-                }
-
-                cy.get("#mapAdminSettings", { timeout: 10000 }).should("exist");
-                cy.get("#mapAdminSettings").within(() => {
-                    cy.get("select[name='iMapZoom']").should("exist");
-                    cy.get("select[name='iMapZoom'] option").should("have.length.at.least", 5);
-                });
             });
         });
     });

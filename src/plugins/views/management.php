@@ -2,6 +2,7 @@
 
 use ChurchCRM\dto\SystemURLs;
 
+use ChurchCRM\Utils\InputUtils;
 require SystemURLs::getDocumentRoot() . '/Include/Header.php';
 
 /**
@@ -53,7 +54,7 @@ function renderPluginCard(array $plugin, string $rootPath, string $nonce): void 
          data-plugin-verified="<?= $isVerified ? '1' : '0' ?>"
          data-plugin-quarantined="<?= $isQuarantined ? '1' : '0' ?>"
          <?php if ($hasHelp): ?>data-plugin-help="<?= $helpData ?>"<?php endif; ?>>
-        <div class="card-header d-flex align-items-center plugin-card-header" style="cursor: pointer;">
+        <div class="card-header d-flex align-items-center plugin-card-header cursor-pointer">
             <h3 class="card-title">
                 <?php if ($isQuarantined): ?>
                     <i class="fa-solid fa-shield-halved text-warning me-3" title="<?= gettext('Quarantined') ?>"></i>
@@ -327,7 +328,7 @@ function renderPluginCard(array $plugin, string $rootPath, string $nonce): void 
                             <?php endif; ?>
                         </div>
                     <?php endforeach; ?>
-                    <div class="btn-group" role="group">
+                    <div class="d-flex flex-wrap gap-2 mt-3">
                         <button type="submit" class="btn btn-primary btn-sm btn-save-settings" data-plugin-id="<?= $pluginId ?>">
                             <i class="fa-solid fa-floppy-disk me-2"></i><?= gettext('Save Settings') ?>
                         </button>
@@ -490,7 +491,7 @@ function renderPluginCard(array $plugin, string $rootPath, string $nonce): void 
             <div class="modal-body">
                 <div class="alert alert-warning" role="alert">
                     <strong><?= gettext('This plugin will be installed as UNVERIFIED.') ?></strong><br>
-                    <?= gettext('The ChurchCRM maintainers have not reviewed it. You are responsible for the security and behaviour of anything you install here. Prefer the Browse Approved flow whenever possible.') ?>
+                    <?= gettext('The ChurchCRM maintainers have not reviewed it. You are responsible for the security and behavior of anything you install here. Prefer the Browse Approved flow whenever possible.') ?>
                 </div>
                 <form id="installFromUrlForm">
                     <div class="mb-3">
@@ -626,7 +627,7 @@ $(document).ready(function() {
             helpData.sections.forEach(function(section) {
                 contentHtml += '<div class="card-secondary mb-3">';
                 contentHtml += '<div class="card-header"><h6 class="mb-0">' + escapeHtml(i18next.t(section.title)) + '</h6></div>';
-                contentHtml += '<div class="card-body"><p class="mb-0" style="white-space: pre-line;">' + escapeHtml(i18next.t(section.content)) + '</p></div>';
+                contentHtml += '<div class="card-body"><p class="mb-0 admin-pre-line">' + escapeHtml(i18next.t(section.content)) + '</p></div>';
                 contentHtml += '</div>';
             });
         }
@@ -915,13 +916,13 @@ $(document).ready(function() {
             url: window.CRM.root + '/plugins/api/plugins/' + encodeURIComponent(pluginId),
             method: 'DELETE',
             success: function() {
-                window.CRM.notify(<?= json_encode(gettext('Plugin uninstalled')) ?>, { type: 'success' });
+                window.CRM.notify(<?= InputUtils::jsonEncodeForScript(gettext('Plugin uninstalled')) ?>, { type: 'success' });
                 setTimeout(function() { window.location.reload(); }, 400);
             },
             error: function(xhr) {
                 const msg = (xhr.responseJSON && xhr.responseJSON.message)
                     ? xhr.responseJSON.message
-                    : <?= json_encode(gettext('Failed to uninstall plugin')) ?>;
+                    : <?= InputUtils::jsonEncodeForScript(gettext('Failed to uninstall plugin')) ?>;
                 window.CRM.notify(msg, { type: 'error', delay: 0 });
             }
         });
@@ -949,7 +950,7 @@ $(document).ready(function() {
                     error: function(xhr) {
                         const msg = (xhr.responseJSON && xhr.responseJSON.message)
                             ? xhr.responseJSON.message
-                            : <?= json_encode(gettext('Failed to clear quarantine')) ?>;
+                            : <?= InputUtils::jsonEncodeForScript(gettext('Failed to clear quarantine')) ?>;
                         window.CRM.notify(msg, { type: 'error', delay: 0 });
                     }
                 });
@@ -960,6 +961,20 @@ $(document).ready(function() {
     // ─────────────────────────────────────────────────────────────
     //  Browse Approved Plugins
     // ─────────────────────────────────────────────────────────────
+    function approvedActionHtml(entry) {
+        const installed = entry.installedVersion;
+        const id = $('<div>').text(entry.id || '').html();
+        const url = $('<div>').text(entry.downloadUrl || '').html();
+        if (installed && !entry.upgradeAvailable) {
+            return '<span class="badge bg-green-lt text-green"><?= addslashes(gettext('Installed')) ?></span>';
+        }
+        const upgrading = !!installed;
+        return '<button type="button" class="btn btn-primary btn-sm btn-install-approved" data-upgrade="' + (upgrading ? '1' : '0') + '"' +
+            ' data-plugin-id="' + id + '" data-download-url="' + url + '">' +
+            '<i class="fa-solid fa-' + (upgrading ? 'arrow-up' : 'download') + ' me-1"></i>' +
+            (upgrading ? '<?= addslashes(gettext('Update')) ?>' : '<?= addslashes(gettext('Install')) ?>') + '</button>';
+    }
+
     function renderApprovedList(entries) {
         const $list = $('#approvedPluginsList');
         if (!Array.isArray(entries) || entries.length === 0) {
@@ -979,8 +994,8 @@ $(document).ready(function() {
                 : '';
             const author = (entry.author || '').trim();
             const homepageUrl = (entry.homepage || '').trim();
-            const homepageLink = homepageUrl
-                ? '<a href="' + $('<div>').text(homepageUrl).html() + '" target="_blank" rel="noopener"><?= addslashes(gettext('Homepage')) ?></a>'
+            const homepageLink = /^https:\/\//i.test(homepageUrl)
+                ? $('<a target="_blank" rel="noopener noreferrer"></a>').attr('href', homepageUrl).text('<?= addslashes(gettext('Homepage')) ?>').prop('outerHTML')
                 : '';
             const metaParts = [author ? $('<div>').text(author).html() : '', homepageLink].filter(Boolean);
             const metaHtml = metaParts.length
@@ -1004,12 +1019,7 @@ $(document).ready(function() {
                 metaHtml +
                 notesHtml +
                 '      </div>' +
-                '      <div class="flex-shrink-0">' +
-                '        <button type="button" class="btn btn-primary btn-sm btn-install-approved"' +
-                '                data-plugin-id="' + $('<div>').text(entry.id || '').html() + '"' +
-                '                data-download-url="' + $('<div>').text(entry.downloadUrl || '').html() + '">' +
-                '          <i class="fa-solid fa-download me-1"></i><?= addslashes(gettext('Install')) ?>' +
-                '        </button>' +
+                '      <div class="flex-shrink-0">' + approvedActionHtml(entry) +
                 '      </div>' +
                 '    </div>' +
                 '  </div>' +
@@ -1020,7 +1030,7 @@ $(document).ready(function() {
 
     $('#btn-browse-approved').on('click', function() {
         const $list = $('#approvedPluginsList');
-        $list.html('<div class="text-center text-body-secondary py-4"><i class="fa-solid fa-spinner fa-spin me-2"></i><?= addslashes(gettext('Loading…')) ?></div>');
+        $list.html('<div class="text-center text-body-secondary py-4"><i class="fa-solid fa-spinner fa-spin me-2"></i><?= addslashes(gettext('Loading...')) ?></div>');
         $('#approvedPluginsModal').modal('show');
 
         $.ajax({
@@ -1078,7 +1088,9 @@ $(document).ready(function() {
                     ? xhr.responseJSON.message
                     : "<?= addslashes(gettext('Install failed')) ?>";
                 window.CRM.notify(msg, { type: 'danger', delay: 0 });
-                $btn.prop('disabled', false).html('<i class="fa-solid fa-download me-1"></i><?= addslashes(gettext('Install')) ?>');
+                $btn.prop('disabled', false).html($btn.data('upgrade') === 1
+                    ? '<i class="fa-solid fa-arrow-up me-1"></i><?= addslashes(gettext('Update')) ?>'
+                    : '<i class="fa-solid fa-download me-1"></i><?= addslashes(gettext('Install')) ?>');
             }
         });
     });

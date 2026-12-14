@@ -6,11 +6,15 @@ private operational record, not this repository.
 
 ## Native ChurchCRM boundary
 
-ChurchCRM offers three access modes: administrator, self-service only, and
-custom staff permissions. Custom staff users can view all congregation members;
-the native permission flags do not restrict them to one group. Group leaders who
-must not see the full directory should not receive a custom staff account. Use
-self-service only, or wait for a separate limited portal.
+ChurchCRM 7.8 offers two staff access modes: administrator and custom staff
+permissions. Custom staff users can view all congregation members; the native
+permission flags do not restrict them to one group. Group leaders who must not
+see the full directory should not receive a custom staff account.
+
+Members do not get staff accounts. Since ChurchCRM 7.8.3 they sign in to the
+separate Member Portal (`/portal/login`) with a code or link sent to their email
+address, and see only their own family. The older "self-service only" account
+mode was removed in 7.8.5.
 
 ## Proposed profiles
 
@@ -20,7 +24,7 @@ self-service only, or wait for a separate limited portal.
 | CRM coordinator | Add/edit and full-directory view | Manage | Manage | No | No | Yes | No | Yes |
 | Finance coordinator | Full-directory view | No | No | Manage | No | No | No | Yes; finance approval required |
 | Event coordinator | Add/edit and full-directory view | Manage | Manage | No | No | No | No | Yes |
-| Member self-service | Own family only | No | No | No | No | No | No | Optional later phase |
+| Member Portal (not a staff account) | Own family only | No | No | No | No | No | No | Optional later phase |
 
 The machine-readable mapping is in `config/iskcon/access-profiles.json`.
 

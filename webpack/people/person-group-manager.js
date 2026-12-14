@@ -7,8 +7,10 @@
  * - Remove person from a group
  *
  * Uses Bootstrap 5 Modal API (via Tabler) and TomSelect (from churchcrm bundle).
- * Replaces the legacy jQuery handlers in skin/js/PersonView.js.
  */
+
+import { confirmAction } from "../common/confirm-action";
+import { setMemberRole } from "../groups/group-api";
 
 const MODAL_ID = "personGroupModal";
 
@@ -19,6 +21,11 @@ const MODAL_ID = "personGroupModal";
 function createModal(title, bodyHtml) {
   const existing = document.getElementById(MODAL_ID);
   if (existing) {
+    existing.querySelectorAll("select").forEach((sel) => {
+      try {
+        if (sel.tomselect) sel.tomselect.destroy();
+      } catch (_e) {}
+    });
     const bsModal = window.bootstrap.Modal.getInstance(existing);
     if (bsModal) bsModal.dispose();
     existing.remove();
@@ -122,10 +129,15 @@ function handleAddToGroup(personId) {
       () => {
         const roleWrapper = document.getElementById("pgm-role-wrapper");
         const roleEl = document.getElementById("pgm-role-select");
+        // Guard: if the modal closes before getRoles() AJAX resolves, bail out
+        // of the .done() callback to prevent creating a TomSelect on a detached
+        // element (which would leave orphaned body > .ts-dropdown nodes).
+        let isOpen = true;
 
-        new window.TomSelect(groupEl, {
+        const tsGroup = new window.TomSelect(groupEl, {
           placeholder: i18next.t("Search groups..."),
           items: [],
+          dropdownParent: "body",
           onChange: (value) => {
             selectedGroupId = value || null;
             if (!value) {
@@ -133,11 +145,34 @@ function handleAddToGroup(personId) {
               confirm.disabled = true;
               return;
             }
-            loadRoles(value, roleEl, roleWrapper, confirm, (roleId) => {
-              selectedRoleId = roleId;
-            });
+            loadRoles(
+              value,
+              roleEl,
+              roleWrapper,
+              confirm,
+              (roleId) => {
+                selectedRoleId = roleId;
+              },
+              () => isOpen,
+            );
           },
         });
+        // Destroy TomSelect instances on close so body > .ts-dropdown is removed.
+        el.addEventListener(
+          "hidden.bs.modal",
+          () => {
+            isOpen = false; // prevent in-flight getRoles() from creating orphaned TomSelect
+            try {
+              tsGroup.destroy();
+            } catch (_e) {}
+            if (roleEl.tomselect) {
+              try {
+                roleEl.tomselect.destroy();
+              } catch (_e) {}
+            }
+          },
+          { once: true },
+        );
       },
       { once: true },
     );
@@ -159,13 +194,19 @@ function handleAddToGroup(personId) {
 /**
  * Load roles for a group into a select element. If only 1 role, auto-select it
  * and hide the wrapper. If >1, show TomSelect.
+ *
+ * @param {Function} getIsOpen - Returns true while the parent modal is open.
+ *   When the modal closes before this AJAX call resolves, `getIsOpen()` returns
+ *   false and the callback bails out to avoid creating a TomSelect on a detached
+ *   element (which would leave orphaned body > .ts-dropdown nodes).
  */
-function loadRoles(groupId, roleEl, roleWrapper, confirmBtn, onRoleSelected) {
+function loadRoles(groupId, roleEl, roleWrapper, confirmBtn, onRoleSelected, getIsOpen) {
   if (roleEl.tomselect) roleEl.tomselect.destroy();
   roleEl.innerHTML = "";
   roleWrapper.classList.add("d-none");
 
   window.CRM.groups.getRoles(groupId).done((roles) => {
+    if (!getIsOpen()) return; // modal closed before AJAX resolved
     if (roles.length === 0) {
       onRoleSelected(null);
       confirmBtn.disabled = false;
@@ -188,6 +229,7 @@ function loadRoles(groupId, roleEl, roleWrapper, confirmBtn, onRoleSelected) {
     confirmBtn.disabled = false;
 
     new window.TomSelect(roleEl, {
+      dropdownParent: "body",
       onChange: (value) => {
         onRoleSelected(value || null);
       },
@@ -233,6 +275,7 @@ function handleChangeRole(personId, groupId, currentRoleId) {
       "shown.bs.modal",
       () => {
         const ts = new window.TomSelect(roleEl, {
+          dropdownParent: "body",
           onChange: (value) => {
             selectedRoleId = value || null;
           },
@@ -241,6 +284,16 @@ function handleChangeRole(personId, groupId, currentRoleId) {
         if (currentRoleId) {
           ts.setValue(String(currentRoleId), true);
         }
+        // Destroy TomSelect on close to remove body > .ts-dropdown.
+        el.addEventListener(
+          "hidden.bs.modal",
+          () => {
+            try {
+              ts.destroy();
+            } catch (_e) {}
+          },
+          { once: true },
+        );
       },
       { once: true },
     );
@@ -250,7 +303,7 @@ function handleChangeRole(personId, groupId, currentRoleId) {
     confirm.addEventListener("click", () => {
       if (!selectedRoleId) return;
       confirm.disabled = true;
-      window.CRM.groups.addPerson(groupId, personId, selectedRoleId).done(() => {
+      setMemberRole(groupId, personId, selectedRoleId).done(() => {
         modal.hide();
         location.reload();
       });
@@ -263,21 +316,16 @@ function handleChangeRole(personId, groupId, currentRoleId) {
  */
 function handleRemoveFromGroup(personId, groupId, groupName) {
   const safeGroupName = window.CRM.escapeHtml(String(groupName || ""));
-  bootbox.confirm({
-    title: i18next.t("Remove from Group"),
-    message: `${i18next.t("Are you sure you want to remove this person from")} <strong>${safeGroupName}</strong>?`,
-    buttons: {
-      cancel: { label: i18next.t("Cancel"), className: "btn-ghost-secondary" },
-      confirm: { label: i18next.t("Remove"), className: "btn-danger" },
+  confirmAction(
+    i18next.t("Remove from Group"),
+    `${i18next.t("Are you sure you want to remove this person from")} <strong>${safeGroupName}</strong>?`,
+    () => {
+      window.CRM.groups.removePerson(groupId, personId).done(() => {
+        location.reload();
+      });
     },
-    callback: (result) => {
-      if (result) {
-        window.CRM.groups.removePerson(groupId, personId).done(() => {
-          location.reload();
-        });
-      }
-    },
-  });
+    { confirmLabel: i18next.t("Remove"), cancelLabel: i18next.t("Cancel") },
+  );
 }
 
 /**

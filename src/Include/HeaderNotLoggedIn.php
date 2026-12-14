@@ -15,44 +15,30 @@ PluginManager::init($pluginsPath);
 $localeInfo = Bootstrapper::getCurrentLocale(); // always returns a LocaleInfo object
 ?>
 <!DOCTYPE html>
-<html<?= $localeInfo->isRTL() ? ' dir="rtl"' : '' ?>>
+<html data-theme-mode="auto"<?= $localeInfo->isRTL() ? ' dir="rtl"' : '' ?>>
 <head>
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta http-equiv="Content-Type" content="text/html">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script src="<?= SystemURLs::assetVersioned('/skin/v2/theme.min.js') ?>"></script>
 
-    <!-- Core ChurchCRM bundle (includes jQuery) -->
-    <script src="<?= SystemURLs::assetVersioned('/skin/v2/churchcrm.min.js') ?>"></script>
-    <?php if ($localeInfo->isRTL()): ?>
-    <link rel="stylesheet" href="<?= SystemURLs::assetVersioned('/skin/v2/churchcrm-rtl.min.css') ?>">
-    <?php else: ?>
-    <link rel="stylesheet" href="<?= SystemURLs::assetVersioned('/skin/v2/churchcrm.min.css') ?>">
-    <?php endif; ?>
-
-    <script src="<?= SystemURLs::assetVersioned('/skin/external/moment/moment.min.js') ?>"></script>
-
-    <title>ChurchCRM: <?= InputUtils::escapeHTML($sPageTitle) ?></title>
+    <?php require __DIR__ . '/partials/head-assets.php'; ?>
 
     <?= PluginManager::getPluginHeadContent() ?>
 
 </head>
 <body class="antialiased <?= InputUtils::escapeAttribute($sBodyClass ?? 'page-auth') ?>">
 
-  <script nonce="<?= SystemURLs::getCSPNonce() ?>"  >
-    // Initialize window.CRM if not already created by webpack bundles
-    if (!window.CRM) {
-        window.CRM = {};
-    }
-    
-    // Extend window.CRM with server-side configuration (preserving existing properties like notify)
-    Object.assign(window.CRM, {
-      root:"<?= SystemURLs::getRootPath() ?>",
-      churchWebSite:<?= SystemConfig::getValueForJs('sChurchWebSite') ?>,
-      lang:<?= json_encode($localeInfo->getLanguageCode()) ?>,
-      isRTL:<?= $localeInfo->isRTL() ? 'true' : 'false' ?>,
-      systemLocale:<?= json_encode($localeInfo->getSystemLocale()) ?>,
-      locale:<?= json_encode($localeInfo->getLocale()) ?>,
-      shortLocale:<?= json_encode($localeInfo->getShortLocale()) ?>
-    });
+  <script nonce="<?= SystemURLs::getCSPNonce() ?>">
+    window.CRM.applyPageConfig(<?= InputUtils::jsonEncodeForScript([
+        'root' => SystemURLs::getRootPath(),
+        'churchWebSite' => SystemConfig::getValue('sChurchWebSite'),
+        'lang' => $localeInfo->getLanguageCode(),
+        'isRTL' => $localeInfo->isRTL(),
+        'systemLocale' => $localeInfo->getSystemLocale(),
+        'locale' => $localeInfo->getLocale(),
+        'shortLocale' => $localeInfo->getShortLocale(),
+        'localeConfig' => $localeInfo->getLocaleConfigArray(),
+    ]) ?>);
   </script>

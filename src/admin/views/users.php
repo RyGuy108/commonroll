@@ -5,7 +5,9 @@ use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\model\ChurchCRM\Family;
 use ChurchCRM\model\ChurchCRM\Person;
+use ChurchCRM\model\ChurchCRM\User;
 use ChurchCRM\Service\UserService;
+use ChurchCRM\Utils\CSRFUtils;
 use ChurchCRM\Utils\InputUtils;
 
 require SystemURLs::getDocumentRoot() . '/Include/Header.php';
@@ -29,7 +31,7 @@ $bEmailEnabled = SystemConfig::isEmailEnabled();
             <strong><?= gettext('Email is disabled') ?></strong>
             <div class="text-secondary"><?= gettext('Password reset emails and new-account welcome emails will not be sent until email is configured. Users will not receive credentials automatically.') ?></div>
         </div>
-        <a href="<?= SystemURLs::getRootPath() ?>/v2/email/dashboard?settings=open" class="btn btn-warning ms-3">
+        <a href="<?= SystemURLs::getRootPath() ?>/admin/email" class="btn btn-warning ms-3">
             <i class="fa-solid fa-envelope me-1"></i><?= gettext('Set up Email') ?>
         </a>
     </div>
@@ -119,11 +121,10 @@ $bEmailEnabled = SystemConfig::isEmailEnabled();
     </div>
     <div class="card-body border-bottom py-2 text-body-secondary small">
         <span class="me-3"><i class="fa-solid fa-circle-check text-danger me-1"></i><?= gettext('Admin') ?></span>
-        <span class="me-3"><i class="fa-solid fa-user-check text-warning me-1"></i><?= gettext('Self-service') ?></span>
         <span><i class="fa-solid fa-cog text-azure me-1"></i><?= gettext('Custom') ?></span>
     </div>
-    <div class="card-body" style="overflow: visible;">
-        <table class="table table-hover w-100" id="user-listing-table">
+    <div class="card-body overflow-visible">
+        <table class="table table-hover w-100" id="user-listing-table" data-csrf-token="<?= InputUtils::escapeAttribute(CSRFUtils::generateToken()) ?>">
                 <thead>
                     <tr>
                         <th><?= gettext('Name') ?></th>
@@ -132,7 +133,7 @@ $bEmailEnabled = SystemConfig::isEmailEnabled();
                         <th class="text-center"><?= gettext('Last Login') ?></th>
                         <th class="text-center"><?= gettext('Failed Logins') ?></th>
                         <th class="text-center"><?= gettext('Status') ?></th>
-                        <th class="text-center"><?= gettext('2FA') ?></th>
+                        <th class="text-center">2FA</th>
                         <th class="text-center no-export w-1"><?= gettext('Actions') ?></th>
                     </tr>
                 </thead>
@@ -140,7 +141,7 @@ $bEmailEnabled = SystemConfig::isEmailEnabled();
                     <?php foreach ($rsUsers as $user) { ?>
                         <tr>
                             <td>
-                                <a href="<?= SystemURLs::getRootPath() ?>/v2/user/<?= $user->getId() ?>"><?= InputUtils::escapeHTML($user->getPerson()->getFullName()) ?></a>
+                                <a href="<?= SystemURLs::getRootPath() ?>/admin/system/users/<?= (int) $user->getId() ?>"><?= InputUtils::escapeHTML($user->getPerson()->getFullName()) ?></a>
                             </td>
                             <td>
                                 <code><?= InputUtils::escapeHTML($user->getUserName()) ?></code>
@@ -148,8 +149,6 @@ $bEmailEnabled = SystemConfig::isEmailEnabled();
                             <td class="text-center">
                                 <?php if ($user->isAdmin()): ?>
                                 <i class="fa-solid fa-circle-check text-danger fs-4" title="<?= gettext('Administrator') ?>"></i>
-                                <?php elseif ($user->isEditSelf()): ?>
-                                <i class="fa-solid fa-user-check text-warning fs-4" title="<?= gettext('Self-service only') ?>"></i>
                                 <?php else: ?>
                                 <i class="fa-solid fa-cog text-azure fs-4" title="<?= gettext('Custom permissions') ?>"></i>
                                 <?php endif; ?>
@@ -163,22 +162,27 @@ $bEmailEnabled = SystemConfig::isEmailEnabled();
                                 <?php } ?>
                             </td>
                             <td class="text-center">
-                                <?php $locked = $user->isLocked(); $mustChange = $user->getNeedPasswordChange(); ?>
+                                <?php $locked = $user->isLocked(); $mustChange = $user->getNeedPasswordChange(); $signInBlockedLabel = $user->getSignInBlockedLabel(); ?>
+                                <?php if ($signInBlockedLabel !== null): ?>
+                                    <span class="badge rounded-pill bg-secondary text-white me-1" data-cy="sign-in-blocked-badge" data-sign-in-blocked="<?= InputUtils::escapeAttribute($user->getSignInBlockedReason()) ?>" title="<?= InputUtils::escapeAttribute(gettext('The linked person may not sign in, so this account cannot sign in')) ?>"><i class="fa-solid fa-user-slash me-1"></i><?= InputUtils::escapeHTML($signInBlockedLabel) ?></span>
+                                <?php endif; ?>
                                 <?php if ($locked): ?>
                                     <span class="badge rounded-pill bg-danger text-white me-1" title="<?= InputUtils::escapeAttribute(gettext('Account locked due to too many failed login attempts')) ?>"><i class="fa-solid fa-lock me-1"></i><?= gettext('Locked') ?></span>
                                 <?php endif; ?>
                                 <?php if ($mustChange): ?>
                                     <span class="badge rounded-pill bg-warning text-white" title="<?= InputUtils::escapeAttribute(gettext('User must change their password at next login')) ?>"><i class="fa-solid fa-key me-1"></i><?= gettext('Must change password') ?></span>
                                 <?php endif; ?>
-                                <?php if (!$locked && !$mustChange): ?>
+                                <?php if (!$locked && !$mustChange && $signInBlockedLabel === null): ?>
                                     <span class="text-body-secondary">—</span>
                                 <?php endif; ?>
                             </td>
                             <td class="text-center">
                                 <?php if ($user->is2FactorAuthEnabled()) { ?>
                                     <span class="badge rounded-pill bg-success text-white"><i class="fa-solid fa-circle-check me-1"></i><?= gettext('Enabled') ?></span>
+                                <?php } elseif ($user->getTwoFactorAuthRequired()) { ?>
+                                    <span class="badge rounded-pill bg-warning text-white" data-cy="two-factor-required-badge" title="<?= InputUtils::escapeAttribute(gettext('This user must set up 2FA')) ?>"><i class="fa-solid fa-triangle-exclamation me-1"></i><?= gettext('Required') ?></span>
                                 <?php } else { ?>
-                                    <span class="badge rounded-pill bg-danger text-white"><i class="fa-solid fa-shield-slash me-1"></i><?= gettext('Disabled') ?></span>
+                                    <span class="badge rounded-pill bg-danger text-white"><i class="fa-solid fa-circle-xmark me-1"></i><?= gettext('Disabled') ?></span>
                                 <?php } ?>
                             </td>
                             <td class="w-1">
@@ -190,7 +194,7 @@ $bEmailEnabled = SystemConfig::isEmailEnabled();
                                         <a class="dropdown-item" href="<?= SystemURLs::getRootPath() ?>/admin/system/users/<?= $user->getId() ?>/edit">
                                             <i class="fa-solid fa-pencil me-2"></i><?= gettext('Edit User') ?>
                                         </a>
-                                        <a class="dropdown-item" href="<?= SystemURLs::getRootPath() ?>/v2/user/<?= $user->getId() ?>">
+                                        <a class="dropdown-item" href="<?= SystemURLs::getRootPath() ?>/admin/system/users/<?= (int) $user->getId() ?>">
                                             <i class="fa-solid fa-eye me-2"></i><?= gettext('View Details') ?>
                                         </a>
                                         <?php if ($user->getPerson() !== null) { ?>
@@ -217,12 +221,30 @@ $bEmailEnabled = SystemConfig::isEmailEnabled();
                                                 <i class="fa-solid fa-eraser me-2"></i><?= gettext('Reset Failed Logins') ?>
                                             </a>
                                         <?php } ?>
+                                        <?php if ($user->getTwoFactorAuthRequired()) { ?>
+                                            <a class="dropdown-item js-set-2fa-required" href="#" data-user_id="<?= (int) $user->getId() ?>" data-required="false">
+                                                <i class="fa-solid fa-shield me-2"></i><?= gettext('Remove 2FA requirement') ?>
+                                            </a>
+                                        <?php } else { ?>
+                                            <a class="dropdown-item js-set-2fa-required" href="#" data-user_id="<?= (int) $user->getId() ?>" data-required="true">
+                                                <i class="fa-solid fa-shield-halved me-2"></i><?= gettext('Require 2FA') ?>
+                                            </a>
+                                        <?php } ?>
                                         <?php if ($user->is2FactorAuthEnabled()) { ?>
                                             <a class="dropdown-item js-disable-2fa" href="#" data-user_id="<?= (int) $user->getId() ?>" data-user_name="<?= InputUtils::escapeAttribute($user->getPerson()->getFullName()) ?>">
                                                 <i class="fa-solid fa-shield-halved me-2"></i><?= gettext('Disable 2FA') ?>
                                             </a>
                                         <?php } ?>
                                         <?php if ($user->getId() != AuthenticationManager::getCurrentUser()->getId()) { ?>
+                                            <?php if ($user->getSignInBlockedReason() === User::SIGN_IN_BLOCKED_DISABLED) { ?>
+                                            <a class="dropdown-item js-enable-sign-in" href="#" data-person_id="<?= (int) $user->getPersonId() ?>" data-user_name="<?= InputUtils::escapeAttribute($user->getPerson()->getFullName()) ?>">
+                                                <i class="fa-solid fa-user-check me-2"></i><?= gettext('Enable sign-in') ?>
+                                            </a>
+                                            <?php } else { ?>
+                                            <a class="dropdown-item js-disable-sign-in" href="#" data-person_id="<?= (int) $user->getPersonId() ?>" data-user_name="<?= InputUtils::escapeAttribute($user->getPerson()->getFullName()) ?>">
+                                                <i class="fa-solid fa-user-slash me-2"></i><?= gettext('Disable sign-in') ?>
+                                            </a>
+                                            <?php } ?>
                                             <div class="dropdown-divider"></div>
                                             <a class="dropdown-item text-danger js-delete-user" href="#" data-user_id="<?= (int) $user->getId() ?>" data-user_name="<?= InputUtils::escapeAttribute($user->getPerson()->getFullName()) ?>">
                                                 <i class="fa-solid fa-trash me-2"></i><?= gettext('Delete User') ?>
@@ -242,24 +264,6 @@ $bEmailEnabled = SystemConfig::isEmailEnabled();
 <!-- /.box -->
 
 <script src="<?= SystemURLs::assetVersioned('/skin/js/users.js') ?>"></script>
-<script nonce="<?= SystemURLs::getCSPNonce() ?>">
-$(document).ready(function() {
-    // Initialize the user settings panel
-    window.CRM.settingsPanel.init({
-        container: '#userSettingsPanel',
-        title: <?= json_encode(gettext('Quick Settings')) ?>,
-        icon: 'fa-solid fa-user-gear',
-        headerClass: 'bg-primary',
-        settings: <?= json_encode($userSettingsConfig, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
-        onSave: function() {
-            // Reload page after settings save to reflect changes
-            setTimeout(function() {
-                window.location.reload();
-            }, 1500);
-        }
-    });
-});
-</script>
 </div>
 <?php
 require SystemURLs::getDocumentRoot() . '/Include/Footer.php';

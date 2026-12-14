@@ -162,6 +162,42 @@ class OpenLPPlugin extends AbstractPlugin
     }
 
     /**
+     * Validate that the URL uses http(s) and that its hostname resolves.
+     * Internal/LAN addresses are allowed: OpenLP normally runs on the church network.
+     *
+     * @param string $url The URL to validate
+     * @return string|null Error message if URL is invalid, null if valid
+     */
+    private function validateServerUrl(string $url): ?string
+    {
+        $parsed = parse_url($url);
+        if (!$parsed || !isset($parsed['host'])) {
+            return gettext('Invalid server URL format.');
+        }
+
+        $host = $parsed['host'];
+        $scheme = $parsed['scheme'] ?? '';
+
+        // Only allow http and https
+        if (!in_array($scheme, ['http', 'https'], true)) {
+            return gettext('Only http and https schemes are allowed.');
+        }
+
+        // If it's an IP address, accept it as-is
+        if (filter_var($host, FILTER_VALIDATE_IP)) {
+            return null;
+        }
+
+        // For hostnames, verify they can be resolved
+        $ip = @gethostbyname($host);
+        if ($ip === $host) {
+            return gettext('Unable to resolve OpenLP server hostname. Check the address and your network connection.');
+        }
+
+        return null;
+    }
+
+    /**
      * Test OpenLP connectivity using the provided settings.
      *
      * Makes a lightweight GET request to /api/v2/core/version without
@@ -197,6 +233,11 @@ class OpenLPPlugin extends AbstractPlugin
             return ['success' => false, 'message' => gettext('Invalid server URL format.')];
         }
 
+        $urlValidationError = $this->validateServerUrl($serverUrl);
+        if ($urlValidationError !== null) {
+            return ['success' => false, 'message' => $urlValidationError];
+        }
+
         try {
             $url = $serverUrl . '/api/v2/core/version';
 
@@ -228,10 +269,7 @@ class OpenLPPlugin extends AbstractPlugin
             if ($response === false) {
                 return [
                     'success' => false,
-                    'message' => sprintf(
-                        gettext('Cannot connect to OpenLP at %s. Check the server URL and that OpenLP is running.'),
-                        $serverUrl
-                    ),
+                    'message' => gettext('Failed to connect to OpenLP server.'),
                 ];
             }
 
@@ -246,11 +284,7 @@ class OpenLPPlugin extends AbstractPlugin
             if ($statusCode !== 200) {
                 return [
                     'success' => false,
-                    'message' => sprintf(
-                        gettext('Cannot connect to OpenLP at %s. Server returned HTTP %d.'),
-                        $serverUrl,
-                        $statusCode
-                    ),
+                    'message' => gettext('Failed to connect to OpenLP server.'),
                 ];
             }
 

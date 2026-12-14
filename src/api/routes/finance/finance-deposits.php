@@ -1,9 +1,12 @@
 <?php
 
 use ChurchCRM\dto\SystemConfig;
-use ChurchCRM\model\ChurchCRM\PledgeQuery;
+use ChurchCRM\Service\DepositReportService;
+use ChurchCRM\Service\MpdfRenderer;
+use ChurchCRM\Utils\PdfResponse;
 use ChurchCRM\model\ChurchCRM\DepositQuery;
 use ChurchCRM\Service\DepositService;
+use ChurchCRM\Service\FinancialService;
 use ChurchCRM\Utils\CsvExporter;
 use ChurchCRM\Slim\Middleware\Api\DepositMiddleware;
 use ChurchCRM\Slim\Middleware\InputSanitizationMiddleware;
@@ -11,6 +14,7 @@ use ChurchCRM\Slim\Middleware\Request\Auth\FinanceRoleAuthMiddleware;
 use ChurchCRM\Slim\Middleware\RequestParameterValidationMiddleware;
 use ChurchCRM\Slim\SlimUtils;
 use ChurchCRM\Utils\DateTimeUtils;
+use ChurchCRM\Utils\FiscalYearUtils;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Routing\RouteCollectorProxy;
@@ -51,20 +55,78 @@ $app->group('/deposits', function (RouteCollectorProxy $group): void {
     /**
      * @OA\Get(
      *     path="/deposits/dashboard",
-     *     summary="Get deposits from the last 90 days (Finance role required)",
+     *     summary="Get deposits for a time range (Finance role required)",
      *     tags={"Finance"},
      *     security={{"ApiKeyAuth":{}}},
-     *     @OA\Response(response=200, description="Array of deposits within the last 90 days"),
+     *     @OA\Parameter(name="days", in="query", required=false, description="Days window: 30|90|365 (default 90)", @OA\Schema(type="integer")),
+     *     @OA\Parameter(name="from", in="query", required=false, description="ISO start date; with to, replaces days", @OA\Schema(type="string")),
+     *     @OA\Parameter(name="to", in="query", required=false, description="ISO end date", @OA\Schema(type="string")),
+     *     @OA\Parameter(name="all", in="query", required=false, description="Any value returns the whole history", @OA\Schema(type="string")),
+     *     @OA\Response(response=200, description="Array of deposits within the requested time range"),
      *     @OA\Response(response=401, description="Unauthorized"),
      *     @OA\Response(response=403, description="Finance role required")
      * )
      */
     $group->get('/dashboard', function (Request $request, Response $response, array $args): Response {
-        $list = DepositQuery::create()
-            ->filterByDate(['min' => DateTimeUtils::getRelativeDate('-90 days')])
-            ->find();
+        $queryParams = $request->getQueryParams();
+        $days = isset($queryParams['days']) ? (int) $queryParams['days'] : 90;
+        if (!in_array($days, [30, 90, 365], true)) {
+            $days = 90;
+        }
+
+        $from = DateTimeUtils::parseIsoDate($queryParams['from'] ?? null);
+        $to = DateTimeUtils::parseIsoDate($queryParams['to'] ?? null);
+        $query = DepositQuery::create();
+        if (isset($queryParams['all'])) {
+            // whole history
+        } elseif ($from !== '' || $to !== '') {
+            $query->filterByDate(array_filter(['min' => $from, 'max' => $to]));
+        } else {
+            $query->filterByDate(['min' => DateTimeUtils::getRelativeDate("-{$days} days")]);
+        }
+        $list = $query->orderByDate()->find();
 
         return SlimUtils::renderJSON($response, $list->toArray());
+    });
+
+    /**
+     * @OA\Get(
+     *     path="/deposits/dashboard-by-fund",
+     *     summary="Get payment totals per fund per day for a time range (Finance role required)",
+     *     tags={"Finance"},
+     *     security={{"ApiKeyAuth":{}}},
+     *     @OA\Parameter(name="days", in="query", required=false, description="Days window: 30|90|365 (default 90)", @OA\Schema(type="integer")),
+     *     @OA\Parameter(name="from", in="query", required=false, description="ISO start date; with to, replaces days", @OA\Schema(type="string")),
+     *     @OA\Parameter(name="to", in="query", required=false, description="ISO end date", @OA\Schema(type="string")),
+     *     @OA\Parameter(name="all", in="query", required=false, description="Any value returns the whole history", @OA\Schema(type="string")),
+     *     @OA\Response(response=200, description="Per-fund daily totals: {dates: string[], funds: [{fundId, name, data}]}; funds with no payments in the window are omitted"),
+     *     @OA\Response(response=401, description="Unauthorized"),
+     *     @OA\Response(response=403, description="Finance role required")
+     * )
+     */
+    $group->get('/dashboard-by-fund', function (Request $request, Response $response, array $args): Response {
+        $queryParams = $request->getQueryParams();
+        $days = isset($queryParams['days']) ? (int) $queryParams['days'] : 90;
+        if (!in_array($days, [30, 90, 365], true)) {
+            $days = 90;
+        }
+
+        // Same window as /deposits/dashboard: an explicit from/to pair wins, then
+        // the days window, and ?all=1 means the whole history.
+        $from = DateTimeUtils::parseIsoDate($queryParams['from'] ?? null);
+        $to = DateTimeUtils::parseIsoDate($queryParams['to'] ?? null);
+        if (isset($queryParams['all'])) {
+            $fromDate = null;
+            $toDate = null;
+        } elseif ($from !== '' || $to !== '') {
+            $fromDate = $from !== '' ? $from : null;
+            $toDate = $to !== '' ? $to : null;
+        } else {
+            $fromDate = DateTimeUtils::getRelativeDate("-{$days} days");
+            $toDate = null;
+        }
+
+        return SlimUtils::renderJSON($response, (new FinancialService())->getPaymentsByFundPerDay($fromDate, $toDate));
     });
 
     /**
@@ -73,17 +135,24 @@ $app->group('/deposits', function (RouteCollectorProxy $group): void {
      *     summary="Get all deposits (Finance role required)",
      *     tags={"Finance"},
      *     security={{"ApiKeyAuth":{}}},
-     *     @OA\Response(response=200, description="JSON array of all deposits"),
+     *     @OA\Parameter(name="fyid", in="query", required=false, description="Fiscal year ID to filter by deposit date; omit for all time", @OA\Schema(type="integer")),
+     *     @OA\Response(response=200, description="JSON array of deposits"),
      *     @OA\Response(response=401, description="Unauthorized"),
      *     @OA\Response(response=403, description="Finance role required")
      * )
      */
     $group->get(
         '',
-        fn (Request $request, Response $response, array $args): Response => SlimUtils::renderStringJSON(
-            $response,
-            DepositQuery::create()->find()->toJSON()
-        )
+        function (Request $request, Response $response, array $args): Response {
+            $queryParams = $request->getQueryParams();
+            $fyid = isset($queryParams['fyid']) ? (int) $queryParams['fyid'] : null;
+            $query = DepositQuery::create();
+            if ($fyid !== null && $fyid > 0) {
+                $fyDates = FiscalYearUtils::getFiscalYearDatesById($fyid);
+                $query->filterByDate(['min' => $fyDates['startDate'], 'max' => $fyDates['endDate']]);
+            }
+            return SlimUtils::renderStringJSON($response, $query->find()->toJSON());
+        }
     );
 
     /**
@@ -125,11 +194,19 @@ $app->group('/deposits', function (RouteCollectorProxy $group): void {
     $group->post('/{id:[0-9]+}', function (Request $request, Response $response, array $args): Response {
         $input = $request->getParsedBody();
         $deposit = $request->getAttribute('deposit');
+        // Type is not part of setDeposit(); save it first so closing a card or
+        // draft deposit still runs that method's uncleared-payment cleanup.
         $deposit->setType($input['depositType']);
-        $deposit->setComment($input['depositComment'] ?? '');
-        $deposit->setDate($input['depositDate']);
-        $deposit->setClosed($input['depositClosed']);
         $deposit->save();
+        $depositService = new DepositService();
+        $depositService->setDeposit(
+            (string) $input['depositType'],
+            (string) ($input['depositComment'] ?? ''),
+            (string) $input['depositDate'],
+            (int) $deposit->getId(),
+            filter_var($input['depositClosed'] ?? false, FILTER_VALIDATE_BOOLEAN)
+        );
+        $deposit->reload();
         return SlimUtils::renderJSON($response, $deposit->toArray());
     })->add(new InputSanitizationMiddleware(['depositComment' => 'text']))
       ->add(DepositMiddleware::class);
@@ -170,8 +247,8 @@ $app->group('/deposits', function (RouteCollectorProxy $group): void {
         $id = (int) $args['id'];
 
         // If there are no payments for this deposit, return a controlled response
-        $paymentsCount = PledgeQuery::create()->filterByDepId($id)->count();
-        if ($paymentsCount === 0) {
+        $report = DepositReportService::report($id);
+        if ($report === null) {
             // Some clients and probes use HEAD; respond with appropriate status without throwing
             if (strtoupper($request->getMethod()) === 'HEAD') {
                 return $response->withStatus(404);
@@ -180,8 +257,9 @@ $app->group('/deposits', function (RouteCollectorProxy $group): void {
             return SlimUtils::renderJSON($response->withStatus(404), ['message' => 'No Payments on this Deposit']);
         }
 
-        $request->getAttribute('deposit')->getPDF();
-        return SlimUtils::renderSuccessJSON($response);
+        $pdf = $request->getMethod() === 'HEAD' ? '' : (new MpdfRenderer())->renderToString('deposit', $report);
+
+        return PdfResponse::create($response, $pdf, DepositReportService::fileLabel($id));
     })->add(DepositMiddleware::class);
 
     /**
@@ -347,7 +425,7 @@ $app->group('/deposits', function (RouteCollectorProxy $group): void {
     $group->get('/open-count', function (Request $request, Response $response): Response {
         try {
             $openCount = (new DepositService())->getOpenDepositCount();
-            $response->getBody()->write(json_encode(['count' => $openCount], JSON_THROW_ON_ERROR));
+            $response->getBody()->write(json_encode(['count' => $openCount]));
             return $response
                 ->withHeader('Content-Type', 'application/json')
                 ->withStatus(200);

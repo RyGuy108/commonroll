@@ -3,13 +3,21 @@
 use ChurchCRM\dto\Notification;
 use ChurchCRM\dto\Photo;
 use ChurchCRM\dto\SystemConfig;
+use ChurchCRM\model\ChurchCRM\EventAttendQuery;
+use ChurchCRM\model\ChurchCRM\ListOptionQuery;
 use ChurchCRM\model\ChurchCRM\Person;
 use ChurchCRM\model\ChurchCRM\PersonQuery;
 use ChurchCRM\Plugin\PluginManager;
+use ChurchCRM\Portal\Auth\EmailChangeChannel;
+use ChurchCRM\Portal\Auth\SignInEmailPolicy;
+use ChurchCRM\Service\KioskGuestService;
 use ChurchCRM\Slim\SlimUtils;
 use ChurchCRM\Utils\DateTimeUtils;
 use ChurchCRM\Utils\InputUtils;
+use ChurchCRM\Utils\EmailAddress;
 use ChurchCRM\Utils\LoggerUtils;
+use ChurchCRM\Utils\MiscUtils;
+use Propel\Runtime\ActiveQuery\Criteria;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Routing\RouteCollectorProxy;
@@ -17,6 +25,35 @@ use Slim\Views\PhpRenderer;
 
 // Device routes - these are accessed by kiosk devices themselves (not admins)
 // They use kiosk cookie authentication, not user authentication
+
+/**
+ * IDs of everyone on the kiosk's active class roster (group members + walk-in guests).
+ * Iterates because array_column() reads zeros from a Propel ObjectCollection.
+ *
+ * @return list<int>
+ */
+function getKioskRosterIds(object $assignment): array
+{
+    $ids = [];
+    foreach ($assignment->getActiveGroupMembers() as $member) {
+        $ids[] = (int) $member->getId();
+    }
+    foreach ($assignment->getEventGuests() as $guest) {
+        $ids[] = (int) $guest->getId();
+    }
+
+    return $ids;
+}
+
+/**
+ * True when $guardianId is an adult family member of the child (the only people a kiosk may record).
+ */
+function isKioskGuardianOf(int $childId, int $guardianId): bool
+{
+    $child = PersonQuery::create()->findOneById($childId);
+
+    return $child !== null && in_array($guardianId, array_column(getAdultFamilyMembers($child), 'Id'), true);
+}
 
 /**
  * Return the adult members of a person's family, excluding the person
@@ -52,7 +89,7 @@ function getAdultFamilyMembers(Person $person): array
     $today = DateTimeUtils::getToday();
     $members = [];
 
-    foreach ($family->getPeople() as $member) {
+    foreach ($family->getLivingPeople() as $member) {
         if ((int) $member->getId() === (int) $person->getId()) {
             continue; // Exclude the person themselves
         }
@@ -75,13 +112,14 @@ function getAdultFamilyMembers(Person $person): array
             $birthDate = DateTimeUtils::createDateTime(
                 sprintf('%04d-%02d-%02d', (int) $birthYear, $birthMonth, $birthDay)
             );
-            if ($today->diff($birthDate)->y < 18) {
-                continue; // Under 18
+            $birthAge = MiscUtils::ageOn($birthDate, $today);
+            if ($birthAge === null || $birthAge->y < 18) {
+                continue; // Under 18, or a birth date in the future
             }
         } else {
             // No complete birth date: fall back to role-based adult check
             // (Head/Spouse roles — same criterion as Family::getAdults()).
-            // Preserves existing behaviour for members with no recorded DOB.
+            // Preserves existing behavior for members with no recorded DOB.
             if (!in_array((int) $member->getId(), $roleBasedAdultIds, true)) {
                 continue;
             }
@@ -89,7 +127,7 @@ function getAdultFamilyMembers(Person $person): array
 
         $photo = new Photo('Person', $member->getId());
         $members[] = [
-            'Id'        => $member->getId(),
+            'Id'        => (int) $member->getId(), // explicit int cast — ensures strict in_array() works
             'FirstName' => $member->getFirstName(),
             'LastName'  => $member->getLastName(),
             'hasPhoto'  => $photo->hasUploadedPhoto(),
@@ -137,14 +175,14 @@ $app->group('/device', function (RouteCollectorProxy $group) use ($getKioskFromC
         $renderer = new PhpRenderer(__DIR__ . '/../templates/kioskDevices/');
         $pageObjects = ['sRootPath' => $_SESSION['sRootPath']];
 
-        return $renderer->render($response, 'sunday-school-class-view.php', $pageObjects);
+        return $renderer->render($response, 'event-attendance-view.php', $pageObjects);
     });
 
     $group->get('/', function (Request $request, Response $response) {
         $renderer = new PhpRenderer(__DIR__ . '/../templates/kioskDevices/');
         $pageObjects = ['sRootPath' => $_SESSION['sRootPath']];
 
-        return $renderer->render($response, 'sunday-school-class-view.php', $pageObjects);
+        return $renderer->render($response, 'event-attendance-view.php', $pageObjects);
     });
 
     // Heartbeat: only requires kiosk to exist (not accepted) so pending
@@ -173,6 +211,10 @@ $app->group('/device', function (RouteCollectorProxy $group) use ($getKioskFromC
         }
         [, , $event] = $result;
 
+        if ($checkedInById !== null && !isKioskGuardianOf($personId, $checkedInById)) {
+            return SlimUtils::renderErrorJSON($response, gettext('Checked-in-by person is not an adult family member'), [], 403);
+        }
+
         $status = $event->checkInPerson($personId, $checkedInById);
 
         return SlimUtils::renderJSON($response, $status);
@@ -192,6 +234,10 @@ $app->group('/device', function (RouteCollectorProxy $group) use ($getKioskFromC
             return $result;
         }
         [, , $event] = $result;
+
+        if ($checkedOutById !== null && !isKioskGuardianOf($personId, $checkedOutById)) {
+            return SlimUtils::renderErrorJSON($response, gettext('Checked-out-by person is not an adult family member'), [], 403);
+        }
 
         $status = $event->checkOutPerson($personId, $checkedOutById);
 
@@ -278,80 +324,85 @@ $app->group('/device', function (RouteCollectorProxy $group) use ($getKioskFromC
         $groupName = $groups->count() > 0 ? $groups->getFirst()->getName() : '';
 
         // Build response array using Person object methods
-        // Use configured timezone for"today" calculations
+        // Use configured timezone for "today" calculations
         $today = DateTimeUtils::getToday();
         $currentMonth = (int) $today->format('n');
         $currentDay = (int) $today->format('j');
         $currentYear = (int) $today->format('Y');
         $peopleData = [];
-        foreach ($members as $person) {
+
+        /**
+         * Build the standard person data array entry used by the kiosk.
+         *
+         * @param \ChurchCRM\model\ChurchCRM\Person $person
+         * @param int|null  $statusOverride  Pass an int to override the Propel virtual column (e.g. for guests).
+         * @param bool      $isGuest         Whether this person is a walk-in guest.
+         */
+        $buildPersonEntry = function ($person, ?int $statusOverride = null, bool $isGuest = false) use ($today, $currentMonth, $currentDay, $currentYear): array {
             $photo = new Photo('Person', $person->getId());
 
-            // Get birth data - returns 0 when not set
             $birthMonth = (int) $person->getBirthMonth();
             $birthDay = (int) $person->getBirthDay();
             $birthYear = $person->getBirthYear();
 
-            // Calculate age - try multiple approaches
             $age = null;
             if (!empty($birthYear) && $birthMonth > 0 && $birthDay > 0) {
-                // Calculate age manually to avoid hideAge() interference
                 $birthDate = DateTimeUtils::createDateTime("$birthYear-$birthMonth-$birthDay");
-                $ageInterval = $today->diff($birthDate);
-                $age = $ageInterval->y;
+                $age = MiscUtils::ageOn($birthDate, $today)?->y;
             }
 
-            // Birthday is"this month" if birthMonth matches current month
             $birthdayThisMonth = ($birthMonth > 0 && $birthMonth === $currentMonth);
-
-            // Calculate if birthday is upcoming (within next 14 days) or recent (within past 14 days)
-            $birthdayUpcoming = false;
-            $birthdayRecent = false;
-            $birthdayToday = false;
+            $birthdayUpcoming  = false;
+            $birthdayRecent    = false;
+            $birthdayToday     = false;
             if ($birthMonth > 0 && $birthDay > 0) {
-                // Calculate this year's birthday using configured timezone
                 $thisBirthday = DateTimeUtils::getToday();
                 $thisBirthday->setDate($currentYear, $birthMonth, $birthDay);
-
-                // Get the difference in days
-                $interval = $today->diff($thisBirthday);
-                $daysDiff = (int) $interval->format('%r%a');
-
-                // Check if birthday is today
+                $interval  = $today->diff($thisBirthday);
+                $daysDiff  = (int) $interval->format('%r%a');
                 if ($daysDiff === 0) {
-                    $birthdayToday = true;
+                    $birthdayToday    = true;
                     $birthdayUpcoming = true;
-                }
-                // Upcoming: birthday in next 14 days (positive diff)
-                elseif ($daysDiff > 0 && $daysDiff <= 14) {
+                } elseif ($daysDiff > 0 && $daysDiff <= 14) {
                     $birthdayUpcoming = true;
-                }
-                // Recent: birthday in past 14 days (negative diff)
-                elseif ($daysDiff < 0 && $daysDiff >= -14) {
+                } elseif ($daysDiff < 0 && $daysDiff >= -14) {
                     $birthdayRecent = true;
                 }
             }
 
-            $family = $person->getFamily();
+            $family   = $person->getFamily();
             $familyId = $family !== null ? $family->getId() : null;
 
-            $peopleData[] = [
-                'Id' => $person->getId(),
-                'FirstName' => $person->getFirstName(),
-                'LastName' => $person->getLastName(),
-                'Gender' => $person->getGender(),
-                'age' => $age,
+            $status = $statusOverride ?? (int) $person->getVirtualColumn('status');
+
+            return [
+                'Id'              => $person->getId(),
+                'FirstName'       => $person->getFirstName(),
+                'LastName'        => $person->getLastName(),
+                'Gender'          => $person->getGender(),
+                'age'             => $age,
                 'birthdayThisMonth' => $birthdayThisMonth,
-                'birthdayUpcoming' => $birthdayUpcoming,
-                'birthdayRecent' => $birthdayRecent,
-                'birthdayToday' => $birthdayToday,
-                'birthDay' => $birthDay > 0 ? $birthDay : null,
-                'birthMonth' => $birthMonth > 0 ? $birthMonth : null,
-                'hasPhoto' => $photo->hasUploadedPhoto(),
-                'RoleName' => $person->getVirtualColumn('RoleName'),
-                'status' => $person->getVirtualColumn('status'),
-                'familyId' => $familyId,
+                'birthdayUpcoming'  => $birthdayUpcoming,
+                'birthdayRecent'    => $birthdayRecent,
+                'birthdayToday'     => $birthdayToday,
+                'birthDay'        => $birthDay > 0 ? $birthDay : null,
+                'birthMonth'      => $birthMonth > 0 ? $birthMonth : null,
+                'hasPhoto'        => $photo->hasUploadedPhoto(),
+                'RoleName'        => $isGuest ? '' : $person->getVirtualColumn('RoleName'),
+                'status'          => $status,
+                'familyId'        => $familyId,
+                'isGuest'         => $isGuest,
             ];
+        };
+
+        foreach ($members as $person) {
+            $peopleData[] = $buildPersonEntry($person);
+        }
+
+        // Append walk-in guests (checked in to this event but not in the group)
+        $guests = $assignment->getEventGuests();
+        foreach ($guests as $guest) {
+            $peopleData[] = $buildPersonEntry($guest, 1, true);
         }
 
         // Check if any notification method is configured
@@ -364,6 +415,54 @@ $app->group('/device', function (RouteCollectorProxy $group) use ($getKioskFromC
         $notificationsEnabled = SystemConfig::isEmailEnabled() ||
                                 $smsEnabled ||
                                 $openLpEnabled;
+
+        // Resolve checkedInBy per currently-checked-in person.
+        // Batch-load all active attend records for this event in a single query,
+        // then map by PersonId for O(1) lookup. Avoids N EventAttendQuery calls.
+        /** @var array<int, \ChurchCRM\model\ChurchCRM\EventAttend> $attendByPersonId */
+        $attendByPersonId = [];
+        foreach (EventAttendQuery::create()
+            ->filterByEventId($event->getId())
+            ->filterByCheckoutDate(null, Criteria::ISNULL) // only currently checked-in records
+            ->find() as $attendRecord) {
+            $attendByPersonId[(int) $attendRecord->getPersonId()] = $attendRecord;
+        }
+
+        $checkerIds = [];
+        foreach ($attendByPersonId as $attend) {
+            $checkinId = (int) $attend->getCheckinId();
+            if ($checkinId > 0) {
+                $checkerIds[$checkinId] = $checkinId;
+            }
+        }
+
+        /** @var array<int, array{Id:int, FirstName:string, LastName:string, hasPhoto:bool}> $checkerData */
+        $checkerData = [];
+        if ($checkerIds !== []) {
+            foreach (PersonQuery::create()->filterById($checkerIds, Criteria::IN)->find() as $checker) {
+                $checkerData[(int) $checker->getId()] = [
+                    'Id'        => (int) $checker->getId(),
+                    'FirstName' => $checker->getFirstName(),
+                    'LastName'  => $checker->getLastName(),
+                    'hasPhoto'  => (new Photo('Person', $checker->getId()))->hasUploadedPhoto(),
+                ];
+            }
+        }
+
+        foreach ($peopleData as &$personEntry) {
+            $attendRecord = (int) $personEntry['status'] === 1 ? ($attendByPersonId[$personEntry['Id']] ?? null) : null;
+            $checker = $attendRecord !== null ? ($checkerData[(int) $attendRecord->getCheckinId()] ?? null) : null;
+            if ($checker !== null) {
+                // Only publish a checker who is an adult in the child's family (same rule as the photo route).
+                $child = PersonQuery::create()->findOneById($personEntry['Id']);
+                $adultIds = $child !== null ? array_column(getAdultFamilyMembers($child), 'Id') : [];
+                if (!in_array($checker['Id'], $adultIds, true)) {
+                    $checker = null;
+                }
+            }
+            $personEntry['checkedInBy'] = $checker;
+        }
+        unset($personEntry); // break the reference from the foreach
 
         return SlimUtils::renderJSON($response, [
             'People' => $peopleData,
@@ -384,20 +483,73 @@ $app->group('/device', function (RouteCollectorProxy $group) use ($getKioskFromC
             return SlimUtils::renderErrorJSON($response, gettext('Invalid person ID'), [], 400);
         }
 
-        // Verify the person is in the active class roster
+        // Verify the person is in the active class roster (group members + event guests)
         // array_column() returns zeros on a Propel ObjectCollection (it reads
         // public props/array keys, not ORM getters), which silently 403s every
         // photo/family request with a confusing "not in roster" error. Iterate
         // and call ->getId() instead. See PR #8706 history; same trap recurred.
-        $rosterIds = [];
-        foreach ($assignment->getActiveGroupMembers() as $member) {
-            $rosterIds[] = (int) $member->getId();
-        }
+        $rosterIds = getKioskRosterIds($assignment);
         if (!in_array($personId, $rosterIds, true)) {
             return SlimUtils::renderErrorJSON($response, gettext('Person not in active class roster'), [], 403);
         }
 
         $photo = new Photo('Person', $personId);
+        if (!$photo->hasUploadedPhoto()) {
+            return SlimUtils::renderErrorJSON($response, gettext('Photo not found'), [], 404);
+        }
+
+        $response->getBody()->write($photo->getPhotoBytes());
+
+        return $response->withAddedHeader('Content-type', $photo->getPhotoContentType());
+    });
+
+    /**
+     * Serve a photo of an adult family member (guardian) of a roster child.
+     *
+     * Authorization:
+     * - {PersonId} must be in the active class roster (a child being tracked).
+     * - {MemberId} must be an adult family member of that child (same logic as
+     *   the /family endpoint — prevents enumeration of arbitrary person photos
+     *   via a kiosk cookie).
+     *
+     * Used by the kiosk UI to display guardian photos in the
+     * "Checked In By" / "Checked Out By" modal and on member cards.
+     */
+    $group->get('/activeClassMember/{PersonId}/family/{MemberId}/photo', function (Request $request, Response $response, array $args) use ($getKioskFromCookie): Response {
+        $result = requireAcceptedKioskWithEvent($getKioskFromCookie, $response);
+        if ($result instanceof Response) {
+            return $result;
+        }
+        [, $assignment] = $result;
+
+        $personId = InputUtils::filterInt($args['PersonId'] ?? 0);
+        $memberId = InputUtils::filterInt($args['MemberId'] ?? 0);
+
+        if ($personId <= 0 || $memberId <= 0) {
+            return SlimUtils::renderErrorJSON($response, gettext('Invalid person ID'), [], 400);
+        }
+
+        // Verify the child is in the active class roster.
+        $rosterIds = getKioskRosterIds($assignment);
+        if (!in_array($personId, $rosterIds, true)) {
+            return SlimUtils::renderErrorJSON($response, gettext('Person not in active class roster'), [], 403);
+        }
+
+        // Verify MemberId is an adult family member of the roster child.
+        $person = PersonQuery::create()->findOneById($personId);
+        if ($person === null) {
+            return SlimUtils::renderErrorJSON($response, gettext('Person not found'), [], 404);
+        }
+        $adultMembers = getAdultFamilyMembers($person);
+        $adultMemberIds = array_column($adultMembers, 'Id');
+        if (!in_array($memberId, $adultMemberIds, true)) {
+            return SlimUtils::renderErrorJSON($response, gettext('Member is not an adult family member of the roster child'), [], 403);
+        }
+
+        $photo = new Photo('Person', $memberId);
+        if (!$photo->hasUploadedPhoto()) {
+            return SlimUtils::renderErrorJSON($response, gettext('Photo not found'), [], 404);
+        }
 
         $response->getBody()->write($photo->getPhotoBytes());
 
@@ -417,16 +569,13 @@ $app->group('/device', function (RouteCollectorProxy $group) use ($getKioskFromC
         }
 
         // Verify the requested person is actually part of the kiosk's
-        // active class roster — prevents enumeration outside the assigned
-        // group's members.
+        // active class roster (group members + event guests) — prevents
+        // enumeration outside the assigned group's members.
         // array_column() returns zeros on a Propel ObjectCollection (it reads
         // public props/array keys, not ORM getters), which silently 403s every
         // photo/family request with a confusing "not in roster" error. Iterate
         // and call ->getId() instead. See PR #8706 history; same trap recurred.
-        $rosterIds = [];
-        foreach ($assignment->getActiveGroupMembers() as $member) {
-            $rosterIds[] = (int) $member->getId();
-        }
+        $rosterIds = getKioskRosterIds($assignment);
         if (!in_array($personId, $rosterIds, true)) {
             return SlimUtils::renderErrorJSON($response, gettext('Person not in active class roster'), [], 403);
         }
@@ -437,6 +586,106 @@ $app->group('/device', function (RouteCollectorProxy $group) use ($getKioskFromC
         }
 
         return SlimUtils::renderJSON($response, ['members' => getAdultFamilyMembers($person)]);
+    });
+
+    $group->post('/registerGuest', function (Request $request, Response $response) use ($getKioskFromCookie): Response {
+        // Authenticate before reading body params to avoid leaking endpoint structure
+        $result = requireAcceptedKioskWithEvent($getKioskFromCookie, $response);
+        if ($result instanceof Response) {
+            return $result;
+        }
+        [, , $event] = $result;
+
+        $notReady = KioskGuestService::notReadyReason($event);
+        if ($notReady !== null) {
+            return SlimUtils::renderErrorJSON($response, $notReady, [], 409);
+        }
+
+        $input = $request->getParsedBody();
+
+        $firstName = InputUtils::sanitizeText($input['FirstName'] ?? '');
+        $lastName  = InputUtils::sanitizeText($input['LastName'] ?? '');
+
+        if ($firstName === '' || $lastName === '') {
+            return SlimUtils::renderErrorJSON($response, gettext('First name and last name are required'), [], 400);
+        }
+        // Schema enforces minimum 2 characters for first and last name
+        if (mb_strlen($firstName) < 2 || mb_strlen($lastName) < 2) {
+            return SlimUtils::renderErrorJSON($response, gettext('First name and last name must each be at least 2 characters'), [], 400);
+        }
+        // Schema enforces maximum 50 characters for first and last name (per_FirstName / per_LastName VARCHAR(50))
+        if (mb_strlen($firstName) > 50 || mb_strlen($lastName) > 50) {
+            return SlimUtils::renderErrorJSON($response, gettext('First name and last name must each be 50 characters or fewer'), [], 400);
+        }
+
+        $birthYear = InputUtils::filterInt($input['BirthYear'] ?? 0);
+        $birthMonth = InputUtils::filterInt($input['BirthMonth'] ?? 0);
+        $birthDay = InputUtils::filterInt($input['BirthDay'] ?? 0);
+        $currentYear = (int) date('Y');
+        $invalidBirthDate = ($birthYear !== 0 && ($birthYear < 1900 || $birthYear > $currentYear))
+            || ($birthMonth !== 0 && ($birthMonth < 1 || $birthMonth > 12))
+            || ($birthDay !== 0 && ($birthDay < 1 || $birthDay > 31))
+            || ($birthMonth !== 0 && $birthDay !== 0 && !checkdate($birthMonth, $birthDay, $birthYear ?: 2000));
+        if ($invalidBirthDate) {
+            return SlimUtils::renderErrorJSON($response, gettext('Invalid birth date'), [], 400);
+        }
+
+        $phone = InputUtils::sanitizeText($input['Phone'] ?? '');
+        $email = InputUtils::sanitizeText($input['Email'] ?? '');
+        if ($email !== '' && !EmailAddress::isValid($email)) {
+            return SlimUtils::renderErrorJSON($response, EmailAddress::validationMessage(), [], 400);
+        }
+
+        if ($phone === '' && $email === '') {
+            return SlimUtils::renderErrorJSON($response, gettext('A phone number or email address is required'), [], 400);
+        }
+
+        $person = new Person();
+        $person->setFirstName($firstName);
+        $person->setLastName($lastName);
+        $person->setDateEntered(DateTimeUtils::getNowDateTime());
+        $person->setEnteredBy(Person::SELF_REGISTER);
+        $person->setNeedsReview(true);
+        $classificationId = SystemConfig::getIntValue('iKioskGuestClassification');
+        if ($classificationId > 0 && ListOptionQuery::create()->filterById(1)->filterByOptionId($classificationId)->count() > 0) {
+            $person->setClsId($classificationId);
+        }
+        if ($birthYear !== 0) {
+            $person->setBirthYear($birthYear);
+        }
+        if ($birthMonth !== 0) {
+            $person->setBirthMonth($birthMonth);
+        }
+        if ($birthDay !== 0) {
+            $person->setBirthDay($birthDay);
+        }
+        if ($phone !== '') {
+            $person->setCellPhone($phone);
+        }
+        if ($email !== '') {
+            $person->setEmail($email);
+        }
+
+        (new KioskGuestService())->registerAndCheckIn($person, $event);
+        (new SignInEmailPolicy())->recordChange($person, null, EmailChangeChannel::REGISTRATION, null);
+
+        LoggerUtils::getAppLogger()->info('registerGuest: Walk-in guest registered and checked in', [
+            'personId'  => $person->getId(),
+            'eventId'   => $event->getId(),
+            'eventTitle' => $event->getTitle(),
+        ]);
+
+        return SlimUtils::renderJSON($response, [
+            'Id'        => $person->getId(),
+            'FirstName' => $person->getFirstName(),
+            'LastName'  => $person->getLastName(),
+            'Gender'    => $person->getGender(),
+            'age'       => null,
+            'hasPhoto'  => false,
+            'isGuest'   => true,
+            'familyId'  => null,
+            'status'    => 1,
+        ]);
     });
 
     $group->post('/checkoutAll', function (Request $request, Response $response) use ($getKioskFromCookie): Response {
@@ -467,5 +716,5 @@ $app->get('/', function (Request $request, Response $response) {
     $renderer = new PhpRenderer(__DIR__ . '/../templates/kioskDevices/');
     $pageObjects = ['sRootPath' => $_SESSION['sRootPath']];
 
-    return $renderer->render($response, 'sunday-school-class-view.php', $pageObjects);
+    return $renderer->render($response, 'event-attendance-view.php', $pageObjects);
 });

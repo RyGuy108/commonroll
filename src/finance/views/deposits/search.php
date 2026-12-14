@@ -15,12 +15,52 @@ use ChurchCRM\Utils\InputUtils;
  * @var \Propel\Runtime\Collection\ObjectCollection $funds  Active DonationFund objects
  * @var array    $tellerList     [personId => 'First Last']
  * @var array    $filters        Active filter values [key => value]
+ * @var array<int, array{id: int, label: string}> $availableYears  FY options (newest first)
+ * @var int      $selectedFyid    Currently-selected FY ID (0 = All Time)
+ * @var int      $currentFyid     Current fiscal-year ID
  */
 
+ob_start();
+?>
+<a href="#" class="btn btn-success" id="newDepositButton" data-bs-toggle="modal" data-bs-target="#newDepositModal">
+  <i class="fa-solid fa-circle-plus me-1"></i><?= gettext('New Deposit') ?>
+</a>
+<?php
+$sPageHeaderButtons = ob_get_clean();
+$sPageHeaderButtons .= '<a class="btn btn-outline-primary" href="' . InputUtils::escapeAttribute($sRootPath . '/finance/reports/deposits') . '">' . gettext('Deposit Reports') . '</a>';
+
 require SystemURLs::getDocumentRoot() . '/Include/Header.php';
+
+$dashboardSwitchActive = 'deposits';
+include SystemURLs::getDocumentRoot() . '/Include/partials/dashboard-switch.php';
+
+$openDeposits = array_filter($deposits, static fn (array $d): bool => !($d['Closed'] ?? false));
+$openTotal = array_sum(array_map(static fn (array $d): float => (float) ($d['totalAmount'] ?? 0), $openDeposits));
+$allTotal = array_sum(array_map(static fn (array $d): float => (float) ($d['totalAmount'] ?? 0), $deposits));
 ?>
 
-<div class="container-xl">
+<div class="row row-cards mb-3 g-2">
+  <?php foreach ([
+      ['bg-warning', 'fa-folder-open', (string) count($openDeposits), gettext('Open Deposits')],
+      ['bg-warning', 'fa-hand-holding-dollar', CurrencyFormatter::formatHtml($openTotal), gettext('Open total')],
+      ['bg-success', 'fa-sack-dollar', CurrencyFormatter::formatHtml($allTotal), gettext('Total deposited')],
+      ['bg-primary', 'fa-receipt', (string) count($deposits), gettext('Deposits')],
+  ] as [$bg, $icon, $value, $label]) : ?>
+  <div class="col-6 col-lg-3">
+    <div class="card card-sm">
+      <div class="card-body">
+        <div class="row align-items-center">
+          <div class="col-auto"><span class="<?= $bg ?> text-white avatar rounded-circle"><i class="fa-solid <?= $icon ?> icon"></i></span></div>
+          <div class="col">
+            <div class="fw-medium text-body"><?= $value ?></div>
+            <div class="text-body-secondary"><?= $label ?></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <?php endforeach; ?>
+</div>
 
   <!-- New Deposit Modal -->
   <div class="modal fade" id="newDepositModal" tabindex="-1" aria-labelledby="newDepositModalLabel" aria-hidden="true">
@@ -69,6 +109,21 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
     <div id="depositSearchForm" class="collapse show">
       <div class="card-body">
         <form id="depositFilterForm" method="get" action="<?= InputUtils::escapeAttribute($sRootPath) ?>/finance/deposit/search">
+          <!-- Fiscal-Year filter: selecting a FY immediately reloads the page with fyid in the URL -->
+          <div class="row g-3 mb-2">
+            <div class="col-md-3">
+              <label for="deposit-slip-fyid" class="form-label"><?= gettext('Fiscal Year') ?></label>
+              <select class="form-select" id="deposit-slip-fyid" name="fyid" onchange="(function(sel){sel.form.dateStart.value='';sel.form.dateEnd.value='';var p=new URLSearchParams();new FormData(sel.form).forEach(function(v,k){if(v!=='')p.append(k,v);});window.location.href=sel.form.action+(p.toString()?'?'+p.toString():'');})(this)">
+                <option value="0" <?= $selectedFyid === 0 ? 'selected' : '' ?>><?= gettext('All Time') ?></option>
+                <?php foreach ($availableYears as $year): ?>
+                <option value="<?= (int) $year['id'] ?>" <?= (int) $year['id'] === $selectedFyid ? 'selected' : '' ?>>
+                  <?= InputUtils::escapeHTML($year['label']) ?>
+                  <?php if ((int) $year['id'] === $currentFyid): ?> (<?= gettext('Current') ?>)<?php endif; ?>
+                </option>
+                <?php endforeach; ?>
+              </select>
+            </div>
+          </div>
           <div class="row g-3">
             <div class="col-md-3">
               <label for="dateStart" class="form-label"><?= gettext('From Date') ?></label>
@@ -156,17 +211,14 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
           <i class="fa-solid fa-trash me-1"></i><?= gettext('Delete') ?>
         </button>
         <button type="button" id="btnExportCSV" class="btn btn-sm btn-success" disabled data-export-type="csv">
-          <i class="fa-solid fa-download me-1"></i><?= gettext('CSV') ?>
+          <i class="fa-solid fa-download me-1"></i>CSV
         </button>
         <button type="button" id="btnExportOFX" class="btn btn-sm btn-success" disabled data-export-type="ofx">
-          <i class="fa-solid fa-download me-1"></i><?= gettext('OFX') ?>
+          <i class="fa-solid fa-download me-1"></i>OFX
         </button>
         <button type="button" id="btnExportPDF" class="btn btn-sm btn-success" disabled data-export-type="pdf">
-          <i class="fa-solid fa-file-type-pdf me-1"></i><?= gettext('PDF') ?>
+          <i class="fa-solid fa-file-pdf me-1"></i>PDF
         </button>
-        <a href="#" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#newDepositModal">
-          <i class="fa-solid fa-plus me-1"></i><?= gettext('New Deposit') ?>
-        </a>
       </div>
     </div>
     <div class="card-body p-0">
@@ -203,7 +255,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                 $totalAmount  = CurrencyFormatter::formatHtml($deposit['totalAmount'] ?? 0);
                 $isClosed     = (bool) ($deposit['Closed'] ?? false);
                 $tellerName   = InputUtils::escapeHTML($deposit['tellerName'] ?? '');
-                $editUrl      = InputUtils::escapeAttribute($sRootPath . '/DepositSlipEditor.php?DepositSlipID=' . $depositId);
+                $editUrl      = InputUtils::escapeAttribute($sRootPath . '/finance/deposit/' . $depositId);
                 $addPayUrl    = InputUtils::escapeAttribute(
                     $sRootPath . '/finance/pledge/new?type=Payment&depositId=' . $depositId
                     . '&linkBack=' . urlencode('/finance/deposit/search')
@@ -214,7 +266,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                   <input type="checkbox" class="form-check-input row-select"
                          data-deposit-id="<?= $depositId ?>">
                 </td>
-                <td><?= $depositId ?></td>
+                <td><a href="<?= $editUrl ?>"><?= $depositId ?></a></td>
                 <td><?= $depositDate ?></td>
                 <td><?= $depositType ?></td>
                 <td><?= $depositComm ?></td>
@@ -251,8 +303,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
     </div>
   </div>
 
-</div><!-- /.container-xl -->
 
-<script src="<?= SystemURLs::assetVersioned('/skin/js/finance-deposit-search.js') ?>"></script>
+<script src="<?= SystemURLs::assetVersioned('/skin/v2/finance-deposit-search.min.js') ?>" nonce="<?= SystemURLs::getCSPNonce() ?>"></script>
 <?php
 require SystemURLs::getDocumentRoot() . '/Include/Footer.php';

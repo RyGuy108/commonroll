@@ -6,6 +6,7 @@ use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\model\ChurchCRM\Deposit;
 use ChurchCRM\model\ChurchCRM\DepositQuery;
+use ChurchCRM\model\ChurchCRM\Map\DepositTableMap;
 use ChurchCRM\model\ChurchCRM\Map\DonationFundTableMap;
 use ChurchCRM\model\ChurchCRM\Map\PledgeTableMap;
 use ChurchCRM\model\ChurchCRM\PersonQuery;
@@ -14,9 +15,11 @@ use ChurchCRM\Service\AuthService;
 use ChurchCRM\Service\FinancialService;
 use ChurchCRM\Utils\CsvExporter;
 use ChurchCRM\Utils\CurrencyFormatter;
-use ChurchCRM\Utils\FunctionsUtils;
+use ChurchCRM\Utils\DateTimeUtils;
+use ChurchCRM\Utils\FiscalYearUtils;
 use ChurchCRM\Utils\InputUtils;
 use Propel\Runtime\ActiveQuery\Criteria;
+use Propel\Runtime\Propel;
 
 class DepositService {
     /**
@@ -43,8 +46,8 @@ class DepositService {
     {
         AuthService::requireUserGroupMembership('bFinance');
         $query = PledgeQuery::create()
-            ->joinWithDonationFund()
-            ->joinWithFamily();
+            ->joinWithDonationFund()    // DonationFund is always required — INNER JOIN preserves data-integrity guard
+            ->leftJoinWithFamily();      // Family is optional (anonymous donors have no Family row)
         if ($depID) {
             $query->filterByDepId($depID);
         }
@@ -84,18 +87,41 @@ class DepositService {
     }
     public function setDeposit(string $depositType, string $depositComment, string $depositDate, $iDepositSlipID = null, $depositClosed = false): void
     {
+        AuthService::requireUserGroupMembership('bFinance');
         if ($iDepositSlipID) {
             $deposit = DepositQuery::create()->findOneById($iDepositSlipID);
-            $deposit
-                ->setDate($depositDate)
-                ->setComment($depositComment)
-                ->setEnteredby(AuthenticationManager::getCurrentUser()->getId())
-                ->setClosed(intval($depositClosed));
-            $deposit->save();
-            if ($depositClosed && ($depositType === 'CreditCard' || $depositType === 'BankDraft')) {
-                // Delete any failed transactions on this deposit slip now that it is closing
-                $q = 'DELETE FROM pledge_plg WHERE plg_depID = ' . $iDepositSlipID . ' AND plg_PledgeOrPayment="Payment" AND plg_aut_Cleared=0';
-                FunctionsUtils::runQuery($q);
+            // Validate the date before deleting anything: setDate() throws on
+            // an invalid date, so a rejected date must stop the request before
+            // the purge, not after it has already deleted payments.
+            if (DateTimeUtils::parseIsoDate($depositDate) === '') {
+                throw new \InvalidArgumentException('Invalid deposit date.');
+            }
+            // Purge and close in one transaction: a failed save rolls the purge
+            // back instead of leaving the payments deleted on an open deposit.
+            $connection = Propel::getWriteConnection(DepositTableMap::DATABASE_NAME);
+            $connection->beginTransaction();
+            try {
+                if ($depositClosed && ($depositType === 'CreditCard' || $depositType === 'BankDraft')) {
+                    // Delete any failed transactions on this deposit slip before it
+                    // is saved as closed, so the deposit only reads as closed once
+                    // the purge has finished; if the delete fails, the deposit
+                    // stays open and the close can be retried.
+                    PledgeQuery::create()
+                        ->filterByDepId($iDepositSlipID)
+                        ->filterByPledgeOrPayment('Payment')
+                        ->filterByAutCleared(0)
+                        ->delete($connection);
+                }
+                $deposit
+                    ->setDate($depositDate)
+                    ->setComment($depositComment)
+                    ->setEnteredby(AuthenticationManager::getCurrentUser()->getId())
+                    ->setClosed(intval($depositClosed));
+                $deposit->save($connection);
+                $connection->commit();
+            } catch (\Throwable $e) {
+                $connection->rollBack();
+                throw $e;
             }
         } else {
             $deposit = new Deposit();
@@ -134,7 +160,7 @@ class DepositService {
 
     public function getViewURI(string $Id): string
     {
-        return SystemURLs::getRootPath() . '/DepositSlipEditor.php?DepositSlipID=' . $Id;
+        return SystemURLs::getRootPath() . '/finance/deposit/' . $Id;
     }
 
     /**
@@ -208,11 +234,23 @@ class DepositService {
         // and adds the totalAmount virtual column.
         $query = DepositQuery::create();
 
-        if (!empty($filters['dateStart'])) {
-            $query->filterByDate(['min' => $filters['dateStart']]);
-        }
-        if (!empty($filters['dateEnd'])) {
-            $query->filterByDate(['max' => $filters['dateEnd']]);
+        // An explicitly typed date range always wins over the ambient FY
+        // selector: the search form submits both together (the FY <select>
+        // always has a value, defaulting to the current FY), so a user who
+        // fills in dateStart/dateEnd without first switching the dropdown to
+        // "All Time" must still get the date range they asked for, not have
+        // it silently discarded in favor of whatever FY happened to be
+        // selected.
+        if (!empty($filters['dateStart']) || !empty($filters['dateEnd'])) {
+            if (!empty($filters['dateStart'])) {
+                $query->filterByDate(['min' => $filters['dateStart']]);
+            }
+            if (!empty($filters['dateEnd'])) {
+                $query->filterByDate(['max' => $filters['dateEnd']]);
+            }
+        } elseif (!empty($filters['fyid']) && (int) $filters['fyid'] > 0) {
+            $fyDates = FiscalYearUtils::getFiscalYearDatesById((int) $filters['fyid']);
+            $query->filterByDate(['min' => $fyDates['startDate'], 'max' => $fyDates['endDate']]);
         }
         if (!empty($filters['depositId'])) {
             $query->filterById((int) $filters['depositId']);

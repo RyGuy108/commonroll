@@ -23,23 +23,16 @@ function openNewEventModal() {
     cy.get("#event-title-input", { timeout: 15000 }).should("exist");
 }
 
+before(() => {
+    cy.useChurchTimeZone();
+});
+
+after(() => {
+    cy.useHostTimeZone();
+});
+
 describe("Standard Calendar", () => {
     beforeEach(() => cy.setupStandardSession());
-
-    it("Create New Event", () => {
-        const title = "My New Event - " + Cypress._.random(0, 1e6);
-        cy.visit("event/calendars");
-        cy.url().should("include", "event/calendars");
-
-        // Open the new-event form via the stable global (avoids relying on
-        // FullCalendar's hashed DOM class names which changed in v7)
-        openNewEventModal();
-
-        // Wait for the edit modal to load (loading spinner replaced by form)
-        cy.get("#event-title-input").should("be.visible").type(title);
-        cy.typeInQuill("quill-Desc", "New adult Service");
-        cy.typeInQuill("quill-Text", "Come join us");
-    });
 
     /**
      * Regression: QuillEditor toolbar duplication.
@@ -75,6 +68,10 @@ describe("Standard Calendar", () => {
 
         openNewEventModal();
         cy.get("#event-title-input").should("be.visible");
+        // New (unsaved) events offer no Delete
+        cy.get("#eventDeleteBtn").should("have.class", "d-none");
+        cy.get("#eventTypeSelect").siblings(".ts-wrapper").find(".ts-control").should("be.visible");
+        cy.get("#pinnedCalendarsSelect").siblings(".ts-wrapper").find(".ts-control").should("be.visible");
 
         // Save starts disabled with no title. Start/End are pre-filled from
         // the calendar-day click, and PinnedCalendars is optional — only the
@@ -118,27 +115,6 @@ describe("Standard Calendar", () => {
         cy.get("#eventEndDate").should("have.attr", "type", "datetime-local");
     });
 
-    it("Delete button is hidden for new events", () => {
-        cy.visit("event/calendars");
-
-        openNewEventModal();
-        cy.get("#event-title-input").should("be.visible");
-
-        // Delete button should be hidden for new (unsaved) events
-        cy.get("#eventDeleteBtn").should("have.class", "d-none");
-    });
-
-    it("Modal closes on Cancel button click", () => {
-        cy.visit("event/calendars");
-
-        openNewEventModal();
-        cy.get("#event-title-input").should("be.visible");
-
-        // Click Cancel — modal should close and be removed from DOM
-        cy.get("#eventCancelBtn").click();
-        cy.get("#eventEditorModal").should("not.exist");
-    });
-
     it("Modal cleanup removes element and restores body state", () => {
         cy.visit("event/calendars");
 
@@ -154,21 +130,6 @@ describe("Standard Calendar", () => {
         // Body should not retain modal-open class or backdrop
         cy.get("body").should("not.have.class", "modal-open");
         cy.get(".modal-backdrop").should("not.exist");
-    });
-
-    it("TomSelect dropdowns initialize correctly", () => {
-        cy.visit("event/calendars");
-
-        openNewEventModal();
-        cy.get("#event-title-input").should("be.visible");
-
-        // Event type TomSelect should be initialized
-        cy.get("#eventTypeSelect").siblings(".ts-wrapper").should("exist");
-        cy.get("#eventTypeSelect").siblings(".ts-wrapper").find(".ts-control").should("be.visible");
-
-        // Pinned calendars TomSelect should be initialized
-        cy.get("#pinnedCalendarsSelect").siblings(".ts-wrapper").should("exist");
-        cy.get("#pinnedCalendarsSelect").siblings(".ts-wrapper").find(".ts-control").should("be.visible");
     });
 
     /**
@@ -199,6 +160,42 @@ describe("Standard Calendar", () => {
  * admin session instead of the standard one used above.
  */
 describe("Standard Calendar — save (admin-session)", () => {
+    // The events and calendars these tests create through the UI, tracked by
+    // the unique titles they use so after() can look their ids up and remove
+    // them (#9769). The saves happen in the browser, so there is no response
+    // body to read an id out of.
+    const createdEventTitles = [];
+    const createdCalendarNames = [];
+
+    after(() => {
+        if (createdEventTitles.length > 0) {
+            cy.makePrivateAdminAPICall("GET", "/api/events", null, 200).then((resp) => {
+                const ids = (resp.body.Events || [])
+                    .filter((e) => createdEventTitles.includes(e.Title))
+                    .map((e) => e.Id);
+                cy.cleanupEvents(ids);
+            });
+        }
+
+        if (createdCalendarNames.length > 0) {
+            cy.makePrivateAdminAPICall("GET", "/api/calendars", null, 200).then((resp) => {
+                const calendars = Array.isArray(resp.body)
+                    ? resp.body
+                    : resp.body.Calendars || [];
+                calendars
+                    .filter((c) => createdCalendarNames.includes(c.Name))
+                    .forEach((c) => {
+                        cy.makePrivateAdminAPICall(
+                            "DELETE",
+                            `/api/calendars/${c.Id}`,
+                            null,
+                            [200, 404],
+                        );
+                    });
+            });
+        }
+    });
+
     beforeEach(() => {
         // Suppress Bootstrap/FullCalendar's null.focus() race: when the previous
         // test's closeModal() fires refreshAllFullCalendarSources(), FullCalendar
@@ -227,6 +224,7 @@ describe("Standard Calendar — save (admin-session)", () => {
      */
     it("New event saves successfully with a pinned calendar + default Event Type", () => {
         const title = "Default Type Test - " + Cypress._.random(0, 1e6);
+        createdEventTitles.push(title);
         cy.intercept("POST", "**/api/events").as("createEvent");
 
         cy.visit("event/calendars");
@@ -250,6 +248,9 @@ describe("Standard Calendar — save (admin-session)", () => {
         // therefore not stable. Instead, force-click and let the @createEvent
         // intercept be the sole correctness gate: it verifies both the API
         // round-trip and the request body (Type + PinnedCalendars).
+        // Wait for eventTypeSelect TomSelect to finish init before clicking
+        // (same race as the no-calendar test; root CI is slower to init).
+        cy.get("#eventTypeSelect + .ts-wrapper").should("exist");
         cy.get("#eventSaveBtn").click({ force: true });
 
         cy.wait("@createEvent").then((intercepted) => {
@@ -274,6 +275,7 @@ describe("Standard Calendar — save (admin-session)", () => {
      */
     it("New event saves without a pinned calendar (empty PinnedCalendars array)", () => {
         const title = "No Calendar Test - " + Cypress._.random(0, 1e6);
+        createdEventTitles.push(title);
         cy.intercept("POST", "**/api/events").as("createEvent");
 
         cy.visit("event/calendars");
@@ -288,7 +290,12 @@ describe("Standard Calendar — save (admin-session)", () => {
         // Empty-state hint should be visible since no calendar is pinned.
         cy.get("#calendarsEmptyHint").should("be.visible");
 
-        cy.get("#eventSaveBtn").should("not.be.disabled").click();
+        // Wait for TomSelect on eventTypeSelect to finish initializing;
+        // its validate() callback re-disables the save button while
+        // TomSelect is still booting, causing the POST to never fire
+        // in the root (non-subdir) CI environment.
+        cy.get("#eventTypeSelect + .ts-wrapper").should("exist");
+        cy.get("#eventSaveBtn").click({ force: true });
 
         cy.wait("@createEvent").then((intercepted) => {
             expect(intercepted.request.body.PinnedCalendars).to.deep.equal([]);
@@ -311,6 +318,7 @@ describe("Standard Calendar — save (admin-session)", () => {
      */
     it("Additional Information is visible in the event viewer overlay", () => {
         const title = `TextViewTest ${Date.now()}`;
+        createdEventTitles.push(title);
         const descBody = "Service description body";
         const textBody = "Sermon notes body for Easter Sunday";
 
@@ -355,6 +363,8 @@ describe("Standard Calendar — save (admin-session)", () => {
 
     it("Create New Calendar", () => {
         const title = "Calendar: " + new Date().getTime();
+        cy.intercept("POST", "**/api/calendars").as("createCalendar");
+        createdCalendarNames.push(title);
 
         cy.visit("event/calendars");
         cy.contains("Calendar");
@@ -362,14 +372,27 @@ describe("Standard Calendar — save (admin-session)", () => {
         cy.get('[data-bs-target="#calendarSidebar"]').click();
         cy.get("#calendarSidebar").should("be.visible");
         cy.get("#addCalendarBtn").click();
-        cy.get("#calendarName").should("be.visible").click().type(title);
-        cy.get("#ForegroundColor").invoke("val", "#FA8072").trigger("change");
-        cy.get("#BackgroundColor").invoke("val", "#212F3D").trigger("change");
+        cy.get("#calendarName").should("be.visible").invoke("val", title);
+        cy.get("#ForegroundColor").invoke("val", "#fa8072").trigger("change");
+        cy.get("#BackgroundColor").invoke("val", "#212f3d").trigger("change");
 
         cy.get(".modal-footer .btn-primary.float-end").click();
+
+        cy.wait("@createCalendar").then(({ response }) => {
+            expect(response.statusCode).to.eq(200);
+            const id = response.body.Id;
+
+            cy.makePrivateAdminAPICall("GET", `/api/calendars/${id}`, null, 200).as("savedCalendar");
+            cy.makePrivateAdminAPICall("DELETE", `/api/calendars/${id}`, null, 200);
+            cy.get("@savedCalendar")
+                .its("body.Calendars.0")
+                .should("include", { Name: title, ForegroundColor: "fa8072", BackgroundColor: "212f3d" });
+        });
     });
 
     it("InActive and LinkedGroupId flow into the POST /api/events payload", () => {
+        const title = `Modal Advanced ${Date.now()}`;
+        createdEventTitles.push(title);
         cy.intercept("POST", "**/api/events").as("createEvent");
 
         cy.visit("event/calendars");
@@ -379,7 +402,7 @@ describe("Standard Calendar — save (admin-session)", () => {
         // and cause input events to land on the wrong element, leaving event.Title
         // empty and the save button permanently disabled. trigger("input") fires the
         // input event listener that updates event.Title and calls fireValidity().
-        cy.get("#event-title-input").should("be.visible").invoke("val", `Modal Advanced ${Date.now()}`).trigger("input");
+        cy.get("#event-title-input").should("be.visible").invoke("val", title).trigger("input");
         cy.tomSelectByValue("#pinnedCalendarsSelect", "1");
 
         cy.get('[data-bs-target="#eventAdvancedFields"]').click();
@@ -392,11 +415,95 @@ describe("Standard Calendar — save (admin-session)", () => {
             if (nonEmpty) cy.get("#linkedGroupSelect").select(nonEmpty);
         });
 
-        cy.get("#eventSaveBtn").click();
+        // Same TomSelect→validate() race as the first save-path test above;
+        // wait for eventTypeSelect TomSelect init, then force-click.
+        cy.get("#eventTypeSelect + .ts-wrapper").should("exist");
+        cy.get("#eventSaveBtn").click({ force: true });
         cy.wait("@createEvent").then((intercepted) => {
             expect(intercepted.request.body.InActive).to.eq(1);
             expect(intercepted.request.body).to.have.property("LinkedGroupId");
             expect(intercepted.response.statusCode).to.eq(200);
+        });
+    });
+});
+
+/**
+ * The calendar sidebar's three lists (MP5, #9866).
+ *
+ * The `calendars` table has no owner column, so "My Calendars" told staff
+ * something that was never true; the heading now reads "Church Calendars".
+ * Calendars that name an owning ministry (`calendars.ministry_id`) are listed
+ * under their own heading between the church and system lists.
+ *
+ * The fixture is built here rather than seeded. #9869 gave `calendars.ministry_id` a
+ * real foreign key to `volunteer_ministry_vmin`, so a seeded calendar pointing at a
+ * ministry the seed does not contain is no longer a harmless fiction. So this block
+ * creates its own ministry through the API, which gives it its calendar, and deletes
+ * both the same way afterwards.
+ */
+describe("Calendar sidebar — church, ministry and system lists", () => {
+    const MINISTRY_NAME = "CALSIDEBAR Youth Ministry";
+    let ministryId = 0;
+
+    const removeFixture = () =>
+        cy.makePrivateAdminAPICall("GET", "/api/ministries/ministries", null, 200).then((resp) => {
+            for (const ministry of resp.body.ministries.filter((m) => m.name === MINISTRY_NAME)) {
+                cy.makePrivateAdminAPICall("POST", `/api/ministries/ministries/${ministry.id}`, { active: false }, 200);
+                cy.makePrivateAdminAPICall("DELETE", `/api/ministries/ministries/${ministry.id}`, null, 200);
+            }
+        });
+
+    before(() => {
+        removeFixture();
+        cy.makePrivateAdminAPICall(
+            "POST",
+            "/api/ministries/ministries",
+            { name: MINISTRY_NAME, description: "calendar sidebar fixture" },
+            201,
+        ).then((resp) => {
+            ministryId = resp.body.ministry.id;
+        });
+    });
+
+    after(() => {
+        removeFixture();
+    });
+
+    beforeEach(() => cy.setupStandardSession());
+
+    const openSidebar = () => {
+        cy.visit("event/calendars");
+        cy.get('[data-bs-target="#calendarSidebar"]').click();
+        cy.get("#calendarSidebar").should("be.visible");
+    };
+
+    it('The church calendar heading reads "Church Calendars", not "My Calendars"', () => {
+        openSidebar();
+        cy.get("#calendarSidebar").should("contain", "Church Calendars");
+        cy.get("#calendarSidebar").should("not.contain", "My Calendars");
+    });
+
+    it("A calendar with an owning ministry is listed under Ministry Calendars", () => {
+        openSidebar();
+
+        cy.get("#calendarMinistrySection", { timeout: 10000 }).should("not.have.class", "d-none");
+        cy.get("#calendarMinistrySection").should("contain", "Ministry Calendars");
+        cy.get("#calendarMinistryList").should("contain", MINISTRY_NAME);
+
+        // It is not also in the church list.
+        cy.get("#calendarUserList").should("not.contain", MINISTRY_NAME);
+        cy.get("#calendarUserList").should("contain", "Public Calendar");
+    });
+
+    it("GET /api/calendars carries the owning ministry", () => {
+        cy.request("/api/calendars").then((response) => {
+            const calendars = response.body.Calendars;
+            const ministryCalendar = calendars.find((calendar) => calendar.Name === MINISTRY_NAME);
+            expect(ministryCalendar, "the ministry calendar").to.exist;
+            expect(ministryCalendar.MinistryId).to.eq(ministryId);
+
+            const churchCalendar = calendars.find((calendar) => calendar.Name === "Public Calendar");
+            expect(churchCalendar.MinistryId).to.eq(null);
         });
     });
 });

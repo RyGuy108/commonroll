@@ -2,12 +2,17 @@
 
 use ChurchCRM\Authentication\AuthenticationManager;
 use ChurchCRM\dto\PeopleCustomField;
+use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\model\ChurchCRM\FamilyCustomMasterQuery;
 use ChurchCRM\model\ChurchCRM\FamilyCustomQuery;
 use ChurchCRM\model\ChurchCRM\FamilyQuery;
+use ChurchCRM\model\ChurchCRM\Map\PledgeTableMap;
+use ChurchCRM\model\ChurchCRM\PledgeQuery;
 use ChurchCRM\model\ChurchCRM\PropertyQuery;
+use ChurchCRM\Service\CustomFieldService;
 use ChurchCRM\Service\FinancialService;
+use ChurchCRM\Service\PersonSignInService;
 use ChurchCRM\Service\TimelineService;
 use ChurchCRM\Slim\SlimUtils;
 use ChurchCRM\Utils\FiscalYearUtils;
@@ -26,6 +31,14 @@ $app->group('/family', function (RouteCollectorProxy $group): void {
     $group->get('', 'listFamilies');
 });
 
+/**
+ * List families with filtering options (active, inactive, by city/state, geocoded status).
+ *
+ * @param Request $request HTTP request
+ * @param Response $response HTTP response
+ * @param array $args Route arguments
+ * @return Response Rendered family list page
+ */
 function listFamilies(Request $request, Response $response, array $args): Response
 {
     $renderer = new PhpRenderer(__DIR__ . '/../views/');
@@ -113,6 +126,14 @@ function listFamilies(Request $request, Response $response, array $args): Respon
     return $renderer->render($response, 'family-list.php', $pageArgs);
 }
 
+/**
+ * Display a "family not found" error page for an invalid family ID.
+ *
+ * @param Request $request HTTP request
+ * @param Response $response HTTP response
+ * @param array $args Route arguments
+ * @return Response Rendered error page
+ */
 function viewFamilyNotFound(Request $request, Response $response, array $args): Response
 {
     $renderer = new PhpRenderer(__DIR__ . '/../views/');
@@ -126,6 +147,14 @@ function viewFamilyNotFound(Request $request, Response $response, array $args): 
     return $renderer->render($response, 'not-found-view.php', $pageArgs);
 }
 
+/**
+ * Display the family profile page with custom fields, timeline, properties, and finance options.
+ *
+ * @param Request $request HTTP request
+ * @param Response $response HTTP response
+ * @param array $args Route arguments (id = family ID)
+ * @return Response Rendered family profile page or redirect if not found
+ */
 function viewFamily(Request $request, Response $response, array $args): Response
 {
     $renderer = new PhpRenderer(__DIR__ . '/../views/');
@@ -150,9 +179,10 @@ function viewFamily(Request $request, Response $response, array $args): Response
     $appFamilyCustomFields = $rawQry->findOneByFamId($familyId);
 
     $familyCustom = [];
+    $customFieldService = new CustomFieldService();
     if ($appFamilyCustomFields) {
         foreach ($allFamilyCustomFields as $customfield) {
-            if (AuthenticationManager::getCurrentUser()->isEnabledSecurity($customfield->getFieldSecurity())) {
+            if ($customFieldService->canView($customfield->getFieldSecurity())) {
                 $value = $appFamilyCustomFields->getVirtualColumn($customfield->getField());
                 if (!empty($value)) {
                     $item = new PeopleCustomField($customfield, $value);
@@ -175,8 +205,42 @@ function viewFamily(Request $request, Response $response, array $args): Response
         'familyTimeline' => $timelineService->getForFamily($family->getId()),
         'allFamilyProperties' => $allFamilyProperties,
         'familyCustom' => $familyCustom,
-        'currentFY' => FinancialService::formatFiscalYear(FiscalYearUtils::getCurrentFiscalYearId()),
+        'currentFY'           => FinancialService::formatFiscalYear(FiscalYearUtils::getCurrentFiscalYearId()),
+        'currentFYId'          => FiscalYearUtils::getCurrentFiscalYearId(),
+        'familyAvailableFyids' => (function () use ($familyId): array {
+            // Distinct FYID values for this family's pledge/payment history, newest first.
+            // Used to render server-side FY filter pills on the Pledges & Payments card,
+            // which is only ever shown to finance-enabled users — skip the query
+            // entirely for everyone else rather than running it on every family
+            // profile view (one of the most frequently loaded pages) for data
+            // that's never used.
+            if (!AuthenticationManager::getCurrentUser()->isFinanceEnabled()) {
+                return [];
+            }
+            $fyids = PledgeQuery::create()
+                ->filterByFamId($familyId)
+                ->addAsColumn('FyId', PledgeTableMap::COL_PLG_FYID)
+                ->select(['FyId'])
+                ->distinct()
+                ->find()
+                ->toArray();
+            $unique = array_unique(array_map('intval', array_filter($fyids, fn($v) => $v !== null && $v !== 0)));
+            rsort($unique);
+            return $unique;
+        })(),
+        'taxYears' => [],
     ];
+
+    // Sign-in status under each member, for staff who edit records
+    if (AuthenticationManager::getCurrentUser()->isEditRecordsEnabled() && SystemConfig::getBooleanValue('bMemberSignIn')) {
+        $pageArgs['portalSignInStatuses'] = (new PersonSignInService())->statusesFor($family->getPeople());
+    }
+
+    if (AuthenticationManager::getCurrentUser()->isFinanceEnabled()) {
+        $finService = new FinancialService();
+        $maxTaxYears = SystemConfig::getIntValue('iMaxTaxYears');
+        $pageArgs['taxYears'] = $finService->getFamilyPaymentYears($familyId, $maxTaxYears > 0 ? $maxTaxYears : 0);
+    }
 
     return $renderer->render($response, 'family-view.php', $pageArgs);
 }

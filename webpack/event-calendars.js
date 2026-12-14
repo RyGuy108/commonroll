@@ -6,18 +6,18 @@ import formaTheme from "fullcalendar/themes/forma";
 import "fullcalendar/skeleton.css";
 import "fullcalendar/themes/forma/theme.css";
 import "fullcalendar/themes/forma/palettes/blue.css";
+import { alertAction, confirmAction } from "./common/confirm-action";
+import { copyText } from "./common/copy-to-clipboard";
 import { applyFcLocale } from "./common/fc-locale";
+import { escapeHtml } from "./utils/escape-html";
 
 window.moveEventModal = {
-  getButtons: (confirmLabel, confirmClass) => ({
-    cancel: {
-      label: `<i class="fa-solid fa-xmark me-1"></i>${i18next.t("Cancel")}`,
-      className: "btn-secondary",
-    },
-    confirm: {
-      label: `<i class="fa-solid fa-check me-1"></i>${i18next.t(confirmLabel || "Confirm")}`,
-      className: confirmClass || "btn-primary",
-    },
+  getOptions: (confirmLabel) => ({
+    tone: "primary",
+    className: "modal-sm",
+    cancelLabel: `<i class="fa-solid fa-xmark me-1"></i>${i18next.t("Cancel")}`,
+    confirmLabel: `<i class="fa-solid fa-check me-1"></i>${i18next.t(confirmLabel || "Confirm")}`,
+    onCancel: () => window.moveEventModal.revertFunc(),
   }),
   buildMessage: (_eventTitle, fromLabel, fromDate, toLabel, toDate) =>
     '<p class="text-muted mb-3">' +
@@ -44,27 +44,23 @@ window.moveEventModal = {
     "</div>" +
     "</div></div>" +
     "</div>",
-  modalCallBack: (result) => {
-    if (result === true) {
-      const evt = window.moveEventModal.event;
-      // Storage convention: wall-clock-in-sTimeZone (matches all existing
-      // events). FullCalendar's `startStr`/`endStr` already carry the time
-      // in the calendar's configured tz (sTimeZone). Strip any trailing Z
-      // or +HH:MM offset so PHP/Propel stores the wall-clock numbers as-is
-      // and hydrates them back in sTimeZone for display. Using `toISOString()`
-      // here would send UTC and double-shift the time on read.
-      const stripTz = (s) => (typeof s === "string" ? s.replace(/(?:Z|[+-]\d{2}:\d{2})$/, "") : s);
-      window.CRM.APIRequest({
-        method: "POST",
-        path: `events/${evt.id}/time`,
-        data: JSON.stringify({
-          startTime: evt.allDay ? evt.startStr : stripTz(evt.startStr),
-          endTime: evt.end ? stripTz(evt.endStr) : null,
-        }),
-      });
-    } else {
-      window.moveEventModal.revertFunc();
-    }
+  applyMove: () => {
+    const evt = window.moveEventModal.event;
+    // Storage convention: wall-clock-in-sTimeZone (matches all existing
+    // events). FullCalendar's `startStr`/`endStr` already carry the time
+    // in the calendar's configured tz (sTimeZone). Strip any trailing Z
+    // or +HH:MM offset so PHP/Propel stores the wall-clock numbers as-is
+    // and hydrates them back in sTimeZone for display. Using `toISOString()`
+    // here would send UTC and double-shift the time on read.
+    const stripTz = (s) => (typeof s === "string" ? s.replace(/(?:Z|[+-]\d{2}:\d{2})$/, "") : s);
+    window.CRM.APIRequest({
+      method: "POST",
+      path: `events/${evt.id}/time`,
+      data: JSON.stringify({
+        startTime: evt.allDay ? evt.startStr : stripTz(evt.startStr),
+        endTime: evt.end ? stripTz(evt.endStr) : null,
+      }),
+    });
   },
   // Format a FullCalendar event Date for display in the church's wall-clock.
   // FullCalendar uses "marker" Dates: a JS Date whose UTC components encode
@@ -101,13 +97,12 @@ window.moveEventModal = {
     const newStart = event.start ? fmt(event.start) : event.startStr;
     window.moveEventModal.revertFunc = revertFunc;
     window.moveEventModal.event = event;
-    bootbox.confirm({
-      title: `<i class="fa-solid fa-calendar-arrow-up me-2 text-primary"></i>${event.title}`,
-      message: window.moveEventModal.buildMessage(event.title, "From", originalStart, "To", newStart),
-      buttons: window.moveEventModal.getButtons("Move"),
-      callback: window.moveEventModal.modalCallBack,
-      className: "modal-sm",
-    });
+    confirmAction(
+      `<i class="fa-solid fa-calendar-days me-2 text-primary"></i>${escapeHtml(event.title)}`,
+      window.moveEventModal.buildMessage(event.title, "From", originalStart, "To", newStart),
+      window.moveEventModal.applyMove,
+      window.moveEventModal.getOptions("Move"),
+    );
   },
   handleEventResize: (info) => {
     const event = info.event;
@@ -121,13 +116,12 @@ window.moveEventModal = {
     const newEnd = event.end ? fmt(event.end) : event.endStr || event.startStr;
     window.moveEventModal.revertFunc = revertFunc;
     window.moveEventModal.event = event;
-    bootbox.confirm({
-      title: `<i class="fa-solid fa-clock me-2 text-primary"></i>${event.title}`,
-      message: window.moveEventModal.buildMessage(event.title, "Old End", originalEnd, "New End", newEnd),
-      buttons: window.moveEventModal.getButtons("Resize"),
-      callback: window.moveEventModal.modalCallBack,
-      className: "modal-sm",
-    });
+    confirmAction(
+      `<i class="fa-solid fa-clock me-2 text-primary"></i>${escapeHtml(event.title)}`,
+      window.moveEventModal.buildMessage(event.title, "Old End", originalEnd, "New End", newEnd),
+      window.moveEventModal.applyMove,
+      window.moveEventModal.getOptions("Resize"),
+    );
   },
 };
 
@@ -153,39 +147,81 @@ function deleteCalendar() {
   });
 }
 
+/**
+ * Volunteer v2 D25: the church calendar's "Ministries that may add events". The server sends
+ * the ministries only when this user may change the grants, so an empty
+ * list means the field is not shown at all.
+ */
+function grantMinistries() {
+  return window.CRM.calendarJSArgs.grantMinistries || [];
+}
+
+function ministryGrantsFieldHtml() {
+  return (
+    '<select id="calendarMinistryGrants" class="form-select" multiple></select>' +
+    '<div class="form-text">' +
+    i18next.t("Their coordinators may pin their ministry's events to this calendar without Add Events permission.") +
+    "</div>"
+  );
+}
+
+/**
+ * Fill the field once it is in the DOM: active ministries, plus any inactive one the calendar
+ * is already opened to, so a save never drops a grant the administrator could not see.
+ */
+function initMinistryGrantsField(grantedMinistries) {
+  const select = document.getElementById("calendarMinistryGrants");
+  if (!select) return;
+
+  const grantedIds = grantedMinistries.map((m) => Number(m.id));
+  for (const ministry of grantMinistries()) {
+    const granted = grantedIds.includes(Number(ministry.id));
+    if (!ministry.active && !granted) continue;
+    const option = document.createElement("option");
+    option.value = String(ministry.id);
+    option.textContent = ministry.active ? ministry.name : `${ministry.name} (${i18next.t("Inactive")})`;
+    option.selected = granted;
+    select.appendChild(option);
+  }
+
+  if (window.TomSelect) {
+    new window.TomSelect(select, {
+      plugins: ["remove_button"],
+      placeholder: i18next.t("Select ministries..."),
+    });
+  }
+}
+
+function selectedMinistryGrants() {
+  const select = document.getElementById("calendarMinistryGrants");
+  return select ? Array.from(select.selectedOptions).map((option) => Number(option.value)) : [];
+}
+
+function saveMinistryGrants(calendarId, ministryIds) {
+  return window.CRM.APIRequest({
+    method: "PUT",
+    path: `calendars/${calendarId}/ministries`,
+    data: JSON.stringify({ ministryIds }),
+  });
+}
+
+function calendarTakesMinistryGrants(calendar) {
+  return (calendar.MinistryId === null || calendar.MinistryId === undefined) && grantMinistries().length > 0;
+}
+
 window.calendarPropertiesModal = {
   _copyToClipboard: (text) => {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-      navigator.clipboard
-        .writeText(text)
-        .then(() => {
-          // brief visual feedback handled by btn animation
-        })
-        .catch(() => {
-          // Fallback to old method if clipboard API fails
-          const fallbackTextarea = document.createElement("textarea");
-          fallbackTextarea.value = text;
-          fallbackTextarea.setAttribute("readonly", "");
-          fallbackTextarea.style.position = "absolute";
-          fallbackTextarea.style.left = "-9999px";
-          document.body.appendChild(fallbackTextarea);
-          try {
-            fallbackTextarea.select();
-            document.execCommand("copy");
-            document.body.removeChild(fallbackTextarea);
-          } catch (_e) {
-            document.body.removeChild(fallbackTextarea);
-            if (typeof bootbox !== "undefined") {
-              bootbox.alert(i18next.t("Unable to copy to clipboard. Please copy the URL manually."));
-            }
-          }
+    // Shared helper (#11458): Clipboard API with the execCommand fallback for
+    // plain-HTTP contexts. Success feedback is the button's own check-icon
+    // animation at the call site; only a total failure gets a toast.
+    copyText(text).then((copied) => {
+      if (!copied) {
+        window.CRM.notify(i18next.t("Unable to copy to clipboard. Please copy the URL manually."), {
+          type: "danger",
+          delay: 6000,
         });
-    } else {
-      // Fallback for non-secure contexts
-      if (typeof bootbox !== "undefined") {
-        bootbox.alert(i18next.t("Clipboard API not available. Please copy the URL manually."));
       }
-    }
+    });
   },
   getBootboxContent: (calendar) => {
     let HTMLURL = "";
@@ -232,7 +268,7 @@ window.calendarPropertiesModal = {
 
     const colorSwatch = (hex) =>
       '<span class="d-inline-flex align-items-center gap-2">' +
-      '<span style="display:inline-block;width:1.25rem;height:1.25rem;border-radius:4px;border:1px solid var(--tblr-border-color);background:#' +
+      '<span class="calendar-color-swatch" style="background:#' +
       hex +
       '"></span>' +
       "<code>#" +
@@ -295,6 +331,14 @@ window.calendarPropertiesModal = {
       "</div>" +
       "</div>" +
       "</div>" +
+      (calendarTakesMinistryGrants(calendar)
+        ? '<div class="mt-3 d-none" id="calendarMinistryGrantsField">' +
+          '<label class="form-label text-muted small mb-1" for="calendarMinistryGrants">' +
+          i18next.t("Ministries that may add events") +
+          "</label>" +
+          ministryGrantsFieldHtml() +
+          "</div>"
+        : "") +
       "</form>";
 
     const $object = $("<div/>").html(frm_str).contents();
@@ -317,12 +361,19 @@ window.calendarPropertiesModal = {
 
     return $object;
   },
-  getButtons: () => {
+  getButtons: (calendar) => {
     const buttons = [];
     buttons.push({
       label: i18next.t("Cancel"),
       className: "btn btn-secondary float-end",
     });
+    if (calendarTakesMinistryGrants(calendar)) {
+      buttons.push({
+        label: i18next.t("Save"),
+        className: "btn btn-primary float-end",
+        callback: window.calendarPropertiesModal.saveMinistryGrants,
+      });
+    }
     if (window.CRM.calendarJSArgs.isModifiable) {
       buttons.push({
         label: i18next.t("Delete Calendar"),
@@ -332,6 +383,23 @@ window.calendarPropertiesModal = {
     }
     return buttons;
   },
+  loadMinistryGrants: (calendar) => {
+    if (!calendarTakesMinistryGrants(calendar)) return;
+    window.CRM.APIRequest({
+      method: "GET",
+      path: `calendars/${calendar.Id}/ministries`,
+    }).done((data) => {
+      initMinistryGrantsField(data.ministries || []);
+      $("#calendarMinistryGrantsField").removeClass("d-none");
+    });
+  },
+  saveMinistryGrants: () => {
+    saveMinistryGrants(window.calendarPropertiesModal.calendar.Id, selectedMinistryGrants()).done(() => {
+      window.CRM.notify(i18next.t("Calendar saved"), { type: "success" });
+      window.calendarPropertiesModal.modal.modal("hide");
+    });
+    return false;
+  },
   show: (calendar) => {
     window.calendarPropertiesModal.calendar = calendar;
     const bootboxmessage = window.calendarPropertiesModal.getBootboxContent(calendar);
@@ -339,13 +407,14 @@ window.calendarPropertiesModal = {
       title: escapeHtml(getLocalizedCalendarName(calendar.Name)),
       message: bootboxmessage,
       show: true,
-      buttons: window.calendarPropertiesModal.getButtons(),
+      buttons: window.calendarPropertiesModal.getButtons(calendar),
       onEscape: () => {
         window.calendarPropertiesModal.modal.modal("hide");
       },
     });
     $("#NewAccessToken").click(window.calendarPropertiesModal.newAccessToken);
     $("#DeleteAccessToken").click(window.calendarPropertiesModal.deleteAccessToken);
+    window.calendarPropertiesModal.loadMinistryGrants(calendar);
   },
   newAccessToken: () => {
     window.CRM.APIRequest({
@@ -358,6 +427,7 @@ window.calendarPropertiesModal = {
       $body.append(closeBtn);
       $("#NewAccessToken").click(window.calendarPropertiesModal.newAccessToken);
       $("#DeleteAccessToken").click(window.calendarPropertiesModal.deleteAccessToken);
+      window.calendarPropertiesModal.loadMinistryGrants(newcalendar);
       closeBtn.on("click", () => {
         window.calendarPropertiesModal.modal.modal("hide");
       });
@@ -370,7 +440,23 @@ window.calendarPropertiesModal = {
         }
       }
 
-      bootbox.alert(i18next.t("A Calendar access token has been generated and saved."));
+      const createdMessage = i18next.t("A Calendar access token has been generated and saved.");
+      if (!window.CRM.calendarJSArgs.bEnableExternalCalendarAPI) {
+        // The page normally shows this warning only on initial load. A newly
+        // generated token should show it immediately, without a page refresh.
+        const $warning = $("#calendarApiWarning").removeClass("d-none");
+        const warningMessage = $warning.find("p").text().trim();
+        if (warningMessage) {
+          alertAction(
+            "",
+            `${escapeHtml(createdMessage)}<p class="mt-2 text-warning">${escapeHtml(warningMessage)}</p>`,
+          );
+        } else {
+          window.CRM.notify(createdMessage, { type: "success", delay: 6000 });
+        }
+      } else {
+        window.CRM.notify(createdMessage, { type: "success", delay: 6000 });
+      }
       window.calendarPropertiesModal.calendar = newcalendar;
     });
   },
@@ -405,7 +491,7 @@ window.calendarPropertiesModal = {
 function fieldError(inputField) {
   let p = $(inputField).parent().find("p .form-field-error");
   if (p.length === 0) {
-    p = $("<p class='form-field-error'>");
+    p = $("<p class='text-danger form-field-error'>");
     $(inputField).parent().append(p);
   }
   $(p).text(i18next.t("Invalid Entry"));
@@ -443,6 +529,16 @@ window.newCalendarModal = {
       '" />' +
       "</td>" +
       "</tr>" +
+      (grantMinistries().some((ministry) => ministry.active)
+        ? '<tr id="calendarMinistryGrantsField">' +
+          "<td>" +
+          i18next.t("Ministries that may add events") +
+          ":</td>" +
+          '<td colspan="3">' +
+          ministryGrantsFieldHtml() +
+          "</td>" +
+          "</tr>"
+        : "") +
       "</table>" +
       "</form>";
     const object = $("<div/>").html(frm_str).contents();
@@ -478,15 +574,22 @@ window.newCalendarModal = {
     }
     const newCalendar = {
       Name: $("#calendarName").val(),
-      ForegroundColor: $("#ForegroundColor").val().replace(/^#/, ""),
-      BackgroundColor: $("#BackgroundColor").val().replace(/^#/, ""),
+      ForegroundColor: $("#ForegroundColor").val(),
+      BackgroundColor: $("#BackgroundColor").val(),
     };
+    const ministryIds = selectedMinistryGrants();
     window.CRM.APIRequest({
       method: "POST",
       path: "calendars",
       data: JSON.stringify(newCalendar),
-    }).done(() => {
-      initializeFilterSettings();
+    }).done((calendar) => {
+      if (ministryIds.length === 0) {
+        initializeFilterSettings();
+        return;
+      }
+      saveMinistryGrants(calendar.Id, ministryIds).always(() => {
+        initializeFilterSettings();
+      });
     });
   },
   show: () => {
@@ -500,6 +603,7 @@ window.newCalendarModal = {
         window.calendarPropertiesModal.modal.modal("hide");
       },
     });
+    initMinistryGrantsField([]);
   },
 };
 
@@ -551,6 +655,12 @@ function initializeCalendar() {
     locale: window.CRM.lang || "en",
     timeZone: window.CRM.calendarJSArgs.sTimeZone || "local",
     now: churchNow,
+    initialView: window.innerWidth < 768 ? "listMonth" : "dayGridMonth",
+    buttonClass: (button) => {
+      if (button.isIconOnly) return "btn btn-sm btn-icon btn-ghost-secondary";
+      if (button.buttonGroup) return `btn btn-sm ${button.isSelected ? "btn-primary" : "btn-ghost-secondary"}`;
+      return "btn btn-sm btn-outline-secondary";
+    },
     headerToolbar: window.innerWidth < 768 ? mobileHeaderToolbar : desktopHeaderToolbar,
     footerToolbar: window.innerWidth < 768 ? mobileFooterToolbar : false,
     contentHeight: "auto",
@@ -568,7 +678,9 @@ function initializeCalendar() {
       jsEvent.preventDefault();
 
       if (eventData.url !== "null") {
-        window.open(eventData.url);
+        if (/^https?:$/.test(new URL(eventData.url, window.location.href).protocol)) {
+          window.open(eventData.url, "_blank", "noopener,noreferrer");
+        }
       } else if (eventData.editable || eventData.startEditable || eventData.durationEditable) {
         window.showEventForm(eventData);
       } else {
@@ -581,15 +693,19 @@ function initializeCalendar() {
         window.CRM.notify(parts.join(" · "), { type: "info", delay: 10000, close: true });
       }
     },
+    eventContent: (info) => pinnedEventContent(info),
     eventDidMount: (info) => {
-      // Long event titles get clipped by FullCalendar's default
-      // `overflow:hidden;text-overflow:ellipsis` styling on month-grid events.
-      // Set the native HTML `title` attribute so hovering reveals the full
-      // text via a browser tooltip — no JS dependency, accessible by default.
-      // Closes #8792.
-      if (info.event.title) {
+      const pins = info.event.extendedProps.pinnedCalendars;
+      const names = Array.isArray(pins) ? pins.map((pin) => pin.name).filter(Boolean) : [];
+      if (info.event.title && names.length > 1) {
+        info.el.setAttribute("title", `${info.event.title} (${names.join(", ")})`);
+      } else if (info.event.title) {
         info.el.setAttribute("title", info.event.title);
       }
+    },
+    eventsSet: () => {
+      // After this render, so setProp/setExtendedProp are not called mid-render.
+      schedulePinCollapse();
     },
     loading: (isLoading) => {
       window.CRM.isCalendarLoading = isLoading;
@@ -597,16 +713,24 @@ function initializeCalendar() {
   });
 
   // FullCalendar v7 removed the windowResize option. Replicate the debounced
-  // resize behaviour with a native event listener. Clean up the old handler
+  // resize behavior with a native event listener. Clean up the old handler
   // when initializeCalendar() is called again (e.g. after locale reload).
   if (window.CRM._calendarResizeHandler) {
     window.removeEventListener("resize", window.CRM._calendarResizeHandler);
   }
-  let _resizeTimer;
+  let resizeTimer;
+  let lastMobile = window.innerWidth < 768;
   window.CRM._calendarResizeHandler = () => {
-    clearTimeout(_resizeTimer);
-    _resizeTimer = setTimeout(() => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
       const nowMobile = window.innerWidth < 768;
+      // setOption forces a FullCalendar relayout. Calling it when the
+      // breakpoint did not change is what leaves ResizeObserver notifications
+      // undelivered in the same frame.
+      if (nowMobile === lastMobile) {
+        return;
+      }
+      lastMobile = nowMobile;
       window.CRM.fullcalendar.setOption("headerToolbar", nowMobile ? mobileHeaderToolbar : desktopHeaderToolbar);
       window.CRM.fullcalendar.setOption("footerToolbar", nowMobile ? mobileFooterToolbar : false);
     }, 200);
@@ -633,19 +757,6 @@ function GetCalendarURL(calendarType, calendarID) {
  */
 function GetCalendarSourceId(calendarType, calendarID) {
   return `${calendarType}-${calendarID}`;
-}
-
-/**
- * Escape a string for safe insertion into HTML context.
- * Mirrors the same utility in event-form.js / system-settings-panel.js.
- */
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
 }
 
 /**
@@ -684,7 +795,7 @@ function getCalendarFilterElement(calendar, type) {
     sourceId +
     '">' +
     '<div class="d-flex align-items-center">' +
-    '<span class="d-inline-block rounded-circle flex-shrink-0 me-2" style="width:12px;height:12px;background-color:#' +
+    '<span class="d-inline-block rounded-circle flex-shrink-0 me-2 calendar-dot" style="background-color:#' +
     calendar.BackgroundColor +
     '"></span>' +
     '<div class="flex-fill">' +
@@ -722,6 +833,129 @@ function getCalendarFilterElement(calendar, type) {
     "</div>";
 
   return html;
+}
+
+/**
+ * One chip per event on the staff calendar.
+ *
+ * Each visible user calendar is its own event source, and an event pinned to
+ * two of them is the same row twice. System calendars (birthdays, unpinned
+ * events) reuse numeric ids from other tables, so they stay in their own
+ * groups and are never folded into a church event.
+ */
+function pinnedEventGroupKey(event) {
+  const sourceId = event.source && event.source.id ? String(event.source.id) : "";
+  if (sourceId.startsWith("user-")) {
+    return `user-event-${event.id}`;
+  }
+  return `${sourceId}-${event.id}`;
+}
+
+function calendarPinFromEvent(event) {
+  const props = event.extendedProps || {};
+  return {
+    id: props.calendarId,
+    name: getLocalizedCalendarName(props.calendarName || ""),
+    color: props.calendarColor || event.backgroundColor || "#206bc4",
+  };
+}
+
+// One follow-up scan covers every setProp eventsSet fires during a collapse.
+let pinCollapseScheduled = false;
+let pinCollapseAgain = false;
+
+function schedulePinCollapse() {
+  if (pinCollapseScheduled) {
+    pinCollapseAgain = true;
+    return;
+  }
+  pinCollapseScheduled = true;
+  queueMicrotask(() => {
+    pinCollapseAgain = false;
+    collapsePinnedCalendarEvents();
+    pinCollapseScheduled = false;
+    if (pinCollapseAgain) {
+      schedulePinCollapse();
+    }
+  });
+}
+
+function collapsePinnedCalendarEvents() {
+  const calendar = window.CRM.fullcalendar;
+  if (!calendar) {
+    return;
+  }
+
+  const groups = new Map();
+  for (const event of calendar.getEvents()) {
+    const key = pinnedEventGroupKey(event);
+    const group = groups.get(key);
+    if (group) {
+      group.push(event);
+    } else {
+      groups.set(key, [event]);
+    }
+  }
+
+  for (const group of groups.values()) {
+    const pins = [];
+    const seen = new Set();
+    for (const event of group) {
+      const pin = calendarPinFromEvent(event);
+      const pinKey = String(pin.id ?? "");
+      if (pinKey === "" || seen.has(pinKey)) {
+        continue;
+      }
+      seen.add(pinKey);
+      pins.push(pin);
+    }
+
+    const keep = group[0];
+    const current = JSON.stringify(keep.extendedProps.pinnedCalendars || []);
+    if (current !== JSON.stringify(pins)) {
+      keep.setExtendedProp("pinnedCalendars", pins);
+    }
+    if (keep.display === "none") {
+      keep.setProp("display", "auto");
+    }
+    for (let i = 1; i < group.length; i++) {
+      if (group[i].display !== "none") {
+        group[i].setProp("display", "none");
+      }
+    }
+  }
+}
+
+function pinnedEventContent(info) {
+  const pins = info.event.extendedProps.pinnedCalendars;
+  const named = Array.isArray(pins) ? pins.filter((pin) => pin.name) : [];
+  if (named.length < 2) {
+    return true;
+  }
+
+  const nodes = [];
+  if (info.timeText) {
+    const time = document.createElement("span");
+    time.className = "fc-event-time";
+    time.textContent = info.timeText;
+    nodes.push(time);
+  }
+  const title = document.createElement("span");
+  title.className = "fc-event-title";
+  title.textContent = info.event.title;
+  nodes.push(title);
+
+  const marks = document.createElement("span");
+  marks.className = "crm-cal-pin-marks";
+  for (const pin of named) {
+    const dot = document.createElement("span");
+    dot.className = "crm-cal-pin-mark";
+    dot.style.backgroundColor = pin.color;
+    dot.title = pin.name;
+    marks.appendChild(dot);
+  }
+  nodes.push(marks);
+  return { domNodes: nodes };
 }
 
 /**
@@ -780,7 +1014,8 @@ function registerCalendarSelectionEvents() {
       if (calendar && typeof calendar.AccessToken !== "undefined") {
         window.calendarPropertiesModal.show(calendar);
       } else {
-        bootbox.alert(
+        alertAction(
+          "",
           i18next.t(
             "Calendar properties could not be loaded. This calendar may be missing an access token or is not configured correctly.",
           ),
@@ -818,6 +1053,13 @@ function registerCalendarSelectionEvents() {
   });
 }
 
+/**
+ * Draw the two lists of `calendars` rows: church calendars, and the ministry
+ * calendars that name an owning ministry (`MinistryId`, #9866). A ministry
+ * calendar behaves exactly like a church one — same source, same switch, same
+ * Focus and properties actions — it is only listed under its own heading, and
+ * the heading stays hidden when no calendar has a ministry.
+ */
 function showAllUserCalendars() {
   window.CRM.APIRequest({
     method: "GET",
@@ -825,10 +1067,20 @@ function showAllUserCalendars() {
     suppressErrorDialog: true,
   }).done((calendars) => {
     $("#calendarUserList").empty();
+    $("#calendarMinistryList").empty();
+    let ministryCount = 0;
+
     $.each(calendars.Calendars, (_idx, calendar) => {
-      $("#calendarUserList").append(getCalendarFilterElement(calendar, "user"));
+      const isMinistryCalendar = calendar.MinistryId !== null && calendar.MinistryId !== undefined;
+      const list = isMinistryCalendar ? "#calendarMinistryList" : "#calendarUserList";
+      if (isMinistryCalendar) {
+        ministryCount += 1;
+      }
+      $(list).append(getCalendarFilterElement(calendar, "user"));
       addCalendarEventSource("user", calendar.Id);
     });
+
+    $("#calendarMinistrySection").toggleClass("d-none", ministryCount === 0);
   });
 }
 
@@ -882,15 +1134,4 @@ document.addEventListener("DOMContentLoaded", () => {
     await applyFcLocale(window.CRM.fullcalendar);
     window.CRM.fullcalendar.render();
   });
-
-  // Initialize the system settings panel for admins (config provided inline by view)
-  if (window.CRM.calendarSettingsPanel && window.CRM.settingsPanel) {
-    const cfg = window.CRM.calendarSettingsPanel;
-    window.CRM.settingsPanel.init({
-      ...cfg,
-      onSave: () => {
-        setTimeout(() => window.location.reload(), 1500);
-      },
-    });
-  }
 });
