@@ -9,6 +9,8 @@ const VIEWPORTS = [
     [768, 1024],
     [1440, 900],
 ];
+// cypress-axe's default path to axe-core resolves outside the repo in CI, so name it from the project root.
+const AXE = { axeCorePath: "node_modules/axe-core/axe.min.js" };
 const WCAG_AA = { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] } };
 
 const setPluginActive = (active) =>
@@ -26,7 +28,7 @@ const checkPage = (path, ready) => {
         cy.viewport(width, height);
         cy.visit(path);
         cy.get(ready).should("be.visible");
-        cy.injectAxe();
+        cy.injectAxe(AXE);
         cy.checkA11y(null, WCAG_AA, logViolations);
     });
 };
