@@ -13,7 +13,7 @@ describe("Email Pages", () => {
 
     it("People Without Emails lists people and filters them by age", () => {
         cy.visit("people/email/missing");
-        cy.contains("h2", "People Without Emails").should("exist");
+        cy.contains("h1.page-title", "People Without Emails").should("exist");
         cy.contains("People with no personal or work email on record").should("exist");
         cy.get(".breadcrumb").within(() => {
             cy.contains("Email").should("exist");

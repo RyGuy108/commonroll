@@ -104,7 +104,7 @@ window.CRM.VerifyThenLoadAPIContent = (url) => {
       notice.className = "alert alert-danger";
       notice.setAttribute("role", "alert");
       notice.textContent = msg;
-      (document.getElementById("main-content") || document.body).prepend(notice);
+      (document.querySelector("#main-content .page-body > .container-xl") || document.body).prepend(notice);
     }
   };
 

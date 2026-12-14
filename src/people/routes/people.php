@@ -276,6 +276,9 @@ function listPeople(Request $request, Response $response, array $args): Response
             [gettext('People'), '/people/dashboard'],
             [gettext('Person Listing')],
         ]),
+        'sPageHeaderButtons'              => PageHeader::buttons([
+            ['label' => gettext('Add New Person'), 'url' => '/PersonEditor.php', 'icon' => 'fa-user-plus', 'adminOnly' => false, 'addRecords' => true, 'class' => 'btn-primary'],
+        ]),
         'members'                         => $members,
         'personActiveStatus'              => $personActiveStatus,
         'filterByClsId'                   => $filterByClsId,

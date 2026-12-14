@@ -5,7 +5,7 @@ describe("Standard User Settings Page", () => {
 
     it("Loads settings page with all tabs", () => {
         cy.visit("/account");
-        cy.get("h2.page-title").contains("Settings");
+        cy.get("h1.page-title").contains("Settings");
 
         cy.get('#settingsNav a[href="#tab-account"]').should("be.visible");
         cy.get('#settingsNav a[href="#tab-appearance"]').should("be.visible");

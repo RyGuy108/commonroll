@@ -40,7 +40,7 @@ describe("Family view with no financial data", () => {
 
     const assertFamilyView = (familyId, address) => {
         cy.visit(`/people/family/${familyId}`);
-        cy.get("h2.page-title").should("contain.text", familyName);
+        cy.get("h1.page-title").should("contain.text", familyName);
         cy.get("#family-profile-header").should("be.visible");
         cy.get("#family-address-card").should("contain.text", address);
     };

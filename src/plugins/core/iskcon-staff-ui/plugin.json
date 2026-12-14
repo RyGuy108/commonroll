@@ -1,0 +1,16 @@
+{
+  "id": "iskcon-staff-ui",
+  "name": "ISKCON Staff UI",
+  "description": "Temple colours, clearer focus and form outlines, and a shorter sidebar for staff pages.",
+  "version": "1.0.0",
+  "author": "ISKCON of Round Rock",
+  "authorUrl": null,
+  "type": "core",
+  "minimumCRMVersion": "7.8.0",
+  "mainClass": "ChurchCRM\\Plugins\\IskconStaffUi\\IskconStaffUiPlugin",
+  "dependencies": [],
+  "settingsUrl": null,
+  "settings": [],
+  "menuItems": [],
+  "hooks": ["menu.building"]
+}

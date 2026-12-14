@@ -143,7 +143,7 @@ setup('demo-data-import', async ({ page }, testInfo) => {
   await page.waitForURL(/\/people\/dashboard$/, { timeout: 120000 });
   // The unified dashboard renders several h2s (page title, Insights, ...);
   // a bare 'h2' locator is a strict-mode violation now. Wait on the title.
-  await page.locator('h2.page-title').waitFor({ state: 'visible', timeout: 15000 });
+  await page.locator('h1.page-title').waitFor({ state: 'visible', timeout: 15000 });
   await settle(page, 600);
 
   await captureScreen(page, testInfo, {

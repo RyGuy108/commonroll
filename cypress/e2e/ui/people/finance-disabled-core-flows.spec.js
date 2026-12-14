@@ -49,14 +49,14 @@ const walkCoreFlows = (familyName, street, updatedStreet) => {
         createdFamilyIds.push(familyId);
 
         cy.visit(`/people/family/${familyId}`);
-        cy.get("h2.page-title").should("contain.text", familyName);
+        cy.get("h1.page-title").should("contain.text", familyName);
         cy.get("#family-profile-header").should("be.visible");
         cy.get("#family-address-card").should("contain.text", street);
         cy.get("#nav-item-giving").should("not.exist");
         cy.get("#family-giving-summary").should("not.exist");
         cy.contains("a", "Nora").click();
         cy.location("pathname").should("match", /\/people\/view\/\d+$/);
-        cy.get("h2.page-title").should("contain.text", "Nora");
+        cy.get("h1.page-title").should("contain.text", "Nora");
         cy.get("#nav-item-giving").should("not.exist");
         cy.get("#nav-item-groups").should("be.visible");
 
@@ -76,7 +76,7 @@ const walkCoreFlows = (familyName, street, updatedStreet) => {
         postEditorForm({ Address1: updatedStreet }).its("status").should("eq", 302);
 
         cy.visit(`/people/family/${familyId}`);
-        cy.get("h2.page-title").should("contain.text", familyName);
+        cy.get("h1.page-title").should("contain.text", familyName);
         cy.get("#family-address-card").should("contain.text", updatedStreet);
         cy.get("#nav-item-giving").should("not.exist");
     });

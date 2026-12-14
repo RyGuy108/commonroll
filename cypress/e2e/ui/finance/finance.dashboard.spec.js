@@ -5,7 +5,7 @@ describe("Finance Dashboard access", () => {
         cy.setupFinanceOnlySession();
 
         cy.visit("/finance/");
-        cy.get("h2.page-title").should("contain", "Finance Dashboard");
+        cy.get("h1.page-title").should("contain", "Finance Dashboard");
 
         cy.visit("/finance/funds");
         cy.contains("Donation Funds");
@@ -15,7 +15,7 @@ describe("Finance Dashboard access", () => {
         cy.setupStandardSession();
 
         cy.visit("/finance/");
-        cy.get("h2.page-title").should("contain", "Finance Dashboard");
+        cy.get("h1.page-title").should("contain", "Finance Dashboard");
     });
 });
 

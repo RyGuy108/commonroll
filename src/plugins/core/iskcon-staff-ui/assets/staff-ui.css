@@ -1,0 +1,158 @@
+/*
+ * ISKCON of Round Rock staff theme.
+ * Light mode only: dark mode keeps the stock ChurchCRM palette. A staff member's own primary colour
+ * (Settings > Appearance) still wins over the temple maroon.
+ * Text pairs meet WCAG AA (4.5:1) and control outlines meet 3:1 against their surfaces.
+ */
+
+:root:not([data-bs-theme="dark"]) {
+  --iskcon-page: #f6f3ee;
+  --iskcon-raised: #fffdfa;
+  --iskcon-sunken: #eee9e1;
+  --iskcon-ink: #231f1c;
+  --iskcon-ink-muted: #5c534a;
+  --iskcon-accent: #7b1e2b;
+  --iskcon-accent-hover: #5e1520;
+  --iskcon-accent-soft: #f3e4e5;
+  --iskcon-control-border: #8a7f73;
+  --iskcon-rule: #dcd4c8;
+
+  --tblr-body-bg: var(--iskcon-page);
+  --tblr-bg-surface: var(--iskcon-raised);
+  --tblr-bg-surface-primary: var(--iskcon-raised);
+  --tblr-bg-surface-secondary: var(--iskcon-sunken);
+  --tblr-bg-forms: var(--iskcon-raised);
+  --tblr-emphasis-color: var(--iskcon-ink);
+  --tblr-heading-color: var(--iskcon-ink);
+  --tblr-secondary-color: var(--iskcon-ink-muted);
+  --tblr-border-color: var(--iskcon-rule);
+  --tblr-border-color-translucent: rgba(35, 31, 28, 0.14);
+  --tblr-shadow-card: 0 1px 2px rgba(35, 31, 28, 0.06);
+}
+
+:root:not([data-bs-theme="dark"]):not([data-bs-theme-primary]) {
+  --tblr-primary: var(--iskcon-accent);
+  --tblr-primary-rgb: 123, 30, 43;
+  --tblr-primary-lt: var(--iskcon-accent-soft);
+  --tblr-primary-lt-rgb: 243, 228, 229;
+  --tblr-link-color: var(--iskcon-accent);
+  --tblr-link-color-rgb: 123, 30, 43;
+  --tblr-link-hover-color: var(--iskcon-accent-hover);
+  --tblr-link-hover-color-rgb: 94, 21, 32;
+  --tblr-focus-ring-color: rgba(123, 30, 43, 0.35);
+}
+
+/* Focus: one visible ring everywhere, never only a colour change. */
+:root:not([data-bs-theme="dark"]) :focus-visible {
+  outline: 2px solid var(--tblr-primary);
+  outline-offset: 2px;
+}
+
+/* Surfaces */
+:root:not([data-bs-theme="dark"]) body,
+:root:not([data-bs-theme="dark"]) .page,
+:root:not([data-bs-theme="dark"]) .page-wrapper {
+  background-color: var(--iskcon-page);
+}
+
+:root:not([data-bs-theme="dark"]) #topbar,
+:root:not([data-bs-theme="dark"]) #sidebar {
+  background-color: var(--iskcon-raised);
+  border-color: var(--iskcon-rule);
+}
+
+:root:not([data-bs-theme="dark"]) .card {
+  border-color: var(--iskcon-rule);
+}
+
+:root:not([data-bs-theme="dark"]) .card-header {
+  background-color: transparent;
+}
+
+/* Page header: the title is the page's one h1. */
+.page-header .page-title {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+/* Buttons: primary actions are charcoal; maroon is kept for links, the current page and focus. */
+:root:not([data-bs-theme="dark"]) .btn-primary {
+  --tblr-btn-bg: var(--iskcon-ink);
+  --tblr-btn-border-color: var(--iskcon-ink);
+  --tblr-btn-color: #fff;
+  --tblr-btn-hover-bg: #3a332e;
+  --tblr-btn-hover-border-color: #3a332e;
+  --tblr-btn-hover-color: #fff;
+  --tblr-btn-active-bg: #000;
+  --tblr-btn-active-border-color: #000;
+  --tblr-btn-active-color: #fff;
+}
+
+:root:not([data-bs-theme="dark"]) .btn-outline-secondary,
+:root:not([data-bs-theme="dark"]) .btn-secondary {
+  --tblr-btn-bg: var(--iskcon-raised);
+  --tblr-btn-color: var(--iskcon-ink);
+  --tblr-btn-border-color: var(--iskcon-control-border);
+  --tblr-btn-hover-bg: var(--iskcon-sunken);
+  --tblr-btn-hover-color: var(--iskcon-ink);
+  --tblr-btn-hover-border-color: var(--iskcon-ink-muted);
+  --tblr-btn-active-bg: var(--iskcon-sunken);
+  --tblr-btn-active-color: var(--iskcon-ink);
+}
+
+/* Form controls: a 3:1 outline so empty fields are visible. */
+:root:not([data-bs-theme="dark"]) .form-control,
+:root:not([data-bs-theme="dark"]) .form-select,
+:root:not([data-bs-theme="dark"]) .ts-wrapper .ts-control,
+:root:not([data-bs-theme="dark"]) .dt-container .dt-search input,
+:root:not([data-bs-theme="dark"]) .dt-container .dt-length select {
+  border-color: var(--iskcon-control-border);
+  background-color: var(--iskcon-raised);
+}
+
+:root:not([data-bs-theme="dark"]) .form-check-input:not(:checked) {
+  border-color: var(--iskcon-control-border);
+}
+
+:root:not([data-bs-theme="dark"]) .form-control::placeholder {
+  color: var(--iskcon-ink-muted);
+  opacity: 1;
+}
+
+/* Sidebar: the current page is marked by colour, weight and a bar. */
+:root:not([data-bs-theme="dark"]) .navbar-vertical .nav-link,
+:root:not([data-bs-theme="dark"]) .navbar-vertical .dropdown-item {
+  color: var(--iskcon-ink);
+}
+
+:root:not([data-bs-theme="dark"]) .navbar-vertical .nav-item.active > .nav-link,
+:root:not([data-bs-theme="dark"]) .navbar-vertical .nav-link.active,
+:root:not([data-bs-theme="dark"]) .navbar-vertical .dropdown-item.active {
+  background-color: var(--tblr-primary-lt);
+  color: var(--tblr-primary);
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--tblr-primary);
+}
+
+[dir="rtl"] .navbar-vertical .nav-item.active > .nav-link,
+[dir="rtl"] .navbar-vertical .nav-link.active,
+[dir="rtl"] .navbar-vertical .dropdown-item.active {
+  box-shadow: inset -3px 0 0 var(--tblr-primary);
+}
+
+/* Tables */
+:root:not([data-bs-theme="dark"]) .table thead th {
+  color: var(--iskcon-ink-muted);
+  background-color: var(--iskcon-raised);
+}
+
+:root:not([data-bs-theme="dark"]) .table-hover > tbody > tr:hover > * {
+  --tblr-table-bg-state: var(--iskcon-sunken);
+}
+
+/* Floating add buttons: Add person and Add family live in page headers and the People menu. */
+#fab-container {
+  display: none;
+}

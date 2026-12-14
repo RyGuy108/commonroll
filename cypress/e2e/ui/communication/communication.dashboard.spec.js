@@ -12,7 +12,7 @@ describe("Communication Menu and Dashboards", () => {
 
     it("Email page shows the email tools and links an administrator to Email Settings", () => {
         cy.visit("people/email");
-        cy.contains("h2", "Email");
+        cy.contains("h1.page-title", "Email");
         cy.contains("Email Tools");
         cy.contains("Duplicates");
         cy.contains("People Without Emails");
@@ -34,7 +34,7 @@ describe("Communication Menu and Dashboards", () => {
 
     it("Text page shows the SMS status and links an admin to its setting", () => {
         cy.visit("people/text");
-        cy.contains("h2", "Text");
+        cy.contains("h1.page-title", "Text");
         cy.contains("SMS Integration");
         cy.get(".alert").should("exist");
         cy.contains("Text Tools");
