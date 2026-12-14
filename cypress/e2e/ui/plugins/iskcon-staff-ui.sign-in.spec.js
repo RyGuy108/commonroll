@@ -16,10 +16,23 @@ const WCAG_AA = { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a
 const setPluginActive = (active) =>
     cy.makePrivateAdminAPICall("POST", `/plugins/api/plugins/${PLUGIN_ID}/${active ? "enable" : "disable"}`, null, [200, 400]);
 
-// The terminal report prints these when a check fails.
-const logViolations = (violations) => {
-    violations.forEach((v) => {
-        cy.log(`${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+// Collect each violation's rule and elements so a failure names them in the CI report.
+const checkA11yNamed = (context) => {
+    const found = [];
+    cy.checkA11y(
+        context,
+        WCAG_AA,
+        (violations) => {
+            violations.forEach((v) => {
+                found.push(`${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+            });
+        },
+        true,
+    );
+    cy.then(() => {
+        if (found.length > 0) {
+            throw new Error(`axe WCAG 2.2 AA violations: ${found.join(" | ")}`);
+        }
     });
 };
 
@@ -29,7 +42,7 @@ const checkPage = (path, ready) => {
         cy.visit(path);
         cy.get(ready).should("be.visible");
         cy.injectAxe(AXE);
-        cy.checkA11y(null, WCAG_AA, logViolations);
+        checkA11yNamed(null);
     });
 };
 
