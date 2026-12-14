@@ -169,6 +169,22 @@
   border-inline-start: 3px solid var(--iskcon-accent);
 }
 
+/* Profile and editor tabs: the open tab is solid maroon, the others plain ink. */
+:root:not([data-bs-theme="dark"]) .nav-pills .nav-link {
+  color: var(--iskcon-ink);
+}
+
+:root:not([data-bs-theme="dark"]) .nav-pills .nav-link.active,
+:root:not([data-bs-theme="dark"]) .nav-pills .show > .nav-link {
+  color: #fff;
+  background-color: var(--iskcon-accent);
+}
+
+/* Household member lists: denser rows so a whole family fits on one screen. */
+.member-table > :not(caption) > * > * {
+  padding-block: 0.4rem;
+}
+
 /* Floating add buttons: Add person and Add family live in page headers and the People menu. */
 #fab-container {
   display: none;

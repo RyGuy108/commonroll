@@ -1330,7 +1330,7 @@ require_once __DIR__ . '/Include/Header.php';
                     </div>
                 <?php } ?>
                 <div class="mb-3 col-12 col-sm-6 col-md-3">
-                    <label class="form-label d-block"><?= gettext('Deceased') ?></label>
+                    <label class="form-label d-block" id="DeceasedLabel"><?= gettext('Deceased') ?></label>
                     <div class="form-check mt-2">
                         <input type="checkbox" class="form-check-input" id="IsDeceased" name="IsDeceased"
                             value="1" <?= $bIsDeceased ? 'checked' : '' ?>>
@@ -1338,7 +1338,7 @@ require_once __DIR__ . '/Include/Header.php';
                     </div>
                     <div class="input-group mt-2" id="DeceasedDateGroup" <?= $bIsDeceased ? '' : 'style="display:none"' ?>>
                         <span class="input-group-text"><i class="fa-solid fa-cross"></i></span>
-                        <input type="text" name="DateDeceased" id="DateDeceased" class="form-control date-picker"
+                        <input type="text" name="DateDeceased" id="DateDeceased" class="form-control date-picker" aria-labelledby="DeceasedLabel"
                             value="<?= htmlspecialchars(DateTimeUtils::formatForDatePicker($dDateDeceased), ENT_QUOTES, 'UTF-8') ?>" maxlength="10"
                             placeholder="<?= InputUtils::escapeAttribute(DateTimeUtils::datePickerFormat()) ?>">
                     </div>
