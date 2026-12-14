@@ -42,8 +42,28 @@ describe("API Private Search", () => {
             });
         });
 
+        it("Finds a person by first and last name together", () => {
+            // Seed person 2 is Mathew Campbell; the name spans two columns.
+            cy.makePrivateAdminAPICall("GET", "/api/search/" + encodeURIComponent("Mathew Campbell"), null, 200).then(
+                (response) => {
+                    const people = response.body.flatMap((group) => group.children || []);
+                    expect(people.map((p) => p.uri).join(" ")).to.match(/\/people\/view\/2(\D|$)/);
+                },
+            );
+        });
+
         it("Handles special characters in search query", () => {
             cy.makePrivateAdminAPICall("GET", "/api/search/test%40email", null, 200);
+        });
+    });
+
+    describe("GET /api/persons/search/{query} - Person picker", () => {
+        it("Finds a person by first and last name together", () => {
+            cy.makePrivateAdminAPICall("GET", "/api/persons/search/" + encodeURIComponent("Mathew Campbell"), null, 200).then(
+                (response) => {
+                    expect(response.body.map((p) => p.objid)).to.include(2);
+                },
+            );
         });
     });
 });

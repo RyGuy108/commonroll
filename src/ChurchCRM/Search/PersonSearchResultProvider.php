@@ -32,11 +32,14 @@ class PersonSearchResultProvider extends BaseSearchResultProvider
         $id = 0;
 
         try {
-            $searchLikeString = '%' . $SearchQuery . '%';
+            $searchLikeString = '%' . trim($SearchQuery) . '%';
             $people = PersonQuery::create()->
                 filterByFirstName($searchLikeString, Criteria::LIKE)->
                 _or()->filterByMiddleName($searchLikeString, Criteria::LIKE)->
                 _or()->filterByLastName($searchLikeString, Criteria::LIKE)->
+                // Full names: "Jane Doe" and "Jane Q Doe" span more than one column.
+                _or()->where("CONCAT_WS(' ', Person.FirstName, Person.LastName) LIKE ?", $searchLikeString)->
+                _or()->where("CONCAT_WS(' ', Person.FirstName, Person.MiddleName, Person.LastName) LIKE ?", $searchLikeString)->
                 _or()->filterByEmail($searchLikeString, Criteria::LIKE)->
                 _or()->filterByWorkEmail($searchLikeString, Criteria::LIKE)->
                 _or()->filterByHomePhone($searchLikeString, Criteria::LIKE)->

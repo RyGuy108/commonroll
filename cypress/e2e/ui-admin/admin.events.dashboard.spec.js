@@ -162,6 +162,13 @@ describe("Events Dashboard (MVC)", () => {
         cy.url().should("include", "year=2024");
     });
 
+    it("keeps the year on screen selected when that year has no events", () => {
+        // Before, the selector listed only years with events, so it showed the
+        // newest of those (2017 on the seed data) while the page showed another year.
+        cy.visit("event/dashboard?year=1999");
+        cy.get("#year").should("have.value", "1999");
+    });
+
     it("should filter dashboard by month URL param", () => {
         cy.visit("event/dashboard?month=1");
         cy.contains("Events Dashboard").should("exist");

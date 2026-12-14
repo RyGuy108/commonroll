@@ -59,6 +59,7 @@ use ChurchCRM\Utils\InputUtils;
             </div>
         </a>
     </div>
+    <?php if ($canManageGroups): ?>
     <div class="col-6 col-md-4 col-lg">
         <a href="<?= $sRootPath ?>/groups/dashboard" class="card card-sm text-decoration-none">
             <div class="card-body">
@@ -111,6 +112,7 @@ use ChurchCRM\Utils\InputUtils;
         </div>
         <?php endif; ?>
     </div>
+    <?php endif; ?>
     <div class="col-6 col-md-4 col-lg">
         <?php if ($eventsEnabled): ?>
         <a href="<?= $sRootPath ?>/event/dashboard" class="card card-sm text-decoration-none">
@@ -156,9 +158,11 @@ use ChurchCRM\Utils\InputUtils;
             <span class="ms-2 text-body-secondary fw-normal" id="todayEventsCount"></span>
         </h3>
         <div class="card-actions d-flex gap-2">
+            <?php if ($canCheckIn) { ?>
             <a href="<?= $sRootPath ?>/event/checkin" id="todayEventsCheckin" class="btn btn-sm btn-outline-primary d-none">
                 <i class="fa-solid fa-clipboard-check me-1"></i><?= gettext('Check-in') ?>
             </a>
+            <?php } ?>
             <button type="button" id="todayEventsToggle" class="btn btn-sm btn-ghost-secondary d-none" data-bs-toggle="collapse" data-bs-target="#todayEventsBody" aria-expanded="false" aria-controls="todayEventsBody" aria-label="<?= InputUtils::escapeAttribute(gettext("Today's Events")) ?>">
                 <i class="fa-solid fa-chevron-down"></i>
             </button>

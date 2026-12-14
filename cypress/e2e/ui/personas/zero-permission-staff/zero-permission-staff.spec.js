@@ -214,6 +214,16 @@ describe("Zero-Permission User (all flags 0)", () => {
             });
         });
 
+        it("Hides the Groups, Sunday School and Check-in entry points on the dashboard", () => {
+            cy.visit("people/dashboard");
+            // Groups and Sunday School cards link into /groups, which needs ManageGroups.
+            cy.get("#groupsCountDashboard").should("not.exist");
+            cy.get("#groupStatsSundaySchool").should("not.exist");
+            // Every check-in action needs AddEvent, so neither the card button nor the menu offers it.
+            cy.get("#todayEventsCheckin").should("not.exist");
+            cy.get('.navbar-nav a[href$="/event/checkin"]').should("not.exist");
+        });
+
         it("Hides Communication (EmailMailto=0)", () => {
             cy.visit("people/dashboard");
             cy.get(".navbar-nav").each(($nav) => {

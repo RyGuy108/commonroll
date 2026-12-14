@@ -302,6 +302,7 @@ class Menu
 
     /**
      * @param bool $isAddEventEnabled the global AddEvent right — gates the Event Types admin entry
+     *                                and Check-in and Check-out (every check-in action needs it)
      * @param bool $canViewEvents     the Events module is on
      * @param bool $canWriteEvents    AddEvent **or** a volunteer-ministry coordinator (#9713,
      *                                design §4.6). Menu visibility must mirror the route
@@ -314,7 +315,8 @@ class Menu
         $eventsMenu = new MenuItem(gettext('Events'), '', $canViewEvents, 'fa-ticket');
         $eventsMenu->addSubMenu(new MenuItem(gettext('Events Dashboard'), 'event/dashboard', true, 'fa-gauge'));
         $eventsMenu->addSubMenu(new MenuItem(gettext('Add Church Event'), 'event/editor', $canWriteEvents, 'fa-circle-plus'));
-        $eventsMenu->addSubMenu(new MenuItem(gettext('Check-in and Check-out'), 'event/checkin', true, 'fa-user-check'));
+        // Every check-in and check-out action requires AddEvent, so the entry follows that right.
+        $eventsMenu->addSubMenu(new MenuItem(gettext('Check-in and Check-out'), 'event/checkin', $isAddEventEnabled, 'fa-user-check'));
 
         if ($isAddEventEnabled) {
             $adminMenu = new MenuItem(gettext('Admin'), '', true, 'fa-screwdriver-wrench');
