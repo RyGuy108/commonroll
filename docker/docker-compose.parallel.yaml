@@ -74,10 +74,11 @@ services:
       resources:
         limits:
           memory: 2G
-          cpus: '4.0'
+          # Private-repo GitHub runners have 2 vCPUs; Docker rejects a limit above that.
+          cpus: '2.0'
         reservations:
           memory: 1G
-          cpus: '2.0'
+          cpus: '1.0'
 
   # Subdirectory path webserver
   webserver-subdir:
@@ -114,10 +115,11 @@ services:
       resources:
         limits:
           memory: 2G
-          cpus: '4.0'
+          # Private-repo GitHub runners have 2 vCPUs; Docker rejects a limit above that.
+          cpus: '2.0'
         reservations:
           memory: 1G
-          cpus: '2.0'
+          cpus: '1.0'
 
   # New system test database (empty - no demo data, for fresh install testing)
   database-new-system:
@@ -168,7 +170,8 @@ services:
       resources:
         limits:
           memory: 2G
-          cpus: '4.0'
+          # Private-repo GitHub runners have 2 vCPUs; Docker rejects a limit above that.
+          cpus: '2.0'
         reservations:
           memory: 1G
-          cpus: '2.0'
+          cpus: '1.0'
