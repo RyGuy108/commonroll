@@ -686,6 +686,11 @@ export function initializeMainDashboard() {
           $("#todayEventsCheckin")
             .attr("href", window.CRM.root + "/event/checkin" + (events.length === 1 ? "/" + events[0].id : ""))
             .removeClass("d-none");
+          // The ISKCON staff UI opens today's events, since they are what volunteers come for.
+          if (document.querySelector('meta[name="iskcon-staff-ui"]')) {
+            $("#todayEventsBody").addClass("show");
+            $("#todayEventsToggle").attr("aria-expanded", "true");
+          }
           return events;
         },
       },

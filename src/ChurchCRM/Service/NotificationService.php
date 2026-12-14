@@ -5,6 +5,7 @@ namespace ChurchCRM\Service;
 use ChurchCRM\Authentication\AuthenticationManager;
 use ChurchCRM\dto\Notification\UiNotification;
 use ChurchCRM\dto\SystemURLs;
+use ChurchCRM\Plugin\PluginManager;
 use ChurchCRM\Remote\CentralServices;
 use ChurchCRM\Utils\LoggerUtils;
 
@@ -84,13 +85,26 @@ class NotificationService
     // ─── Source 1: System upgrade (session set at login) ────────────────
 
     /**
+     * True when the ISKCON staff UI plugin is on and the current user is not
+     * an admin. Volunteers then see no ChurchCRM project notices or links
+     * (release notices, remote notices, social links, Discord, feedback and
+     * issue reports); admins keep them so updates still reach someone.
+     */
+    public static function hidesUpstreamLinks(): bool
+    {
+        return !AuthenticationManager::getCurrentUser()->isAdmin()
+            && PluginManager::isPluginActive('iskcon-staff-ui');
+    }
+
+    /**
      * Show the system upgrade notification to every logged-in user.
      * Only this notice is dismissed per session, not through user settings.
      */
     private static function loadUpgradeNotification(): void
     {
         if (($_SESSION['systemUpdateAvailable'] ?? false) !== true
-            || ($_SESSION['systemUpdateNoticeDismissed'] ?? false) === true) {
+            || ($_SESSION['systemUpdateNoticeDismissed'] ?? false) === true
+            || self::hidesUpstreamLinks()) {
             return;
         }
 
@@ -204,7 +218,7 @@ class NotificationService
      */
     private static function loadRemoteNotifications(): void
     {
-        if (!isset($_SESSION['SystemNotifications']->messages)) {
+        if (!isset($_SESSION['SystemNotifications']->messages) || self::hidesUpstreamLinks()) {
             return;
         }
 
