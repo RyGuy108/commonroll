@@ -906,29 +906,29 @@ require_once __DIR__ . '/Include/Header.php';
                                             <tr>
                                                 <td>
                                                     <input type="hidden" name="PersonID<?= $iCount ?>" value="<?= $aPersonIDs[$iCount] ?>">
-                                                    <input name="FirstName<?= $iCount ?>" type="text" value="<?= InputUtils::escapeAttribute($aFirstNames[$iCount]) ?>" class="form-control form-control-sm">
+                                                    <input name="FirstName<?= $iCount ?>" aria-label="<?= InputUtils::escapeAttribute(gettext('First') . ' ' . $iCount) ?>" type="text" value="<?= InputUtils::escapeAttribute($aFirstNames[$iCount]) ?>" class="form-control form-control-sm">
                                                     <?php if (array_key_exists($iCount, $aFirstNameError)) { ?>
                                                     <span class="text-danger small"><?= $aFirstNameError[$iCount] ?></span>
                                                     <?php } ?>
                                                 </td>
                                                 <td>
-                                                    <input name="MiddleName<?= $iCount ?>" type="text" value="<?= InputUtils::escapeAttribute($aMiddleNames[$iCount]) ?>" class="form-control form-control-sm">
+                                                    <input name="MiddleName<?= $iCount ?>" aria-label="<?= InputUtils::escapeAttribute(gettext('Middle') . ' ' . $iCount) ?>" type="text" value="<?= InputUtils::escapeAttribute($aMiddleNames[$iCount]) ?>" class="form-control form-control-sm">
                                                 </td>
                                                 <td>
-                                                    <input name="LastName<?= $iCount ?>" type="text" value="<?= InputUtils::escapeAttribute($aLastNames[$iCount]) ?>" class="form-control form-control-sm">
+                                                    <input name="LastName<?= $iCount ?>" aria-label="<?= InputUtils::escapeAttribute(gettext('Last') . ' ' . $iCount) ?>" type="text" value="<?= InputUtils::escapeAttribute($aLastNames[$iCount]) ?>" class="form-control form-control-sm">
                                                 </td>
                                                 <td>
-                                                    <input name="Suffix<?= $iCount ?>" type="text" value="<?= InputUtils::escapeAttribute($aSuffix[$iCount]) ?>" class="form-control form-control-sm" maxlength="50">
+                                                    <input name="Suffix<?= $iCount ?>" aria-label="<?= InputUtils::escapeAttribute(gettext('Suffix') . ' ' . $iCount) ?>" type="text" value="<?= InputUtils::escapeAttribute($aSuffix[$iCount]) ?>" class="form-control form-control-sm" maxlength="50">
                                                 </td>
                                                 <td>
-                                                    <select name="Gender<?= $iCount ?>" class="form-select form-select-sm">
+                                                    <select name="Gender<?= $iCount ?>" aria-label="<?= InputUtils::escapeAttribute(gettext('Gender') . ' ' . $iCount) ?>" class="form-select form-select-sm">
                                                         <option value="0" <?= $aGenders[$iCount] === 0 ? 'selected' : '' ?>><?= gettext('Select Gender') ?></option>
                                                         <option value="1" <?= $aGenders[$iCount] === 1 ? 'selected' : '' ?>><?= gettext('Male') ?></option>
                                                         <option value="2" <?= $aGenders[$iCount] === 2 ? 'selected' : '' ?>><?= gettext('Female') ?></option>
                                                     </select>
                                                 </td>
                                                 <td>
-                                                    <select name="Role<?= $iCount ?>" class="form-select form-select-sm">
+                                                    <select name="Role<?= $iCount ?>" aria-label="<?= InputUtils::escapeAttribute(gettext('Role') . ' ' . $iCount) ?>" class="form-select form-select-sm">
                                                         <option value="0" <?= $aRoles[$iCount] === 0 ? 'selected' : '' ?>><?= gettext('Select Role') ?></option>
                                                         <?php
                                                         //Build the role select box
@@ -942,7 +942,7 @@ require_once __DIR__ . '/Include/Header.php';
                                                     </select>
                                                 </td>
                                                 <td>
-                                                    <select name="BirthMonth<?= $iCount ?>" class="form-select form-select-sm">
+                                                    <select name="BirthMonth<?= $iCount ?>" aria-label="<?= InputUtils::escapeAttribute(gettext('Birth Month') . ' ' . $iCount) ?>" class="form-select form-select-sm">
                                                         <option value="0" <?= $aBirthMonths[$iCount] === 0 ? 'selected' : '' ?>><?= gettext('Unknown') ?></option>
                                                         <option value="01" <?= $aBirthMonths[$iCount] === 1 ? 'selected' : '' ?>><?= gettext('January') ?></option>
                                                         <option value="02" <?= $aBirthMonths[$iCount] === 2 ? 'selected' : '' ?>><?= gettext('February') ?></option>
@@ -959,7 +959,7 @@ require_once __DIR__ . '/Include/Header.php';
                                                     </select>
                                                 </td>
                                                 <td>
-                                                    <select name="BirthDay<?= $iCount ?>" class="form-select form-select-sm">
+                                                    <select name="BirthDay<?= $iCount ?>" aria-label="<?= InputUtils::escapeAttribute(gettext('Birth Day') . ' ' . $iCount) ?>" class="form-select form-select-sm">
                                                         <option value="0"><?= gettext('Unk') ?></option>
                                                         <?php for ($x = 1; $x < 32; $x++) {
                                                             $sDay = $x < 10 ? "0$x" : $x;
@@ -971,7 +971,7 @@ require_once __DIR__ . '/Include/Header.php';
                                                 <td>
                                                     <?php if (!array_key_exists($iCount, $aperFlags) || !$aperFlags[$iCount]) {
                                                         $UpdateBirthYear = 1; ?>
-                                                        <input name="BirthYear<?= $iCount ?>" type="text" value="<?= $aBirthYears[$iCount] ?>" class="form-control form-control-sm" maxlength="4">
+                                                        <input name="BirthYear<?= $iCount ?>" aria-label="<?= InputUtils::escapeAttribute(gettext('Birth Year') . ' ' . $iCount) ?>" type="text" value="<?= $aBirthYears[$iCount] ?>" class="form-control form-control-sm" maxlength="4">
                                                         <?php if (array_key_exists($iCount, $aBirthDateError)) { ?>
                                                         <span class="text-danger small"><?= $aBirthDateError[$iCount] ?></span>
                                                         <?php }
@@ -980,7 +980,7 @@ require_once __DIR__ . '/Include/Header.php';
                                                     } ?>
                                                 </td>
                                                 <td>
-                                                    <select name="Classification<?= $iCount ?>" class="form-select form-select-sm">
+                                                    <select name="Classification<?= $iCount ?>" aria-label="<?= InputUtils::escapeAttribute(gettext('Classification') . ' ' . $iCount) ?>" class="form-select form-select-sm">
                                                         <option value="0" <?= $aClassification[$iCount] === 0 ? 'selected' : '' ?>><?= gettext('Unassigned') ?></option>
                                                         <option value="" disabled>-----------------------</option>
                                                         <?php
@@ -995,7 +995,7 @@ require_once __DIR__ . '/Include/Header.php';
                                                     </select>
                                                 </td>
                                                 <td>
-                                                    <select name="Grade<?= $iCount ?>" class="form-select form-select-sm">
+                                                    <select name="Grade<?= $iCount ?>" aria-label="<?= InputUtils::escapeAttribute(gettext('Grade') . ' ' . $iCount) ?>" class="form-select form-select-sm">
                                                         <option value=""><?= gettext('Unassigned') ?></option>
                                                         <?php foreach (GradeService::names() as $gradeId => $gradeName) { ?>
                                                             <option value="<?= (int) $gradeId ?>"<?= ($aGrades[$iCount] ?? null) === $gradeId ? ' selected' : '' ?>><?= InputUtils::escapeHTML($gradeName) ?></option>

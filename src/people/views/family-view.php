@@ -140,8 +140,8 @@ $taxEmailError = filter_input(INPUT_GET, 'TaxEmailError', FILTER_DEFAULT);
         <i class="fa-solid fa-arrow-left me-1"></i><?= gettext('Back to Families'); ?>
     </a>
     <div class="btn-group" role="group" aria-label="<?= gettext('Family Navigation'); ?>">
-        <a id="lastFamily" class="btn btn-outline-primary btn-sm"><i class="fa-solid fa-chevron-left"></i></a>
-        <a id="nextFamily" class="btn btn-outline-primary btn-sm"><i class="fa-solid fa-chevron-right"></i></a>
+        <a id="lastFamily" class="btn btn-outline-primary btn-sm"><span class="visually-hidden"><?= gettext('Previous') ?></span><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></a>
+        <a id="nextFamily" class="btn btn-outline-primary btn-sm"><span class="visually-hidden"><?= gettext('Next') ?></span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
     </div>
 </div>
 
@@ -150,7 +150,7 @@ $taxEmailError = filter_input(INPUT_GET, 'TaxEmailError', FILTER_DEFAULT);
         <div class="d-flex gap-3">
             <div class="position-relative profile-photo-thumb flex-shrink-0">
                 <a href="#" id="uploadImageTrigger" class="d-block h-100" title="<?= $canEditRecords ? gettext("Click to upload photo") : gettext("View Photo") ?>">
-                    <img data-image-entity-type="family" data-image-entity-id="<?= $family->getId() ?>" alt="" class="photo-profile rounded">
+                    <img alt="" data-image-entity-type="family" data-image-entity-id="<?= $family->getId() ?>" alt="" class="photo-profile rounded">
                 </a>
                 <button type="button"
                         class="photo-view-overlay btn btn-sm position-absolute bottom-0 end-0 m-1 d-none"
@@ -342,7 +342,7 @@ $taxEmailError = filter_input(INPUT_GET, 'TaxEmailError', FILTER_DEFAULT);
         // Helper: action dropdown for a member row
         function renderMemberActions($person): void { ?>
             <div class="dropdown d-print-none">
-                <button class="btn btn-sm btn-ghost-secondary" data-bs-toggle="dropdown" data-bs-display="static"><i class="fa-solid fa-ellipsis-vertical"></i></button>
+                <button type="button" class="btn btn-sm btn-ghost-secondary" data-bs-toggle="dropdown" data-bs-display="static" aria-label="<?= InputUtils::escapeAttribute(gettext('Actions') . ': ' . $person->getFullName()) ?>"><i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i></button>
                 <div class="dropdown-menu dropdown-menu-end">
                     <a class="dropdown-item" href="<?= $person->getViewURI() ?>"><i class="fa-solid fa-eye me-2"></i><?= gettext('View') ?></a>
                     <?php if (AuthenticationManager::getCurrentUser()->isEditRecordsEnabled()): ?>
@@ -448,7 +448,7 @@ $taxEmailError = filter_input(INPUT_GET, 'TaxEmailError', FILTER_DEFAULT);
                                 <tr class="<?= $person->isDeceased() || !$person->isActive() ? 'text-body-secondary opacity-75' : '' ?>">
                                     <td>
                                         <div class="d-flex align-items-center">
-                                            <img data-image-entity-type="person" data-image-entity-id="<?= $person->getId() ?>" class="avatar avatar-sm me-2">
+                                            <img alt="" data-image-entity-type="person" data-image-entity-id="<?= $person->getId() ?>" class="avatar avatar-sm me-2">
                                             <a href="<?= $person->getViewURI() ?>"><?= InputUtils::escapeHTML($person->getTitle()) ?> <?= InputUtils::escapeHTML($person->getFullName()) ?></a>
                                             <?php renderMemberStatus($person); ?>
                                         </div>
@@ -521,7 +521,7 @@ $taxEmailError = filter_input(INPUT_GET, 'TaxEmailError', FILTER_DEFAULT);
                                 <tr class="<?= $person->isDeceased() || !$person->isActive() ? 'text-body-secondary opacity-75' : '' ?>">
                                     <td>
                                         <div class="d-flex align-items-center">
-                                            <img data-image-entity-type="person" data-image-entity-id="<?= $person->getId() ?>" class="avatar avatar-sm me-2">
+                                            <img alt="" data-image-entity-type="person" data-image-entity-id="<?= $person->getId() ?>" class="avatar avatar-sm me-2">
                                             <a href="<?= $person->getViewURI() ?>"><?= InputUtils::escapeHTML($person->getTitle()) ?> <?= InputUtils::escapeHTML($person->getFullName()) ?></a>
                                             <?php renderMemberStatus($person); ?>
                                         </div>

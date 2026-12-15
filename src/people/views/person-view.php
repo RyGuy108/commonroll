@@ -297,7 +297,7 @@ if ($person->isMale()) {
                             <tr<?= $isSelf ? ' class="bg-surface-secondary"' : '' ?>>
                                 <td>
                                     <div class="d-flex align-items-center">
-                                        <img data-image-entity-type="person" data-image-entity-id="<?= $familyMember->getId() ?>" class="avatar avatar-sm me-2">
+                                        <img data-image-entity-type="person" data-image-entity-id="<?= $familyMember->getId() ?>" alt="" class="avatar avatar-sm me-2">
                                         <?php if ($isSelf) { ?>
                                             <span class="fw-bold"><?= InputUtils::escapeHTML($familyMember->getFullName()) ?></span>
                                             <i class="fa-solid fa-circle-user text-primary ms-2" title="<?= gettext('Current person') ?>"></i>
@@ -331,7 +331,7 @@ if ($person->isMale()) {
                                 <td>
                                     <?php if (!$isSelf) { ?>
                                     <div class="dropdown">
-                                        <button class="btn btn-sm btn-ghost-secondary" data-bs-toggle="dropdown" data-bs-display="static"><i class="fa-solid fa-ellipsis-vertical"></i></button>
+                                        <button type="button" class="btn btn-sm btn-ghost-secondary" data-bs-toggle="dropdown" data-bs-display="static" aria-label="<?= InputUtils::escapeAttribute(gettext('Actions') . ': ' . $familyMember->getFullName()) ?>"><i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i></button>
                                         <div class="dropdown-menu dropdown-menu-end">
                                             <?php if ($bOkToEdit) { ?>
                                             <a class="dropdown-item" href="<?= SystemURLs::getRootPath() ?>/PersonEditor.php?PersonID=<?= $tmpPersonId ?>"><i class="fa-solid fa-pen me-2"></i><?= gettext('Edit') ?></a>
@@ -670,7 +670,7 @@ if ($person->isMale()) {
                                             </div>
                                             <?php if (AuthenticationManager::getCurrentUser()->isManageGroupsEnabled()) { ?>
                                             <div class="dropdown">
-                                                <button class="btn btn-sm btn-ghost-secondary" data-bs-toggle="dropdown" data-bs-display="static"><i class="fa-solid fa-ellipsis-vertical"></i></button>
+                                                <button type="button" class="btn btn-sm btn-ghost-secondary" data-bs-toggle="dropdown" data-bs-display="static" aria-label="<?= InputUtils::escapeAttribute(gettext('Actions') . ': ' . $grp_Name) ?>"><i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i></button>
                                                 <div class="dropdown-menu dropdown-menu-end">
                                                     <a class="dropdown-item" href="<?= InputUtils::escapeAttribute($aRow['viewUri']) ?>"><i class="fa-solid fa-eye me-2"></i><?= gettext('View Group') ?></a>
                                                     <a class="dropdown-item changeRole" data-groupid="<?= $grp_ID ?>" data-current-role-id="<?= (int)$roleId ?>"><i class="fa-solid fa-user-tag me-2"></i><?= gettext('Change Role') ?></a>
