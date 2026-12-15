@@ -200,7 +200,7 @@ $healthStatus = $integrityPassed && !$hasOrphanedFiles && !$adminService->hasCri
                 <div class="card-body p-0">
                     <!-- Progress bar -->
                     <div class="progress admin-progress-thin">
-                        <div class="progress-bar bg-success" role="progressbar"
+                        <div class="progress-bar bg-success" role="progressbar" aria-label="<?= gettext('Setup Progress') ?>"
                              style="width: <?= round(($completedSteps / $totalSteps) * 100) ?>%"
                              aria-valuenow="<?= round(($completedSteps / $totalSteps) * 100) ?>"
                              aria-valuemin="0"

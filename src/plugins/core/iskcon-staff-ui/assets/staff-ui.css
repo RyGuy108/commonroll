@@ -401,3 +401,32 @@ a[href^="tel:"] {
   mask-image: none;
   border-radius: var(--tblr-card-border-radius) var(--tblr-card-border-radius) 0 0;
 }
+
+/* Finance and admin: amber and orange fills are under 3:1 with white text, so their badges use ink. */
+:root:not([data-bs-theme="dark"]) .badge.bg-warning,
+:root:not([data-bs-theme="dark"]) .badge.bg-orange,
+:root:not([data-bs-theme="dark"]) .badge.bg-yellow {
+  color: var(--iskcon-ink) !important;
+}
+
+/* The open deposit is the finance coordinator's main card. */
+:root:not([data-bs-theme="dark"]) #current-work {
+  border-inline-start: 3px solid var(--iskcon-accent);
+}
+
+/* A coloured card header keeps its white title instead of the ink heading colour. */
+:root:not([data-bs-theme="dark"]) .card-header.text-white :is(h1, h2, h3, h4, h5, h6, .card-title) {
+  color: #fff;
+}
+
+/* Outline warning buttons use the same dark amber as warning text. */
+:root:not([data-bs-theme="dark"]) .btn-outline-warning {
+  --tblr-btn-color: #9a4a00;
+  --tblr-btn-border-color: #9a4a00;
+  --tblr-btn-hover-color: #fff;
+  --tblr-btn-hover-bg: #9a4a00;
+  --tblr-btn-hover-border-color: #9a4a00;
+  --tblr-btn-active-color: #fff;
+  --tblr-btn-active-bg: #9a4a00;
+  --tblr-btn-active-border-color: #9a4a00;
+}

@@ -86,7 +86,12 @@ document.addEventListener("DOMContentLoaded", () => {
         tooltip: { y: { formatter: (value) => window.CRM.currency.format(value) } },
         legend: { show: false },
       });
-      chart.render();
+      // The table beside the chart carries the same figures, so keep the chart out of the tab order.
+      chart.render().then(() => {
+        element.querySelectorAll("[tabindex]").forEach((node) => {
+          node.setAttribute("tabindex", "-1");
+        });
+      });
     }
   });
 });
