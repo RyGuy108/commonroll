@@ -14,10 +14,11 @@
  * 
  * Options:
  *   --name <name>          Language name (e.g., "Korean", "French")
- *   --code <code>          POEditor language code (e.g., "ko", "fr")
+ *   --code <code>          Language code, also the batch folder name (e.g., "ko", "fr")
  *   --locale <locale>      Full locale code (e.g., "ko_KR", "fr_FR")
  *   --country <country>    Country code (e.g., "KR", "FR")
  *   --datatables <name>    DataTables locale name (e.g., "Korean", "French")
+ *   --scripts <list>       Unicode scripts the language is written in, comma-separated (default: Latin; e.g., "Han,Hiragana,Katakana")
  *   --interactive          Interactive mode (prompts for all values)
  *   --dry-run              Show what would be created without making changes
  */
@@ -25,6 +26,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
+const { scriptTest } = require('./lib/translation-checks');
 
 class LanguageSetup {
     constructor() {
@@ -59,6 +61,9 @@ class LanguageSetup {
                 case '--datatables':
                     config.datatables = args[++i];
                     break;
+                case '--scripts':
+                    config.scripts = args[++i];
+                    break;
                 case '--interactive':
                     this.interactive = true;
                     break;
@@ -92,10 +97,11 @@ Usage: node locale/locale-add.js [options]
 
 Options:
   --name <name>          Language name (e.g., "Korean", "French")
-  --code <code>          POEditor language code (e.g., "ko", "fr")
+  --code <code>          Language code, also the batch folder name (e.g., "ko", "fr")
   --locale <locale>      Full locale code (e.g., "ko_KR", "fr_FR")
   --country <country>    Country code (e.g., "KR", "FR")
   --datatables <name>    DataTables locale name (e.g., "Korean", "French")
+  --scripts <list>       Unicode scripts the language is written in, comma-separated (default: Latin; e.g., "Han,Hiragana,Katakana")
   --interactive          Interactive mode (prompts for all values)
   --dry-run              Show what would be created without making changes
   --help, -h             Show this help message
@@ -135,7 +141,7 @@ Examples:
         const config = {};
         
         config.name = await question('Language name (e.g., Korean, French): ');
-        config.code = await question('POEditor language code (e.g., ko, fr): ');
+        config.code = await question('Language code (e.g., ko, fr): ');
         
         // Auto-generate suggestions based on code
         const suggestedLocale = `${config.code}_${config.code.toUpperCase()}`;
@@ -152,6 +158,10 @@ Examples:
     /**
      * Validate configuration
      */
+    parseScripts(value) {
+        return (value || 'Latin').split(',').map(script => script.trim()).filter(Boolean);
+    }
+
     validateConfig(config) {
         const required = ['name', 'code', 'locale', 'country', 'datatables'];
         const missing = required.filter(field => !config[field]);
@@ -164,6 +174,13 @@ Examples:
         }
 
         // Validate format
+        const scripts = this.parseScripts(config.scripts);
+        const unknown = scripts.filter(script => !scriptTest(script));
+        if (scripts.length === 0 || unknown.length > 0) {
+            console.error(`❌ Invalid --scripts: ${config.scripts}. Give one or more Unicode script names, comma-separated (e.g., Latin or Han,Hiragana,Katakana)${unknown.length ? `; unknown: ${unknown.join(', ')}` : ''}`);
+            return false;
+        }
+
         if (!/^[a-z]{2,3}$/.test(config.code)) {
             console.error(`❌ Invalid language code: ${config.code}. Should be 2-3 lowercase letters (e.g., ko, fr, zh)`);
             return false;
@@ -195,10 +212,10 @@ Examples:
                 return true;
             }
 
-            // Check by POEditor code
+            // Check by language code (the localeCode field)
             for (const [name, locale] of Object.entries(locales)) {
-                if (locale.poEditor === config.code) {
-                    console.error(`❌ POEditor code "${config.code}" already used by "${name}"`);
+                if (locale.localeCode === config.code) {
+                    console.error(`❌ Code "${config.code}" already used by "${name}"`);
                     return true;
                 }
                 if (locale.locale === config.locale) {
@@ -219,11 +236,12 @@ Examples:
      */
     createLanguageConfig(config) {
         return {
-            poEditor: config.code,
+            localeCode: config.code,
             locale: config.locale,
             languageCode: config.code,
             countryCode: config.country,
             dataTables: config.datatables,
+            scripts: this.parseScripts(config.scripts),
             fullCalendar: true,
             fullCalendarLocale: config.code,
             datePicker: true,
@@ -316,7 +334,7 @@ msgstr ""
             },
             {
                 path: `src/locale/i18n/${config.locale}.json`,
-                content: '{\n    "": "Empty translation file - translations will be populated from POEditor"\n}'
+                content: '{}\n'
             }
         ];
 
@@ -341,9 +359,10 @@ msgstr ""
         console.log(`\n🎉 Language setup ${this.dryRun ? 'planned' : 'completed'} for ${config.name}!\n`);
         
         console.log('📋 **Next Steps:**\n');
-        console.log('1. **Download translations from POEditor:**');
-        console.log('   npm run locale:download');
-        console.log('   (This will populate the actual translations)\n');
+        console.log('1. **Translate it in the repo:**');
+        console.log(`   npm run locale:missing -- --locale ${config.code}`);
+        console.log(`   /locale-translate --locale ${config.code}, then npm run locale:apply`);
+        console.log('   (This writes the translations into the JSON, .po and .mo files)\n');
 
         console.log('2. **Verify the setup:**');
         console.log('   npm run locale:audit');
@@ -386,7 +405,7 @@ msgstr ""
             // Show configuration
             console.log('\n📋 Language Configuration:');
             console.log(`   Name: ${config.name}`);
-            console.log(`   POEditor Code: ${config.code}`);
+            console.log(`   Code: ${config.code}`);
             console.log(`   Locale: ${config.locale}`);
             console.log(`   Country: ${config.country}`);
             console.log(`   DataTables: ${config.datatables}`);

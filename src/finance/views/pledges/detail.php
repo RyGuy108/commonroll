@@ -3,6 +3,8 @@
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\Service\FinancialService;
 use ChurchCRM\Utils\InputUtils;
+use ChurchCRM\Utils\CurrencyFormatter;
+use ChurchCRM\Utils\DateTimeUtils;
 
 require SystemURLs::getDocumentRoot() . '/Include/Header.php';
 
@@ -68,9 +70,13 @@ $methodLabel = $methodLabels[$pledge['method']] ?? InputUtils::escapeHTML($pledg
                 <div class="col-sm-6 col-lg-3">
                     <div class="text-muted small mb-1"><?= gettext('Family') ?></div>
                     <div class="fw-bold">
+                        <?php if (!empty($pledge['familyId'])): ?>
                         <a href="<?= $sRootPath ?>/people/family/<?= (int) $pledge['familyId'] ?>">
                             <?= InputUtils::escapeHTML($pledge['familyName']) ?>
                         </a>
+                        <?php else: ?>
+                        <?= gettext('Anonymous') ?>
+                        <?php endif; ?>
                     </div>
                 </div>
 
@@ -101,7 +107,7 @@ $methodLabel = $methodLabels[$pledge['method']] ?? InputUtils::escapeHTML($pledg
                 <div class="col-sm-6 col-lg-3">
                     <div class="text-muted small mb-1"><?= gettext('Deposit Slip') ?></div>
                     <div class="fw-bold">
-                        <a href="<?= $sRootPath ?>/DepositSlipEditor.php?DepositSlipID=<?= (int) $pledge['depositId'] ?>">
+                        <a href="<?= $sRootPath ?>/finance/deposit/<?= (int) $pledge['depositId'] ?>">
                             <?= sprintf(gettext('Deposit #%d'), (int) $pledge['depositId']) ?>
                         </a>
                     </div>
@@ -120,12 +126,20 @@ $methodLabel = $methodLabels[$pledge['method']] ?? InputUtils::escapeHTML($pledg
                 <div class="col-sm-6 col-lg-3">
                     <div class="text-muted small mb-1"><?= gettext('Total Amount') ?></div>
                     <div class="fw-bold fs-3 text-success">
-                        $<?= number_format((float) $pledge['total'], 2) ?>
+                        <?= InputUtils::escapeHTML($pledge['total_formatted']) ?>
                     </div>
                 </div>
             </div>
         </div>
     </div>
+
+    <?php if ($isPledge && $pledge['amountBasis'] === 'installment'): ?>
+    <div class="alert alert-info">
+        <strong><?= gettext('Amount per installment') ?>: <?= InputUtils::escapeHTML(CurrencyFormatter::format(array_sum(array_column($pledge['funds'], 'inputAmount')))) ?></strong>
+        <div><?= InputUtils::escapeHTML(DateTimeUtils::formatDate($pledge['firstInstallment'])) ?> – <?= InputUtils::escapeHTML(DateTimeUtils::formatDate($pledge['lastInstallment'])) ?></div>
+        <div><?= gettext('Reports and reminders use the full commitment shown above. The remaining balance is not an overdue installment calculation.') ?></div>
+    </div>
+    <?php endif; ?>
 
     <!-- Fund Breakdown Card -->
     <div class="card mb-3">
@@ -156,7 +170,7 @@ $methodLabel = $methodLabels[$pledge['method']] ?? InputUtils::escapeHTML($pledg
                         ?>
                         <tr>
                             <td><?= InputUtils::escapeHTML($f['fundName']) ?></td>
-                            <td class="text-end fw-bold">$<?= number_format((float) $f['amount'], 2) ?></td>
+                            <td class="text-end fw-bold"><?= InputUtils::escapeHTML($f['amount_formatted']) ?></td>
                             <?php if ($hasNonDeductible): ?>
                             <td class="text-end text-muted">
                                 <?= (float) $f['nonDeductible'] > 0 ? '$' . number_format((float) $f['nonDeductible'], 2) : '—' ?>
@@ -198,64 +212,9 @@ $methodLabel = $methodLabels[$pledge['method']] ?? InputUtils::escapeHTML($pledg
         </div>
     </div>
 
-    <!-- Toast feedback -->
-    <div id="pledge-toast-container" class="toast-container position-fixed bottom-0 end-0 p-3" style="z-index:9999;">
-        <div id="pledge-toast" class="toast align-items-center text-white border-0" role="alert" aria-live="assertive" aria-atomic="true">
-            <div class="d-flex">
-                <div class="toast-body" id="pledge-toast-body"></div>
-                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
-            </div>
-        </div>
-    </div>
 </div>
 
-<script nonce="<?= SystemURLs::getCSPNonce() ?>">
-(function () {
-    'use strict';
-
-    const ROOT = window.CRM.root;
-
-    function showToast(message, isError) {
-        const toastEl = document.getElementById('pledge-toast');
-        const bodyEl  = document.getElementById('pledge-toast-body');
-        toastEl.classList.remove('bg-success', 'bg-danger');
-        toastEl.classList.add(isError ? 'bg-danger' : 'bg-success');
-        bodyEl.textContent = message;
-        const toast = new bootstrap.Toast(toastEl, { delay: 4000 });
-        toast.show();
-    }
-
-    const deleteBtn = document.getElementById('deletePledgeBtn');
-    if (deleteBtn) {
-        deleteBtn.addEventListener('click', async function () {
-            const groupKey = this.dataset.groupKey;
-            const confirmMsg = <?= InputUtils::jsonEncodeForScript(
-                $isPledge
-                    ? gettext('Are you sure you want to permanently delete this pledge record?')
-                    : gettext('Are you sure you want to permanently delete this payment record?')
-            ) ?>;
-            if (!confirm(confirmMsg)) return;
-
-            try {
-                const res = await fetch(ROOT + '/api/payments/' + encodeURIComponent(groupKey), {
-                    method: 'DELETE'
-                });
-                if (res.ok) {
-                    showToast(<?= InputUtils::jsonEncodeForScript(gettext('Deleted successfully')) ?>, false);
-                    setTimeout(function () {
-                        window.location.href = ROOT + '/finance/';
-                    }, 800);
-                } else {
-                    const data = await res.json().catch(function () { return {}; });
-                    const msg = (data && (data.error || data.message)) || <?= InputUtils::jsonEncodeForScript(gettext('Delete failed')) ?>;
-                    showToast(msg, true);
-                }
-            } catch (err) {
-                showToast(<?= InputUtils::jsonEncodeForScript(gettext('Network error, please try again')) ?>, true);
-            }
-        });
-    }
-}());
-</script>
+<script nonce="<?= SystemURLs::getCSPNonce() ?>">window.CRM.pledgeDetail = <?= InputUtils::jsonEncodeForScript(['isPledge' => $isPledge]) ?>;</script>
+<script src="<?= SystemURLs::assetVersioned('/skin/v2/finance-pledge-detail.min.js') ?>" nonce="<?= SystemURLs::getCSPNonce() ?>"></script>
 
 <?php require SystemURLs::getDocumentRoot() . '/Include/Footer.php'; ?>

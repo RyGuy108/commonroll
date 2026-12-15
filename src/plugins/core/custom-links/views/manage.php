@@ -9,9 +9,9 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
 <div class="row mb-3">
     <div class="col-12">
         <nav aria-label="breadcrumb">
-            <ol class="breadcrumb mb-0 bg-light">
+            <ol class="breadcrumb mb-0">
                 <li class="breadcrumb-item">
-                    <a href="<?= SystemURLs::getRootPath() ?>/v2/dashboard">
+                    <a href="<?= SystemURLs::getRootPath() ?>/people/dashboard">
                         <i class="fa-solid fa-home"></i>
                     </a>
                 </li>
@@ -39,7 +39,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                         <div class="invalid-feedback"><?= gettext('Please enter a link name (2-50 characters)') ?></div>
                     </div>
                     <div class="mb-3">
-                        <label for="LINK_URL"><?= gettext('URL') ?></label>
+                        <label for="LINK_URL">URL</label>
                         <input type="url" name="LINK_URL" id="LINK_URL" class="form-control"
                                aria-describedby="LINK_URL_HELP" required 
                                placeholder="https://example.com">
@@ -70,7 +70,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
             <thead>
                 <tr>
                     <th><?= gettext('Name') ?></th>
-                    <th><?= gettext('URL') ?></th>
+                    <th>URL</th>
                     <th class="no-export w-1"><?= gettext('Actions') ?></th>
                 </tr>
             </thead>
@@ -141,33 +141,29 @@ $(document).ready(function() {
         var row = $(this).closest('tr');
         var name = table.row(row).data().Name;
         
-        bootbox.confirm({
-            message: i18next.t("Are you sure you want to delete the link") + ': <strong>' + $('<div>').text(name).html() + '</strong>?',
-            buttons: {
-                confirm: { label: i18next.t('Yes'), className: 'btn-danger' },
-                cancel: { label: i18next.t('No'), className: 'btn-secondary' }
-            },
-            callback: function(result) {
-                if (result) {
-                    fetch(window.CRM.root + '/plugins/custom-links/api/links/' + id, {
-                        method: 'DELETE',
-                        headers: { 'Content-Type': 'application/json' }
-                    })
-                    .then(function(response) { return response.json(); })
-                    .then(function(data) {
-                        if (data.success) {
-                            window.CRM.notify(i18next.t('Link deleted'), { type: 'success' });
-                            table.ajax.reload();
-                        } else {
-                            window.CRM.notify(data.message || i18next.t('Failed to delete link'), { type: 'error' });
-                        }
-                    })
-                    .catch(function() {
-                        window.CRM.notify(i18next.t('Failed to delete link'), { type: 'error' });
-                    });
+        window.CRM.confirmAction(
+          "",
+          i18next.t("Are you sure you want to delete the link") + ': <strong>' + $('<div>').text(name).html() + '</strong>?',
+          () => {
+            fetch(window.CRM.root + '/plugins/custom-links/api/links/' + id, {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' }
+            })
+            .then(function(response) { return response.json(); })
+            .then(function(data) {
+                if (data.success) {
+                    window.CRM.notify(i18next.t('Link deleted'), { type: 'success' });
+                    table.ajax.reload();
+                } else {
+                    window.CRM.notify(data.message || i18next.t('Failed to delete link'), { type: 'error' });
                 }
-            }
-        });
+            })
+            .catch(function() {
+                window.CRM.notify(i18next.t('Failed to delete link'), { type: 'error' });
+            });
+          },
+          { confirmLabel: i18next.t('Yes'), cancelLabel: i18next.t('No') },
+        );
     });
 
     // Form submission

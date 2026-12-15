@@ -77,7 +77,7 @@ describe("Mobile UX — Family Registration", () => {
     });
 
     it("family register page fits mobile viewport and fields stack", () => {
-        cy.visit("/external/register/");
+        cy.visit("/portal/register");
         cy.get("#registration-stepper").should("be.visible");
         cy.get("#familyName").should("be.visible");
         cy.get("#familyAddress1").should("be.visible");
@@ -85,7 +85,7 @@ describe("Mobile UX — Family Registration", () => {
     });
 
     it("family register form inputs use 16px font (iOS zoom prevention)", () => {
-        cy.visit("/external/register/");
+        cy.visit("/portal/register");
         cy.get("#familyName").then(($el) => {
             const fontSize = parseFloat($el.css("font-size"));
             expect(fontSize, "input font-size").to.be.gte(16);
@@ -93,7 +93,7 @@ describe("Mobile UX — Family Registration", () => {
     });
 
     it("family register step nav buttons take full width on mobile", () => {
-        cy.visit("/external/register/");
+        cy.visit("/portal/register");
         cy.get("#family-info-next").then(($btn) => {
             const btnWidth = $btn.outerWidth();
             const parentWidth = $btn.parent().innerWidth();
@@ -110,7 +110,7 @@ describe("Mobile UX — Authenticated Pages", () => {
     });
 
     it("root dashboard fits mobile viewport without horizontal scroll", () => {
-        cy.visit("/v2/dashboard");
+        cy.visit("/people/dashboard");
         cy.get(".page-body").should("be.visible");
         // Wait for DataTables to finish initializing (async AJAX + render)
         // before checking overflow, otherwise columns may still be resizing.
@@ -124,7 +124,7 @@ describe("Mobile UX — Authenticated Pages", () => {
         // wrapper because they have row action dropdowns — .table-responsive sets
         // overflow:auto which clips dropdowns. See responsive-design-guidelines.md.
         // Birthday/Anniversary tables have no row actions, so they CAN be wrapped.
-        cy.visit("/v2/dashboard");
+        cy.visit("/people/dashboard");
         cy.get("#PersonBirthdayDashboardItem")
             .parents(".table-responsive")
             .should("exist");
@@ -137,7 +137,7 @@ describe("Mobile UX — Authenticated Pages", () => {
         // #groupsTable has per-row action dropdowns so it is intentionally NOT
         // wrapped in .table-responsive — that would set overflow:auto on the
         // wrapper and clip absolutely-positioned dropdown menus on the last
-        // rows. The card-body uses `style="overflow: visible;"` instead, and
+        // rows. The card-body uses `.overflow-visible` instead, and
         // the documented trade-off is to accept some horizontal overflow on
         // phones rather than break the action menus.
         // See `.agents/skills/churchcrm/responsive-design-guidelines.md` →
@@ -159,15 +159,15 @@ describe("Mobile UX — Authenticated Pages", () => {
         // overflow:visible so dropdowns can escape the card boundary
         cy.get("#groupsTable")
             .closest(".card-body")
-            .should("have.attr", "style")
-            .and("match", /overflow:\s*visible/);
+            .should("have.css", "overflow-x", "visible")
+            .and("have.css", "overflow-y", "visible");
     });
 
-    it("family view stacks columns on mobile", () => {
+    it("family view stacks its cards on mobile", () => {
         cy.visit("/people/family/1");
-        // Both main and sidebar columns should be visible (stacked on mobile)
-        cy.get(".col-12.col-lg-8").should("be.visible");
-        cy.get(".col-12.col-lg-4").should("be.visible");
+        cy.get("#family-profile-header").should("be.visible");
+        cy.get(".member-table").first().should("be.visible");
+        cy.get("#family-address-card").scrollIntoView().should("be.visible");
         assertNoHorizontalOverflow();
     });
 

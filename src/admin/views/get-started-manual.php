@@ -23,7 +23,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                     <!-- Step 1 -->
                     <div class="d-flex align-items-start mb-4">
                         <div class="me-3 mt-1">
-                            <span class="badge bg-primary text-white rounded-pill" style="font-size:1rem;padding:.5em .75em;">1</span>
+                            <span class="badge bg-primary text-white rounded-pill admin-step-badge">1</span>
                         </div>
                         <div>
                             <h6 class="mb-1"><?= gettext('Add Your First Family') ?></h6>
@@ -31,7 +31,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                                 <?= gettext('A family represents a household. It holds the shared address and home phone number for all family members living together.') ?>
                             </p>
                             <a href="<?= SystemURLs::getRootPath() ?>/FamilyEditor.php" class="btn btn-success btn-sm">
-                                <i class="fa-solid fa-house-circle-plus me-1"></i><?= gettext('Add First Family') ?>
+                                <i class="fa-solid fa-house-chimney me-1"></i><?= gettext('Add First Family') ?>
                             </a>
                         </div>
                     </div>
@@ -39,7 +39,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                     <!-- Step 2 -->
                     <div class="d-flex align-items-start mb-2">
                         <div class="me-3 mt-1">
-                            <span class="badge bg-primary rounded-pill" style="font-size:1rem;padding:.5em .75em;">2</span>
+                            <span class="badge bg-primary rounded-pill admin-step-badge">2</span>
                         </div>
                         <div>
                             <h6 class="mb-1"><?= gettext('Add People to the Family') ?></h6>
@@ -74,7 +74,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                         </li>
                         <li class="mb-2">
                             <i class="fa-solid fa-circle-check text-success me-2"></i>
-                            <?= gettext('Family roles (Head of Household, Spouse, Child, etc.) help organise your records.') ?>
+                            <?= gettext('Family roles (Head of Household, Spouse, Child, etc.) help organize your records.') ?>
                         </li>
                         <li class="mb-2">
                             <i class="fa-solid fa-circle-check text-success me-2"></i>
@@ -94,7 +94,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                     <div class="row">
                         <div class="col-sm-4 mb-2 mb-sm-0">
                             <a href="<?= SystemURLs::getRootPath() ?>/FamilyEditor.php" class="btn btn-success w-100">
-                                <i class="fa-solid fa-house-circle-plus me-1"></i><?= gettext('Add First Family') ?>
+                                <i class="fa-solid fa-house-chimney me-1"></i><?= gettext('Add First Family') ?>
                             </a>
                         </div>
                         <div class="col-sm-4 mb-2 mb-sm-0">
@@ -139,8 +139,8 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
             </div>
 
             <div class="card shadow-sm border-0">
-                <div class="card-header bg-light py-2">
-                    <h5 class="mb-0 text-dark">
+                <div class="card-header bg-surface-secondary py-2">
+                    <h5 class="mb-0 text-body">
                         <i class="fa-solid fa-file-import text-secondary"></i> <?= gettext('Have Existing Data?') ?>
                     </h5>
                 </div>

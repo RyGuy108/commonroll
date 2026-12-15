@@ -35,15 +35,19 @@ describe('05 - Post-Reset Verification', () => {
         cy.get('input[name=User]', { timeout: 15000 }).type(adminCredentials.username);
         cy.get('input[name=Password]').type(password);
         cy.get('input[name=Password]').type('{enter}');
-        cy.url({ timeout: 30000 }).should('not.include', '/session/begin');
+        // Signed in: the forced password change, or a page with the user menu
+        // (the Admin Dashboard at /admin/ while the admin is the only person).
+        cy.get('#OldPassword, a[href$="/session/end"]', { timeout: 30000 }).should('exist');
+        cy.get('#UserBox, #PasswordBox').should('not.exist');
 
         cy.url().then((url) => {
-            if (url.includes('/changepassword')) {
+            if (url.includes('/account/password')) {
                 cy.get('#OldPassword').type(password);
                 cy.get('#NewPassword1').type('Cypress@01!');
                 cy.get('#NewPassword2').type('Cypress@01!');
                 cy.get('button[type=submit]').click();
-                cy.url({ timeout: 15000 }).should('include', '/admin/system/church-info');
+                cy.location('pathname', { timeout: 15000 }).should('match', /\/admin\/setup$/);
+                cy.visit('/admin/system/church-info');
             }
         });
 
@@ -60,7 +64,7 @@ describe('05 - Post-Reset Verification', () => {
                 cy.get('#sChurchState').should('have.value', 'IL');
                 cy.get('#sChurchZip').clear().type('62701');
                 cy.get('#church-info-form').submit();
-                cy.url({ timeout: 10000 }).should('include', 'church-info');
+                cy.location('pathname', { timeout: 10000 }).should('match', /\/admin\/setup$/);
             }
         });
     };
@@ -75,17 +79,19 @@ describe('05 - Post-Reset Verification', () => {
             // mismatch occurs and the db-upgrade page is never shown.
             cy.visit('/');
 
-            cy.url({ timeout: 30000 }).should('include', '/session/begin');
+            cy.location('pathname', { timeout: 30000 }).should('match', /\/session\/begin$/);
+
+            cy.get('input[name=User]', { timeout: 30000 }).should('be.visible');
         });
 
         it('should login with default credentials after reset', () => {
-            // manualLogin() uses 'changeme', detects forced /changepassword redirect,
+            // manualLogin() uses 'changeme', detects forced /account/password redirect,
             // and completes it — leaving password as 'Cypress@01!' with NeedPasswordChange=false.
             manualLogin();
 
             // Change it back to 'changeme' so Steps 10d/10e can login cleanly.
             // NeedPasswordChange=false so this shows the voluntary form (input[type=submit]).
-            cy.visit('/v2/user/current/changepassword');
+            cy.visit('/account/password');
             cy.get('#OldPassword').type('Cypress@01!');
             cy.get('#NewPassword1').type('changeme');
             cy.get('#NewPassword2').type('changeme');

@@ -1,7 +1,10 @@
 <?php
 
+use ChurchCRM\Authentication\AuthenticationManager;
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\dto\ChurchMetaData;
+use ChurchCRM\Utils\InputUtils;
+use ChurchCRM\view\ChurchLogo;
 
 $sPageTitle = gettext("Password Reset");
 $sBodyClass = 'page-auth page-login';
@@ -13,9 +16,9 @@ require(SystemURLs::getDocumentRoot() ."/Include/HeaderNotLoggedIn.php");
   <div class="forgot-password-card">
     <!-- Header with Logo and Church Name -->
     <div class="forgot-password-card-logo">
-      <img src="<?= SystemURLs::getRootPath() ?>/Images/logo-churchcrm-350.jpg" alt="ChurchCRM" />
+      <?= ChurchLogo::img() ?>
     </div>
-    <h2><?= ChurchMetaData::getChurchName() ?></h2>
+    <h2><?= InputUtils::escapeHTML(ChurchMetaData::getChurchName()) ?></h2>
     <p class="login-header-tagline"><?= gettext('Account Recovery') ?></p>
 
     <!-- Form Title -->
@@ -38,8 +41,9 @@ require(SystemURLs::getDocumentRoot() ."/Include/HeaderNotLoggedIn.php");
       <button type="button" id="resetPassword" class="btn-reset"><?= gettext('Send Reset Email') ?></button>
 
       <div class="form-footer">
-        <a href="<?= SystemURLs::getRootPath() . '/session/begin' ?>"><?= gettext('Back to login') ?></a>
+        <a href="<?= AuthenticationManager::getStaffSignInURL() ?>"><?= gettext('Back to Login') ?></a>
       </div>
+      <?php require __DIR__ . '/../partials/back-to-chooser.php'; ?>
     </form>
   </div>
 </div>
@@ -52,7 +56,7 @@ require(SystemURLs::getDocumentRoot() ."/Include/HeaderNotLoggedIn.php");
                 function reset() {
                     var user = $user.val().trim();
                     if (!user) {
-                        window.CRM.notify(i18next.t('Login Name is Required'), { type: 'warning', delay: 3000 });
+                        window.CRM.notify(i18next.t('Login Name is required'), { type: 'warning', delay: 3000 });
                         return;
                     }
 

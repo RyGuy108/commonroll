@@ -24,56 +24,87 @@
  */
 
 describe('Upgrade via Restore', () => {
-    const dbConfig = {
-        host: Cypress.env('db.host') || 'database-new-system',
-        port: Cypress.env('db.port') || '3306',
-        name: Cypress.env('db.name') || 'churchcrm',
-        user: Cypress.env('db.user') || 'churchcrm',
-        password: Cypress.env('db.password') || 'changeme'
+    let dbConfig = {
+        host: 'database-new-system',
+        port: '3306',
+        name: 'churchcrm',
+        user: 'churchcrm',
+        password: 'changeme'
     };
 
-    const setupAdmin = {
-        username: Cypress.env('admin.username') || 'admin',
-        password: Cypress.env('admin.password') || 'changeme'
+    let setupAdmin = {
+        username: 'admin',
+        password: 'changeme'
     };
 
-    const upgradeSqlFile = Cypress.env('UPGRADE_SQL_FILE');
-    const upgradeAdminUser = Cypress.env('UPGRADE_ADMIN_USER') || 'Admin';
-    const upgradeAdminPass = Cypress.env('UPGRADE_ADMIN_PASS') || 'changeme';
+    let upgradeSqlFile;
+    let upgradeAdminUser = 'Admin';
+    let upgradeAdminPass = 'changeme';
 
     // New password set during forced password change on the fresh install.
     // Configured in upgrade.config.ts so it can be overridden without editing this file.
-    const newAdminPassword = Cypress.env('admin.new.password') || 'AdminP@ss1234!';
+    let newAdminPassword = 'AdminP@ss1234!';
 
     // Whether the restored source forces a password change on the first post-migration
     // login (true for ChurchInfo 1.x MD5 accounts). Absent/false for ChurchCRM 6.x,
     // which migrates SHA-256 → bcrypt silently without requiring a change.
-    const forcesPasswordChange = String(Cypress.env('UPGRADE_FORCE_PASSWORD_CHANGE')).toLowerCase() === 'true';
+    let forcesPasswordChange = false;
 
     // Password configured for the post-forced-change login (ChurchInfo 1.x / MD5 path only).
-    const postUpgradePassword = Cypress.env('admin.post.upgrade.password') || 'PostMigrateP@ss9012!';
+    let postUpgradePassword = 'PostMigrateP@ss9012!';
 
     // Effective password for all Step 3 verification logins: the forced-change value when
     // the source requires it, otherwise the original restored password (silent migration).
-    const verifyPassword = forcesPasswordChange ? postUpgradePassword : upgradeAdminPass;
+    let verifyPassword = upgradeAdminPass;
+
+    before(() => {
+        cy.rememberTestEnv([
+            'db.host',
+            'db.port',
+            'db.name',
+            'db.user',
+            'db.password',
+            'admin.username',
+            'admin.password',
+            'UPGRADE_SQL_FILE',
+            'UPGRADE_ADMIN_USER',
+            'UPGRADE_ADMIN_PASS',
+            'admin.new.password',
+            'UPGRADE_FORCE_PASSWORD_CHANGE',
+            'admin.post.upgrade.password',
+        ]).then(() => {
+            dbConfig = {
+                host: Cypress.testEnv('db.host') || 'database-new-system',
+                port: Cypress.testEnv('db.port') || '3306',
+                name: Cypress.testEnv('db.name') || 'churchcrm',
+                user: Cypress.testEnv('db.user') || 'churchcrm',
+                password: Cypress.testEnv('db.password') || 'changeme'
+            };
+            setupAdmin = {
+                username: Cypress.testEnv('admin.username') || 'admin',
+                password: Cypress.testEnv('admin.password') || 'changeme'
+            };
+            upgradeSqlFile = Cypress.testEnv('UPGRADE_SQL_FILE');
+            upgradeAdminUser = Cypress.testEnv('UPGRADE_ADMIN_USER') || 'Admin';
+            upgradeAdminPass = Cypress.testEnv('UPGRADE_ADMIN_PASS') || 'changeme';
+            newAdminPassword = Cypress.testEnv('admin.new.password') || 'AdminP@ss1234!';
+            forcesPasswordChange = String(Cypress.testEnv('UPGRADE_FORCE_PASSWORD_CHANGE')).toLowerCase() === 'true';
+            postUpgradePassword = Cypress.testEnv('admin.post.upgrade.password') || 'PostMigrateP@ss9012!';
+            verifyPassword = forcesPasswordChange ? postUpgradePassword : upgradeAdminPass;
+        });
+    });
 
     describe('Step 1: Fresh Install via Setup Wizard', () => {
         it('should complete setup wizard', () => {
             cy.visit('/');
             cy.url().should('include', '/setup');
 
-            // Step 1: Prerequisites
-            cy.get('#prerequisites-next-btn', { timeout: 30000 }).should('not.be.disabled');
-            cy.get('#prerequisites-next-btn').click();
-
-            // Step 2: Database configuration
-            cy.get('#step-database').should('have.class', 'active');
+            cy.get('#status-banner', { timeout: 30000 }).should('not.have.class', 'status-checking');
             cy.get('#DB_SERVER_NAME').clear().type(dbConfig.host);
             cy.get('#DB_SERVER_PORT').clear().type(dbConfig.port);
             cy.get('#DB_NAME').clear().type(dbConfig.name);
             cy.get('#DB_USER').clear().type(dbConfig.user);
             cy.get('#DB_PASSWORD').clear().type(dbConfig.password);
-            cy.get('#DB_PASSWORD_CONFIRM').clear().type(dbConfig.password);
 
             cy.get('#submit-setup').click();
 
@@ -85,28 +116,30 @@ describe('Upgrade via Restore', () => {
             // Continue to login
             cy.get('#setup-footer', { timeout: 10000 }).should('be.visible');
             cy.get('#continue-to-login').should('be.visible').click();
-            cy.url({ timeout: 10000 }).should('include', '/session/begin');
+            cy.location('pathname', { timeout: 10000 }).should('match', /\/session\/begin$/);
+            cy.get('input[name=User]', { timeout: 10000 }).should('be.visible');
         });
 
         it('should complete forced password change', () => {
             cy.visit('/login');
             cy.get('input[name=User]').type(setupAdmin.username);
             cy.get('input[name=Password]').type(setupAdmin.password + '{enter}');
-            cy.url({ timeout: 15000 }).should('include', '/changepassword');
+            cy.url({ timeout: 15000 }).should('include', '/account/password');
 
             cy.get('#OldPassword').type(setupAdmin.password);
             cy.get('#NewPassword1').type(newAdminPassword);
             cy.get('#NewPassword2').type(newAdminPassword);
             cy.get('button[type=submit]').click();
 
-            cy.url({ timeout: 15000 }).should('include', '/admin/system/church-info');
+            cy.location('pathname', { timeout: 15000 }).should('match', /\/admin\/setup$/);
         });
 
         it('should fill church info to complete first-run setup', () => {
             cy.visit('/login');
             cy.get('input[name=User]').type(setupAdmin.username);
             cy.get('input[name=Password]').type(newAdminPassword + '{enter}');
-            cy.url({ timeout: 15000 }).should('include', '/admin/system/church-info');
+            cy.location('pathname', { timeout: 15000 }).should('match', /\/admin\/setup$/);
+            cy.get('#startChurchSetup').click();
 
             cy.get('#sChurchCountry', { timeout: 10000 }).siblings('.ts-wrapper').should('exist');
             cy.get('#sChurchName').clear().type('Upgrade Test Church');
@@ -121,15 +154,19 @@ describe('Upgrade via Restore', () => {
             // Wait for the form submit button to be interactive before submitting
             cy.get('#church-info-form button[type=submit], #church-info-form input[type=submit]').should('not.be.disabled');
             cy.get('#church-info-form').submit();
-            // Assert on the visible success message, not the URL (which already contains 'church-info')
-            cy.contains('Church information saved successfully', { timeout: 10000 }).should('be.visible');
+            // Save geocodes before the redirect. CI often gets no hit, which
+            // still saves the church and shows the manual-coordinates warning.
+            cy.contains(
+                /Church information saved successfully|could not be auto-located/,
+                { timeout: 45000 },
+            ).should('be.visible');
         });
 
         it('should verify fresh install is working', () => {
             cy.visit('/login');
             cy.get('input[name=User]').type(setupAdmin.username);
             cy.get('input[name=Password]').type(newAdminPassword + '{enter}');
-            cy.url({ timeout: 15000 }).should('not.include', '/session/begin');
+            cy.expectStaffSignedIn({ timeout: 15000 });
             cy.get('.page, .page-wrapper, .navbar').should('exist');
         });
     });
@@ -144,7 +181,7 @@ describe('Upgrade via Restore', () => {
             cy.visit('/login');
             cy.get('input[name=User]').type(setupAdmin.username);
             cy.get('input[name=Password]').type(newAdminPassword + '{enter}');
-            cy.url({ timeout: 15000 }).should('not.include', '/session/begin');
+            cy.expectStaffSignedIn({ timeout: 15000 });
 
             cy.visit('/admin/system/restore');
             cy.contains('Restore Database').should('be.visible');
@@ -154,7 +191,7 @@ describe('Upgrade via Restore', () => {
             cy.visit('/login');
             cy.get('input[name=User]').type(setupAdmin.username);
             cy.get('input[name=Password]').type(newAdminPassword + '{enter}');
-            cy.url({ timeout: 15000 }).should('not.include', '/session/begin');
+            cy.expectStaffSignedIn({ timeout: 15000 });
 
             cy.visit('/admin/system/restore');
 
@@ -171,16 +208,33 @@ describe('Upgrade via Restore', () => {
             // Success modal — may take a while for ChurchInfo (30+ migrations)
             cy.get('#restoreSuccessModal', { timeout: 180000 }).should('be.visible');
 
-            // Wait for page to redirect to login after restore completes
-            cy.url({ timeout: 30000 }).should('satisfy', (url) => {
-                return url.includes('/session/begin') || url.includes('/login');
+            // Wait for page to redirect to login after restore completes.
+            // Restore ends the session and lands on the sign-in chooser at
+            // /session/ (#11844): a restored database that offers more than
+            // one door (the ChurchCRM 6.0.0 database has member sign-in on)
+            // stays on the chooser, while a single-door install (ChurchInfo
+            // 1.3.1) redirects straight through to staff sign-in.
+            cy.location('pathname', { timeout: 30000 }).should('match', /\/session(\/begin)?\/?$/);
+            cy.get('body').then(($body) => {
+                if ($body.find('#sessionDoorStaff').length > 0) {
+                    cy.get('#sessionDoorStaff').click();
+                    cy.location('pathname', { timeout: 30000 }).should('match', /\/session\/begin$/);
+                }
             });
+            cy.get('input[name=User]', { timeout: 30000 }).should('be.visible');
         });
     });
 
     // Step 2.5 only runs for sources that force a password change after migration
     // (ChurchInfo 1.x / MD5). For ChurchCRM 6.x (SHA-256 silent migration) it is skipped.
-    (forcesPasswordChange ? describe : describe.skip)('Step 2.5: Complete Forced Password Change (MD5 Migration)', () => {
+    // The flag is assigned in before(), so the suite must skip at runtime.
+    describe('Step 2.5: Complete Forced Password Change (MD5 Migration)', () => {
+        before(function () {
+            if (!forcesPasswordChange) {
+                this.skip();
+            }
+        });
+
         // The restored legacy account authenticates via the MD5 fallback in
         // User::isPasswordValid(), which forces a password change on that first
         // login (the weak, potentially-compromised MD5 plaintext must not remain
@@ -191,14 +245,14 @@ describe('Upgrade via Restore', () => {
             cy.visit('/login');
             cy.get('input[name=User]').type(upgradeAdminUser);
             cy.get('input[name=Password]').type(upgradeAdminPass + '{enter}');
-            cy.url({ timeout: 30000 }).should('include', '/changepassword');
+            cy.url({ timeout: 30000 }).should('include', '/account/password');
 
             cy.get('#OldPassword').type(upgradeAdminPass);
             cy.get('#NewPassword1').type(postUpgradePassword);
             cy.get('#NewPassword2').type(postUpgradePassword);
             cy.get('button[type=submit]').click();
 
-            cy.url({ timeout: 15000 }).should('not.include', '/changepassword');
+            cy.url({ timeout: 15000 }).should('not.include', '/account/password');
         });
     });
 
@@ -227,7 +281,7 @@ describe('Upgrade via Restore', () => {
             cy.get('input[name=Password]').type(verifyPassword + '{enter}');
             // After a successful upgrade, admin credentials must work (post-change for MD5,
             // original restored password for SHA-256 silent migration).
-            cy.url({ timeout: 30000 }).should('not.include', '/session/begin');
+            cy.expectStaffSignedIn({ timeout: 30000 });
         });
 
         it('should report current software version and healthy API after upgrade', () => {
@@ -274,6 +328,53 @@ describe('Upgrade via Restore', () => {
                 expect(response.body).to.have.property('families');
                 cy.log(`Found ${response.body.families.length} families after upgrade`);
             });
+        });
+
+        // churchcrm-6.0.0.sql has a cash payment (row 35) under the key of the Diaz pledge.
+        it('should give a payment that shared a pledge GroupKey its own key (#10725)', function () {
+            if (!upgradeSqlFile.includes('churchcrm-6.0.0')) {
+                this.skip();
+            }
+            const pledgeKey = 'cash|0|9|1|2019-09-19';
+            cy.request(`/api/payments/pledges/${encodeURIComponent(pledgeKey)}`).then(({ body }) => {
+                expect(body.pledgeOrPayment).to.equal('Pledge');
+                expect(body.funds).to.have.length(2);
+            });
+            cy.request(`/api/payments/pledges/${encodeURIComponent(`${pledgeKey}|35`)}`).then(({ body }) => {
+                expect(body.pledgeOrPayment).to.equal('Payment');
+                expect(body.depositId).to.equal(5);
+                expect(body.total).to.be.closeTo(25, 0.01);
+            });
+        });
+
+        // churchcrm-6.0.0.sql has three Volunteer Opportunities: Greeter (people 2 and 6, twice
+        // for person 2, and a person who no longer exists), the inactive Nursery (person 7) and
+        // one with no name.
+        it('should turn the Volunteer Opportunities into positions and qualifications (#10606)', function () {
+            if (!upgradeSqlFile.includes('churchcrm-6.0.0')) {
+                this.skip();
+            }
+            cy.request('/api/ministries/ministries').then(({ body }) => {
+                const ministry = body.ministries.find((row) => row.name === 'Volunteer Opportunities');
+                expect(ministry, 'the ministry the opportunities became').to.exist;
+                cy.request(`/api/ministries/ministries/${ministry.id}/positions`).then(({ body: { positions } }) => {
+                    const byName = Object.fromEntries(positions.map((position) => [position.name, position]));
+                    expect(Object.keys(byName)).to.have.members(['Greeter', 'Nursery', 'Opportunity #3']);
+                    expect(byName.Greeter).to.include({ description: 'Welcome people at the door', active: true, selfAssignable: false });
+                    expect(byName.Nursery.active).to.equal(false);
+                    cy.request(`/api/ministries/positions/${byName.Greeter.id}/qualifications`)
+                        .its('body.qualifications')
+                        .then((rows) => expect(rows.map((row) => Number(row.personId)).sort()).to.deep.equal([2, 6]));
+                    cy.request(`/api/ministries/positions/${byName.Nursery.id}/qualifications`)
+                        .its('body.qualifications')
+                        .then((rows) => expect(rows.map((row) => Number(row.personId))).to.deep.equal([7]));
+                });
+            });
+        });
+
+        it('should leave no Volunteer Opportunities page or rollout setting (#10606)', () => {
+            cy.request({ url: '/VolunteerOpportunityEditor.php', failOnStatusCode: false }).its('status').should('equal', 404);
+            cy.request({ url: '/admin/api/system/config/sVolunteerVersion', failOnStatusCode: false }).its('status').should('equal', 404);
         });
     });
 });

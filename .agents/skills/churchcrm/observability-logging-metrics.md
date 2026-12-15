@@ -1,29 +1,19 @@
 ---
 title: "Observability, Logging & Metrics"
-intent: "Guidance for logging, metrics, and monitoring for new MVCs and APIs"
-tags: ["logging","monitoring","metrics","observability"]
+intent: "Logging in MVC pages and APIs"
+tags: ["logging","observability"]
 prereqs: ["[[code-standards]]","[[development-workflows]]"]
-complexity: "intermediate"
+complexity: "beginner"
 ---
 
-# Observability, Logging & Metrics
+# Logging
 
-Recommendations:
-- Use `LoggerUtils::getAppLogger()` for structured logs (JSON output desirable in production).
-- Add contextual metadata: user id, request id, route, and operation (e.g., `group.enroll`).
-- Emit deprecation and migration metrics when shims are used.
+- Log with `LoggerUtils::getAppLogger()`.
+- Add context you already hold: user id, route, operation (for example `group.enroll`).
+- Keep secrets, donation amounts tied to a person, and raw request bodies out of logs.
+- ChurchCRM ships application logs only. Metrics endpoints and alerting stacks start from an issue.
 
-Metrics:
-- Track request counts, error rates, latency (p95/p99) per endpoint.
-- Expose a `/health` and `/metrics` endpoint (Prometheus compatible) at entry-points.
+## Tests
 
-Tracing:
-- Correlate logs with request IDs (generate `X-Request-Id` in middleware).
-- Optionally add OpenTelemetry spans around service operations (GroupService, DB calls).
-
-Alerting:
-- Alert on sustained increased error rates (>1% for 5m) or slow responses (p99 > 2s).
-
-Testing & rollout:
-- Add integration tests asserting logs contain required context fields.
-- Validate metrics endpoint on staging before production rollout.
+- Assert user-visible behavior.
+- A log assertion matches a stable message string, not a timestamp.

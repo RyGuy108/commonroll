@@ -1,12 +1,18 @@
 /// <reference types="cypress" />
 
+import { pdfText } from "../../../support/pdf-text";
+
+// Seeded in cypress/data/seed.sql. Fundraiser 1 stays empty so create/delete tests can use it.
+const SEEDED_AUCTION = 3;
+const SEEDED_RAFFLE = 5;
+
 /**
  * E2E tests for the /fundraiser/* Slim MVC module.
  *
  * Seed data (cypress/data/seed.sql):
- *   - fundraiser_fr ID 1: "2016 Car Wash" (Youth Car Wash)
- *   - donateditem_di:  empty (tests create items as needed)
- *   - paddlenum_pn:    empty (tests create paddles as needed)
+ *   - fundraiser_fr ID 1: "2016 Car Wash" (Youth Car Wash), with no items or paddles
+ *   - later fundraisers have donated items, paddles, and one multibuy
+ *   - tests that create items or paddles use fundraiser 1
  *
  * All routes require ManageFundraisers. tony.wade (standard session) has
  * ManageFundraisers=1 and is used throughout.
@@ -22,11 +28,6 @@ describe("Fund Raiser", () => {
     // Listing
     // -----------------------------------------------------------------------
 
-    it("View All", () => {
-        cy.visit("/fundraiser/");
-        cy.contains("Fundraiser Listing");
-    });
-
     it("View By Filter Date ", () => {
         cy.visit("/fundraiser/?dateStart=2015-01-01&dateEnd=2017-01-01");
         cy.contains("Fundraiser Listing");
@@ -36,11 +37,6 @@ describe("Fund Raiser", () => {
     // -----------------------------------------------------------------------
     // Create / Edit fundraiser
     // -----------------------------------------------------------------------
-
-    it("Create form renders at /fundraiser/editor", () => {
-        cy.visit("/fundraiser/editor");
-        cy.contains("Create New Fund Raiser");
-    });
 
     it("Create new FundRaiser", () => {
         cy.visit("/fundraiser/editor");
@@ -66,25 +62,9 @@ describe("Fund Raiser", () => {
         cy.contains("Soap for the Car wash");
     });
 
-    it("Edit form renders at /fundraiser/editor/1", () => {
-        cy.visit("/fundraiser/editor/1");
-        // Page title includes the fundraiser name
-        cy.contains("2016 Car Wash");
-    });
-
     // -----------------------------------------------------------------------
     // Tier-1 fields (End Date/Status/Type/Goal Amount/Fund) in the editor form
     // -----------------------------------------------------------------------
-
-    it("editor form renders Tier-1 fields", () => {
-        cy.visit("/fundraiser/editor");
-        cy.get("#EndDate").should("exist");
-        cy.get("#Status").should("exist");
-        cy.get("#Type").should("exist");
-        cy.get("#GoalAmount").should("exist");
-        cy.get("#FundId").should("exist");
-        cy.contains("option", "New Building Fund").should("exist");
-    });
 
     it("saves Tier-1 fields via the editor form and they persist on reload", () => {
         cy.request("/fundraiser/editor").then((res) => {
@@ -151,27 +131,9 @@ describe("Fund Raiser", () => {
         });
     });
 
-    it("editor page shows a View link to the read-only view page", () => {
-        cy.visit("/fundraiser/editor/1");
-        // Use a.btn to avoid matching the Finance sidebar 'View All Deposits' nav-link
-        // which also contains 'View' and appears earlier in the DOM.
-        cy.contains("a.btn", "View").should("have.attr", "href").and("include", "/fundraiser/view/1");
-    });
-
     // -----------------------------------------------------------------------
     // Paddle numbers
     // -----------------------------------------------------------------------
-
-    it("Paddle list renders at /fundraiser/1/paddle-numbers", () => {
-        cy.visit("/fundraiser/1/paddle-numbers");
-        cy.contains("Buyers for this fundraiser");
-    });
-
-    it("New paddle form renders at /fundraiser/1/paddle-numbers/editor", () => {
-        cy.visit("/fundraiser/1/paddle-numbers/editor");
-        cy.contains("Buyer Number Editor");
-        cy.get('#Num').should('exist');
-    });
 
     // -----------------------------------------------------------------------
     // Paddle reassignment (ORM conversion regression — was raw SQL/RunQuery)
@@ -224,12 +186,6 @@ describe("Fund Raiser", () => {
     // -----------------------------------------------------------------------
     // Donated items
     // -----------------------------------------------------------------------
-
-    it("New donated-item form renders at /fundraiser/1/donated-items/editor", () => {
-        cy.visit("/fundraiser/1/donated-items/editor");
-        cy.contains("Donated Item Editor");
-        cy.get('#Item', { timeout: 10000 }).should('exist');
-    });
 
     // -----------------------------------------------------------------------
     // CSRF protection (regression for "Invalid security token" on save)
@@ -377,122 +333,53 @@ describe("Fund Raiser", () => {
         });
     });
 
-    it("view page shows an Add Item button linking to the donated-items editor", () => {
+    it("view page hides Bid Sheets/Catalog/Certificates for the seeded raffle but keeps Buyer Statements", () => {
+        cy.visit(`/fundraiser/view/${SEEDED_RAFFLE}`);
+        cy.contains("Summer Harvest Raffle");
+        cy.contains("a", "Bid Sheets").should("not.exist");
+        cy.contains("a", "Catalog").should("not.exist");
+        cy.contains("a", "Certificates").should("not.exist");
+        cy.contains("a", "Buyer Statements").should("exist");
+        cy.contains("Donated Items").should("exist");
+        cy.contains("a", "Add Item").should("exist");
+    });
+
+    it("catalog and certificates routes redirect away for the seeded raffle", () => {
         cy.request({
-            method: "POST",
-            url: "/api/fundraisers",
-            body: { title: `CY Add Item ${Date.now()}`, type: "Auction" },
-            headers: { "Content-Type": "application/json" },
-        }).then((res) => {
-            const id = res.body.fundraiser.id;
-            cy.visit(`/fundraiser/view/${id}`);
-            cy.contains("a", "Add Item")
-                .should("have.attr", "href")
-                .and("include", `/fundraiser/${id}/donated-items/editor`);
+            url: `/fundraiser/${SEEDED_RAFFLE}/reports/catalog`,
+            followRedirect: false,
+            failOnStatusCode: false,
+        }).then((catalogRes) => {
+            expect(catalogRes.status).to.eq(302);
+            expect(catalogRes.headers.location).to.include(`/fundraiser/view/${SEEDED_RAFFLE}`);
+        });
+        cy.request({
+            url: `/fundraiser/${SEEDED_RAFFLE}/reports/certificates`,
+            followRedirect: false,
+            failOnStatusCode: false,
+        }).then((certRes) => {
+            expect(certRes.status).to.eq(302);
+            expect(certRes.headers.location).to.include(`/fundraiser/view/${SEEDED_RAFFLE}`);
         });
     });
 
-    it("view page no longer shows a Finance Reports section", () => {
-        cy.visit("/fundraiser/view/1");
-        cy.get("body").should("not.contain", "Finance Reports");
-    });
-
-    it("view page shows Bid Sheets for an Auction fundraiser", () => {
+    it("bid-sheets route redirects away for the seeded raffle", () => {
         cy.request({
-            method: "POST",
-            url: "/api/fundraisers",
-            body: { title: `CY Auction Reports ${Date.now()}`, type: "Auction" },
-            headers: { "Content-Type": "application/json" },
-        }).then((res) => {
-            const id = res.body.fundraiser.id;
-            cy.visit(`/fundraiser/view/${id}`);
-            cy.contains("a", "Bid Sheets").should("exist");
-            cy.contains("a", "Catalog").should("exist");
-            cy.contains("a", "Certificates").should("exist");
-            cy.contains("a", "Buyer Statements").should("exist");
+            url: `/fundraiser/${SEEDED_RAFFLE}/reports/bid-sheets`,
+            followRedirect: false,
+            failOnStatusCode: false,
+        }).then((reportRes) => {
+            expect(reportRes.status).to.eq(302);
+            expect(reportRes.headers.location).to.include(`/fundraiser/view/${SEEDED_RAFFLE}`);
         });
     });
 
-    it("view page hides Bid Sheets/Catalog/Certificates for a Raffle fundraiser but keeps Buyer Statements", () => {
-        cy.request({
-            method: "POST",
-            url: "/api/fundraisers",
-            body: { title: `CY Raffle Reports ${Date.now()}`, type: "Raffle" },
-            headers: { "Content-Type": "application/json" },
-        }).then((res) => {
-            const id = res.body.fundraiser.id;
-            cy.visit(`/fundraiser/view/${id}`);
-            cy.contains("a", "Bid Sheets").should("not.exist");
-            cy.contains("a", "Catalog").should("not.exist");
-            cy.contains("a", "Certificates").should("not.exist");
-            cy.contains("a", "Buyer Statements").should("exist");
-            // Donated Items itself stays — Batch Winner Entry depends on it to record drawing winners.
-            cy.contains("Donated Items").should("exist");
-            cy.contains("a", "Add Item").should("exist");
-        });
-    });
-
-    it("catalog and certificates routes redirect away for a Raffle fundraiser", () => {
-        cy.request({
-            method: "POST",
-            url: "/api/fundraisers",
-            body: { title: `CY Raffle Catalog Route ${Date.now()}`, type: "Raffle" },
-            headers: { "Content-Type": "application/json" },
-        }).then((res) => {
-            const id = res.body.fundraiser.id;
-            cy.request({
-                url: `/fundraiser/${id}/reports/catalog`,
-                followRedirect: false,
-                failOnStatusCode: false,
-            }).then((catalogRes) => {
-                expect(catalogRes.status).to.eq(302);
-                expect(catalogRes.headers.location).to.include(`/fundraiser/view/${id}`);
-            });
-            cy.request({
-                url: `/fundraiser/${id}/reports/certificates`,
-                followRedirect: false,
-                failOnStatusCode: false,
-            }).then((certRes) => {
-                expect(certRes.status).to.eq(302);
-                expect(certRes.headers.location).to.include(`/fundraiser/view/${id}`);
-            });
-        });
-    });
-
-    it("bid-sheets route redirects away for a non-eligible fundraiser type", () => {
-        cy.request({
-            method: "POST",
-            url: "/api/fundraisers",
-            body: { title: `CY Raffle Route ${Date.now()}`, type: "Raffle" },
-            headers: { "Content-Type": "application/json" },
-        }).then((res) => {
-            const id = res.body.fundraiser.id;
-            cy.request({
-                url: `/fundraiser/${id}/reports/bid-sheets`,
-                followRedirect: false,
-                failOnStatusCode: false,
-            }).then((reportRes) => {
-                expect(reportRes.status).to.eq(302);
-                expect(reportRes.headers.location).to.include(`/fundraiser/view/${id}`);
-            });
-        });
-    });
-
-    it("editor page hides 'Generate Bid Sheets' and 'Generate Catalog' for a Raffle fundraiser", () => {
-        cy.request({
-            method: "POST",
-            url: "/api/fundraisers",
-            body: { title: `CY Editor Raffle ${Date.now()}`, type: "Raffle" },
-            headers: { "Content-Type": "application/json" },
-        }).then((res) => {
-            const id = res.body.fundraiser.id;
-            cy.visit(`/fundraiser/editor/${id}`);
-            cy.contains("Generate Bid Sheets").should("not.exist");
-            cy.contains("Generate Catalog").should("not.exist");
-            cy.contains("Generate Certificates").should("not.exist");
-            // Add Donated Item stays — Batch Winner Entry depends on donated items to record drawing winners.
-            cy.contains("a", "Add Donated Item").should("exist");
-        });
+    it("editor page hides report links for the seeded raffle", () => {
+        cy.visit(`/fundraiser/editor/${SEEDED_RAFFLE}`);
+        cy.contains("Generate Bid Sheets").should("not.exist");
+        cy.contains("Generate Catalog").should("not.exist");
+        cy.contains("Generate Certificates").should("not.exist");
+        cy.contains("a", "Add Donated Item").should("exist");
     });
 
     it("view page redirects to listing for unknown fundraiser", () => {
@@ -512,27 +399,22 @@ describe("Fund Raiser", () => {
 
     it("status filter narrows listing without error", () => {
         cy.visit("/fundraiser/?filterStatus=Active");
-        cy.contains("Fundraiser Listing");
-        // The page should not contain a PHP error trace
+        cy.get("#fundraisers").should("contain.text", "Summer Harvest Raffle");
+        cy.contains("Spring Silent Auction").should("not.exist");
         cy.get("body").should("not.contain", "Fatal error");
         cy.get("body").should("not.contain", "Uncaught");
     });
 
     it("type filter narrows listing without error", () => {
-        cy.visit("/fundraiser/?filterType=Auction");
-        cy.contains("Fundraiser Listing");
+        cy.visit("/fundraiser/?filterType=Raffle");
+        cy.get("body").should("contain.text", "Summer Harvest Raffle");
+        cy.get("body").should("not.contain.text", "2016 Car Wash");
         cy.get("body").should("not.contain", "Fatal error");
     });
 
     // -----------------------------------------------------------------------
     // Listing — archive collapse section (PR #9188)
     // -----------------------------------------------------------------------
-
-    it("archive collapse section is present on the listing page", () => {
-        cy.visit("/fundraiser/");
-        // The archive collapse target must exist in the DOM
-        cy.get("#archiveCollapse").should("exist");
-    });
 
     it("listing header reads 'Active Fundraisers' with no status filter", () => {
         cy.visit("/fundraiser/");
@@ -542,23 +424,10 @@ describe("Fund Raiser", () => {
     it("listing header reflects the applied status filter and hides the archive card", () => {
         cy.visit("/fundraiser/?filterStatus=Closed");
         cy.get(".card-title").first().should("contain.text", "Closed Fundraisers");
+        cy.get("#fundraisers").should("contain.text", "Spring Silent Auction");
         cy.get("#archiveCollapse").should("not.exist");
     });
 
-
-    it("Donors page renders at /fundraiser/1/donors", () => {
-        cy.visit("/fundraiser/1/donors");
-        cy.contains("Add Donors to Buyer List");
-    });
-
-    // -----------------------------------------------------------------------
-    // Batch winner
-    // -----------------------------------------------------------------------
-
-    it("Batch winner form renders at /fundraiser/1/batch-winner", () => {
-        cy.visit("/fundraiser/1/batch-winner");
-        cy.contains("Batch Winner Entry");
-    });
 
     // -----------------------------------------------------------------------
     // PDF report smoke tests
@@ -566,27 +435,39 @@ describe("Fund Raiser", () => {
     // beforeEach and is faster than cy.visit for binary responses.
     // -----------------------------------------------------------------------
 
-    it("bid-sheets returns application/pdf", () => {
-        cy.request("/fundraiser/1/reports/bid-sheets")
-            .its("headers.content-type")
-            .should("include", "application/pdf");
+    it("bid-sheets returns the seeded silent-auction items", () => {
+        cy.request({ url: `/fundraiser/${SEEDED_AUCTION}/reports/bid-sheets`, encoding: "binary" }).then((response) => {
+            expect(response.headers["content-type"]).to.include("application/pdf");
+            return pdfText(response.body).then((lines) => {
+                expect(lines.join(" ")).to.include("Weekend at the church cabin");
+            });
+        });
     });
 
-    it("certificates returns application/pdf", () => {
-        cy.request("/fundraiser/1/reports/certificates")
-            .its("headers.content-type")
-            .should("include", "application/pdf");
+    it("certificates returns the seeded silent-auction items", () => {
+        cy.request({ url: `/fundraiser/${SEEDED_AUCTION}/reports/certificates`, encoding: "binary" }).then((response) => {
+            expect(response.headers["content-type"]).to.include("application/pdf");
+            return pdfText(response.body).then((lines) => {
+                expect(lines.join(" ")).to.include("Handmade quilt");
+            });
+        });
     });
 
-    it("catalog returns application/pdf", () => {
-        cy.request("/fundraiser/1/reports/catalog")
-            .its("headers.content-type")
-            .should("include", "application/pdf");
+    it("catalog returns the seeded silent-auction items", () => {
+        cy.request({ url: `/fundraiser/${SEEDED_AUCTION}/reports/catalog`, encoding: "binary" }).then((response) => {
+            expect(response.headers["content-type"]).to.include("application/pdf");
+            return pdfText(response.body).then((lines) => {
+                expect(lines.join(" ")).to.include("Spring Silent Auction");
+            });
+        });
     });
 
-    it("statement (GET) returns application/pdf", () => {
-        cy.request("/fundraiser/1/reports/statement")
-            .its("headers.content-type")
-            .should("include", "application/pdf");
+    it("statement returns the seeded silent-auction buyers", () => {
+        cy.request({ url: `/fundraiser/${SEEDED_AUCTION}/reports/statement`, encoding: "binary" }).then((response) => {
+            expect(response.headers["content-type"]).to.include("application/pdf");
+            return pdfText(response.body).then((lines) => {
+                expect(lines.join(" ")).to.include("Constance & Marion Hart");
+            });
+        });
     });
 });

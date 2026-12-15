@@ -1,5 +1,7 @@
 /// <reference types="cypress" />
 
+import { pdfText } from "../../../support/pdf-text";
+
 /**
  * Comprehensive test suite for ConfirmReport and ConfirmReportEmail features
  *
@@ -20,21 +22,14 @@ describe("Confirmation Reports - MVC Routes", () => {
      * Direct form login — clears existing cookies and authenticates as admin
      * via the real ChurchCRM login page (/session/begin). More reliable than
      * cy.setupAdminSession() for pages that require specific role flags
-     * (MenuOptions), because it guarantees a fresh PHP session without any
+     * (EditRecords), because it guarantees a fresh PHP session without any
      * contamination from prior tests.
      * Pattern follows cypress/e2e/ui/people/standard.cart-to-family.spec.js.
      */
-    function freshAdminLogin() {
-        cy.clearCookies();
-        cy.visit("/session/begin");
-        cy.get("input[name=User]").type(Cypress.env("admin.username"));
-        cy.get("input[name=Password]").type(Cypress.env("admin.password") + "{enter}");
-        cy.url().should("not.include", "/session/begin");
-    }
 
     beforeEach(() => {
-        freshAdminLogin();
-        cy.visit("/LettersAndLabels.php");
+        cy.freshAdminFormLogin();
+        cy.visit("/people/reports/letters-and-labels");
     });
 
     describe("MVC route - PDF Generation (GET /people/report/verify)", () => {
@@ -117,6 +112,17 @@ describe("Confirmation Reports - MVC Routes", () => {
                 expect(interception.response.statusCode).to.equal(200);
                 expect(interception.response.headers["content-type"]).to.include("application/pdf");
             });
+        });
+
+        it("lists no family email, only the members' own emails", () => {
+            cy.request({ url: "/people/report/verify?familyId=1", encoding: "binary" })
+                .then((response) => pdfText(response.body))
+                .then((lines) => {
+                    const text = lines.join(" ");
+                    expect(text).to.include("Home Phone");
+                    expect(text).to.not.include("Family Email");
+                    expect(text).to.include("mathew.campbell");
+                });
         });
 
         it("should handle invalid family ID gracefully", () => {
@@ -264,9 +270,8 @@ describe("Confirmation Reports - MVC Routes", () => {
             cy.get('[data-cy="email-result-alert"]').should("exist");
             // Dismiss the alert with the bootstrap btn-close
             cy.get('[data-cy="email-result-alert"] .btn-close').click();
-            // After clicking close the alert fades out — just assert it no longer has 'show'
-            // (do NOT assert not.exist because of BS5 async fade transition)
-            cy.get('[data-cy="email-result-alert"]').should("not.have.class", "show");
+            // BS5 removes the alert from the DOM after its fade; not.exist retries through it.
+            cy.get('[data-cy="email-result-alert"]').should("not.exist");
         });
 
         it("Retry button is present and triggers the confirmation modal", () => {
@@ -280,7 +285,7 @@ describe("Confirmation Reports - MVC Routes", () => {
     // Part 2: Send Confirmation Preview Modal
     // ================================================================
     describe("People Verify — send confirmation modal", () => {
-        // The outer beforeEach already calls freshAdminLogin(). This inner beforeEach
+        // The outer beforeEach already calls cy.freshAdminFormLogin(). This inner beforeEach
         // only navigates to the verify page — no second login needed.
         beforeEach(() => {
             cy.visit("people/verify");
@@ -403,6 +408,40 @@ describe("Confirmation Reports - MVC Routes", () => {
             cy.get("#previewFetchError").should("have.class", "d-none");
             // Preview should populate without TypeError
             cy.get('[data-cy="modal-recipient-count"]').should("be.visible");
+        });
+    });
+});
+
+describe("People Verify for an Edit Records-only user", () => {
+    beforeEach(() => cy.setupNoFinanceSession());
+
+    it("opens the verify page and the dashboard links to it", () => {
+        cy.visit("/people/dashboard");
+        cy.get('a[href$="/people/verify"]').click();
+        cy.contains("People Verify Dashboard");
+    });
+
+    it("downloads the verify report", () => {
+        cy.request({ url: "people/report/verify?familyId=1", encoding: "binary" }).then((resp) => {
+            expect(resp.status).to.eq(200);
+            expect(resp.headers["content-type"]).to.include("application/pdf");
+        });
+    });
+
+    it("sends the family email request without being refused", () => {
+        cy.visit("people/verify");
+        cy.get('#verifyEmailAllForm input[name="csrf_token"]').invoke("val").then((token) => {
+            cy.request({
+                method: "POST",
+                url: "people/report/verify/email",
+                form: true,
+                body: { csrf_token: token, familyId: 1 },
+                followRedirect: false,
+                failOnStatusCode: false,
+            }).then((resp) => {
+                expect(resp.status).to.eq(302);
+                expect(resp.headers.location).not.to.include("access-denied");
+            });
         });
     });
 });

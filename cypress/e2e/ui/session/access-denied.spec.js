@@ -75,13 +75,6 @@ describe("Access Denied Page", () => {
             cy.contains("Add records permission").should("be.visible");
         });
 
-        it("Should display MenuOptions role description", () => {
-            cy.visit("/v2/access-denied?role=MenuOptions");
-            cy.contains("Permission Required").should("be.visible");
-            cy.get(".callout-warning").should("be.visible");
-            cy.contains("Menu options access").should("be.visible");
-        });
-
         it("Should display Notes role description", () => {
             cy.visit("/v2/access-denied?role=Notes");
             cy.contains("Permission Required").should("be.visible");
@@ -108,7 +101,7 @@ describe("Access Denied Page", () => {
         it("Should redirect to dashboard when clicking Go to Dashboard button", () => {
             cy.visit("/v2/access-denied?role=Admin");
             cy.get("a").contains("Go to Dashboard").click();
-            cy.url().should("include", "/v2/dashboard");
+            cy.url().should("include", "/people/dashboard");
             cy.contains("Dashboard").should("be.visible");
         });
     });

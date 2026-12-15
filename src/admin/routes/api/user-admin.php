@@ -1,10 +1,15 @@
 <?php
 
+use ChurchCRM\Authentication\AuthenticationManager;
+use ChurchCRM\Authentication\SignInThrottle;
 use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\Emails\users\AccountDeletedEmail;
 use ChurchCRM\Emails\users\ResetPasswordEmail;
 use ChurchCRM\Emails\users\UnlockedEmail;
 use ChurchCRM\model\ChurchCRM\UserConfigQuery;
+use ChurchCRM\Service\PersonSignInService;
+use ChurchCRM\Service\UserService;
+use ChurchCRM\Slim\Middleware\CSRFMiddleware;
 use ChurchCRM\Slim\Middleware\Request\Auth\AdminRoleAuthMiddleware;
 use ChurchCRM\Slim\Middleware\Api\UserMiddleware;
 use ChurchCRM\Slim\SlimUtils;
@@ -84,9 +89,38 @@ $app->group('/api/user/{userId:[0-9]+}', function (RouteCollectorProxy $group): 
     $group->post('/disableTwoFactor', function (Request $request, Response $response, array $args): Response {
         $user = $request->getAttribute('user');
         $user->disableTwoFactorAuthentication();
+        $user->createTimeLineNote('2fa-disabled');
 
         return SlimUtils::renderSuccessJSON($response);
     });
+
+    /**
+     * @OA\Post(
+     *     path="/api/user/{userId}/setTwoFactorRequired",
+     *     summary="Require or stop requiring 2FA for one user (Admin role required)",
+     *     description="Works alongside bRequire2FA. A user who has not enrolled gets the same grace period and enrollment redirect as under bRequire2FA, starting today.",
+     *     tags={"Admin"},
+     *     security={{"ApiKeyAuth":{}}},
+     *     @OA\Parameter(name="userId", in="path", required=true, @OA\Schema(type="integer")),
+     *     @OA\RequestBody(required=true, @OA\JsonContent(required={"required"}, @OA\Property(property="required", type="boolean"))),
+     *     @OA\Response(response=200, description="Requirement saved",
+     *         @OA\JsonContent(@OA\Property(property="required", type="boolean"))
+     *     ),
+     *     @OA\Response(response=400, description="required is missing or not a boolean"),
+     *     @OA\Response(response=403, description="Admin role required")
+     * )
+     */
+    $group->post('/setTwoFactorRequired', function (Request $request, Response $response, array $args): Response {
+        $input = $request->getParsedBody();
+        $required = is_array($input) ? ($input['required'] ?? null) : null;
+        if (!is_bool($required)) {
+            return SlimUtils::renderErrorJSON($response, gettext('Say whether 2FA is required.'), [], 400);
+        }
+        $user = $request->getAttribute('user');
+        $user->setTwoFactorRequirement($required);
+
+        return SlimUtils::renderJSON($response, ['required' => (bool) $user->getTwoFactorAuthRequired()]);
+    })->add(new CSRFMiddleware());
 
     /**
      * @OA\Post(
@@ -101,8 +135,7 @@ $app->group('/api/user/{userId:[0-9]+}', function (RouteCollectorProxy $group): 
      */
     $group->post('/login/reset', function (Request $request, Response $response, array $args): Response {
         $user = $request->getAttribute('user');
-        $user->setFailedLogins(0);
-        $user->save();
+        SignInThrottle::unlockAccount($user);
         $user->createTimeLineNote('login-reset');
         $email = new UnlockedEmail($user);
         if (!$email->send()) {
@@ -116,17 +149,43 @@ $app->group('/api/user/{userId:[0-9]+}', function (RouteCollectorProxy $group): 
      * @OA\Delete(
      *     path="/api/user/{userId}/",
      *     summary="Delete a user account (Admin role required)",
+     *     description="Removes the login only; the person and everything they entered stay. With disableSignIn true, also turns on Disable sign-in for the person so they cannot use the Member Portal.",
      *     tags={"Admin"},
      *     security={{"ApiKeyAuth":{}}},
      *     @OA\Parameter(name="userId", in="path", required=true, @OA\Schema(type="integer")),
+     *     @OA\RequestBody(required=false, @OA\JsonContent(@OA\Property(property="disableSignIn", type="boolean", default=false))),
      *     @OA\Response(response=200, description="User deleted",
      *         @OA\JsonContent(@OA\Property(property="user", type="string", description="Deleted username"))
      *     ),
-     *     @OA\Response(response=403, description="Admin role required")
+     *     @OA\Response(response=403, description="Admin role required, your own account, or the last administrator")
      * )
      */
     $group->delete('/', function (Request $request, Response $response, array $args): Response {
         $user = $request->getAttribute('user');
+        $currentUser = AuthenticationManager::getCurrentUser();
+
+        // Never delete yourself or the last administrator (#8672).
+        $blockedReason = (new UserService())->getUserDeletionBlockedReason($user, $currentUser);
+        if ($blockedReason !== null) {
+            return SlimUtils::renderErrorJSON($response, $blockedReason, [], 403);
+        }
+
+        // Deleting the login removes staff access only. With disableSignIn,
+        // also turn on Disable sign-in so the person can't keep using the
+        // Member Portal with an email link, device or passkey (#8672).
+        $input = $request->getParsedBody();
+        $disableSignIn = is_array($input) && ($input['disableSignIn'] ?? false) === true;
+        $person = $user->getPerson();
+        if ($disableSignIn && $person !== null && $currentUser !== null) {
+            try {
+                (new PersonSignInService())->disable($person, $currentUser, gettext('Login deleted'));
+            } catch (DomainException $e) {
+                if ($e->getCode() !== 409) {
+                    return SlimUtils::renderErrorJSON($response, $e->getMessage(), [], 403);
+                }
+            }
+        }
+
         $userName = $user->getName();
         UserConfigQuery::create()->filterByPeronId($user->getId())->delete();
 

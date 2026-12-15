@@ -14,7 +14,11 @@ describe("User Editor - ORM Migration Tests", () => {
     });
 
     function createCustomUser() {
-        cy.makePrivateAdminAPICall("DELETE", `/admin/api/user/${throwawayPersonId}`, null, [200, 204, 404]);
+        // Defensive pre-delete: the user may legitimately not exist yet, so 404 is allowed.
+        // The trailing slash is required — the route is declared as $group->delete('/') inside
+        // $app->group('/api/user/{userId}'), so the slash-less form 404s and the call no-ops
+        // (issue #9782).
+        cy.makePrivateAdminAPICall("DELETE", `/admin/api/user/${throwawayPersonId}/`, null, [200, 404]);
         // The API call's response Set-Cookie will overwrite the browser's session cookie
         // and contaminate the Cypress 'admin-session' cache when cy.session() implicitly
         // saves the current browser state. Clear all saved sessions then force a fresh
@@ -32,12 +36,16 @@ describe("User Editor - ORM Migration Tests", () => {
         // but the response Set-Cookie still updates the browser jar, contaminating
         // the 'admin-session' Cypress cache. Clear all sessions after cleanup so
         // the next test's beforeEach re-establishes a clean admin session.
-        cy.makePrivateAdminAPICall("DELETE", `/admin/api/user/${throwawayPersonId}`, null, [200, 204, 404]);
+        //
+        // The user was created by createCustomUser(), so this must return 200.
+        // Accepting 404 would hide a cleanup that never ran (issue #9782).
+        cy.makePrivateAdminAPICall("DELETE", `/admin/api/user/${throwawayPersonId}/`, null, 200);
         cy.then(() => Cypress.session.clearAllSavedSessions());
     }
 
     function createCustomUser2() {
-        cy.makePrivateAdminAPICall("DELETE", `/admin/api/user/${throwawayPersonId2}`, null, [200, 204, 404]);
+        // Defensive pre-delete — 404 allowed, see createCustomUser().
+        cy.makePrivateAdminAPICall("DELETE", `/admin/api/user/${throwawayPersonId2}/`, null, [200, 404]);
         cy.then(() => Cypress.session.clearAllSavedSessions());
         cy.setupAdminSession();
         cy.intercept("POST", `**/admin/system/users/new*`).as("saveUser");
@@ -47,7 +55,8 @@ describe("User Editor - ORM Migration Tests", () => {
     }
 
     function deleteUser2() {
-        cy.makePrivateAdminAPICall("DELETE", `/admin/api/user/${throwawayPersonId2}`, null, [200, 204, 404]);
+        // Must succeed — the user was created by createCustomUser2().
+        cy.makePrivateAdminAPICall("DELETE", `/admin/api/user/${throwawayPersonId2}/`, null, 200);
         cy.then(() => Cypress.session.clearAllSavedSessions());
     }
 
@@ -77,6 +86,37 @@ describe("User Editor - ORM Migration Tests", () => {
         cy.get("#customPermissions").should("be.visible");
         cy.get("#EditRecords").should("be.checked");
         deleteUser2();
+    });
+
+    it("Should persist Manage My Ministries for a Custom user, and show it on the user page (2026-09-18)", () => {
+        // Person 10 has no seeded user account; a different row from the other tests
+        // so parallel workers never race on it.
+        const personId = 10;
+        cy.makePrivateAdminAPICall("DELETE", `/admin/api/user/${personId}/`, null, [200, 404]);
+        cy.then(() => Cypress.session.clearAllSavedSessions());
+        cy.setupAdminSession();
+        cy.intercept("POST", `**/admin/system/users/new*`).as("saveUser");
+        cy.visit(`admin/system/users/new?personId=${personId}`);
+        cy.contains("User Editor");
+        cy.get("#customPermissions").should("be.visible");
+
+        // Both switches exist, side by side, and only the coordinator's one is set.
+        cy.get("label[for='ManageMinistries']").should("contain.text", "Manage Ministries");
+        cy.get("label[for='ManageMyMinistries']").should("contain.text", "Manage My Ministries");
+        cy.get("#ManageMyMinistries").check();
+        cy.get("#ManageMinistries").should("not.be.checked");
+        cy.get("#SaveButton").click();
+        cy.wait("@saveUser");
+
+        cy.visit(`admin/system/users/${personId}/edit`);
+        cy.contains("User Editor");
+        cy.get("#customPermissions").should("be.visible");
+        cy.get("#ManageMyMinistries").should("be.checked");
+        cy.get("#ManageMinistries").should("not.be.checked");
+
+        // The trailing slash matters: without it the route 404s and the account leaks (#9782).
+        cy.makePrivateAdminAPICall("DELETE", `/admin/api/user/${personId}/`, null, 200);
+        cy.then(() => Cypress.session.clearAllSavedSessions());
     });
 
     it("Should update username via ORM", () => {
@@ -117,8 +157,9 @@ describe("User Editor - ORM Migration Tests", () => {
         // This test covers both states:
         //   - new user WITHOUT Manage Events → AddEvent unchecked after load (explicit FALSE row)
         //   - edit to enable Manage Events → AddEvent checked after reload (TRUE row)
-        //   - switching to self-service mode clears the toggle (JS exclusivity)
-        cy.makePrivateAdminAPICall("DELETE", `/admin/api/user/${throwawayPersonId3}`, null, [200, 204, 404]);
+        //   - switching to Administrator mode clears the toggle
+        // Defensive pre-delete — 404 allowed, see createCustomUser().
+        cy.makePrivateAdminAPICall("DELETE", `/admin/api/user/${throwawayPersonId3}/`, null, [200, 404]);
         cy.then(() => Cypress.session.clearAllSavedSessions());
         cy.setupAdminSession();
 
@@ -151,12 +192,12 @@ describe("User Editor - ORM Migration Tests", () => {
         cy.get("#customPermissions").should("be.visible");
         cy.get("#AddEvent").should("be.checked");
 
-        // --- Part 3: JS exclusivity — switching to self-service must clear AddEvent ---
-        cy.contains('.form-selectgroup-item', 'Self').click();
+        // --- Part 3: switching to Administrator clears AddEvent ---
+        cy.contains(".form-selectgroup-item", "Administrator").click();
         cy.get("#AddEvent").should("not.be.checked");
 
-        // Cleanup
-        cy.makePrivateAdminAPICall("DELETE", `/admin/api/user/${throwawayPersonId3}`, null, [200, 204, 404]);
+        // Cleanup — the user was created above, so this must return 200.
+        cy.makePrivateAdminAPICall("DELETE", `/admin/api/user/${throwawayPersonId3}/`, null, 200);
         cy.then(() => Cypress.session.clearAllSavedSessions());
     });
 });
@@ -174,8 +215,59 @@ describe("User Editor - Person picker (no ?personId)", () => {
         // Username field present
         cy.get("#UserName").should("exist");
         // Access level radios present
-        cy.get('input[name="accessMode"]').should("have.length", 3);
+        cy.get('input[name="accessMode"]').should("have.length", 2);
         // Save button present
         cy.get("#SaveButton").should("exist");
+    });
+});
+
+describe("User Editor - Manage My Ministries on an existing user (#10370)", () => {
+    const personId = 901; // noperm.user: Custom access, every permission off
+
+    const storedManageMyMinistries = () =>
+        cy
+            .dbQuery("SELECT usr_ManageMyMinistries AS v FROM user_usr WHERE usr_per_ID = ?", [personId])
+            .then(({ rows }) => Number(rows[0].v));
+
+    const saveAndReopen = () => {
+        cy.intercept("POST", `**/admin/system/users/${personId}/edit*`).as("editUser");
+        cy.get("#SaveButton").click();
+        cy.wait("@editUser").its("response.statusCode").should("eq", 302);
+        cy.visit(`/admin/system/users/${personId}/edit`);
+        cy.contains("User Editor");
+    };
+
+    before(() => {
+        storedManageMyMinistries().should("eq", 0);
+        cy.dbQuery("SELECT COUNT(*) AS n FROM userconfig_ucfg WHERE ucfg_per_id = ?", [personId])
+            .then(({ rows }) => Number(rows[0].n))
+            .should("eq", 0);
+    });
+
+    after(() => {
+        cy.dbQuery("UPDATE user_usr SET usr_ManageMyMinistries = 0 WHERE usr_per_ID = ?", [personId]);
+        cy.dbQuery("DELETE FROM userconfig_ucfg WHERE ucfg_per_id = ?", [personId]);
+    });
+
+    beforeEach(() => {
+        cy.setupAdminSession();
+    });
+
+    it("grants and then revokes Manage My Ministries", () => {
+        cy.visit(`/admin/system/users/${personId}/edit`);
+        cy.contains("User Editor");
+        cy.get('input[name="accessMode"][value="custom"]').check({ force: true });
+        cy.get("#customPermissions").should("be.visible");
+        cy.get("#ManageMyMinistries").should("not.be.checked").check();
+        saveAndReopen();
+        cy.get("#ManageMyMinistries").should("be.checked");
+        cy.get("#ManageMinistries").should("not.be.checked");
+        storedManageMyMinistries().should("eq", 1);
+
+        cy.get('input[name="accessMode"][value="custom"]').should("be.checked");
+        cy.get("#ManageMyMinistries").uncheck();
+        saveAndReopen();
+        cy.get("#ManageMyMinistries").should("not.be.checked");
+        storedManageMyMinistries().should("eq", 0);
     });
 });

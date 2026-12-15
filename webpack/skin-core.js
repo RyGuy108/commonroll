@@ -10,10 +10,10 @@
  * When adding a new shared CSS dependency, add it to skin-core-css.js.
  */
 
-// Import jQuery and expose it globally for legacy code compatibility
-import $ from "jquery";
-
-window.jQuery = window.$ = $;
+// jQuery, moment, Inputmask, date pickers, DataTables, bootbox, i18next, JustValidate.
+import "./vendor-globals";
+import "../src/skin/js/Footer.js";
+import "./locale-loader";
 
 // Import ApexCharts - Tabler-recommended charting library (replacing Chart.js)
 import ApexCharts from "apexcharts";
@@ -31,7 +31,7 @@ import "./skin-core-css";
 
 import { initializeQuillEditor } from "./quill-editor.js";
 
-// Import notifier module (Notyf wrapper for notifications)
+// window.CRM.notify() toasts
 import "../src/skin/js/notifier.js";
 
 // Import cart management module
@@ -46,8 +46,55 @@ import { deletePhoto, showPhotoLightbox } from "./photo-utils";
 // Import form utilities (phone mask toggles, etc.)
 import "../src/skin/js/form-utils.js";
 
+import { notifyAPIError } from "./api-utils";
+import { alertAction, confirmAction, promptAction } from "./common/confirm-action";
+import { copyText } from "./common/copy-to-clipboard";
+import { showNoInvitationNotice } from "./common/no-invitation-notice";
+// Shared AJAX person-search TomSelect (#9819)
+import { initAllPersonSelects, initPersonSelect } from "./common/person-select";
+import { installPageConfig } from "./crm-bootstrap";
+import { escapeHtml } from "./utils/escape-html";
+
+// Row/dropdown menus escape overflow-clipping containers
+import "./common/dropdown-overflow";
+import "./common/landing-page";
+import "./common/row-pager";
+
 // Import issue reporter (GitHub issue modal)
 import "../src/skin/js/IssueReporter.js";
+
+// Last-resort copy feedback: a dialog with the text pre-selected, so the
+// user can copy with the keyboard when every clipboard mechanism failed.
+const showManualCopy = (text) => {
+  alertAction(
+    "",
+    `<p>${i18next.t("Press CTRL + C to copy")}</p><textarea class="form-control" rows="2" readonly>${escapeHtml(text)}</textarea>`,
+    {
+      onShown: (modal) => {
+        const field = modal.querySelector("textarea");
+        field.focus();
+        field.select();
+      },
+    },
+  );
+};
+
+/**
+ * window.CRM.copyToClipboard(text, successMsg): success toast, manual-copy
+ * dialog when every mechanism failed. Transport lives in the shared helper
+ * (./common/copy-to-clipboard); this is the admin-shell entry point plain
+ * scripts call (debug page, CommunicationUtils).
+ */
+const copyToClipboard = (text, successMsg) => {
+  const msg = successMsg || i18next.t("Copied to clipboard");
+  return copyText(text).then((copied) => {
+    if (copied) {
+      window.CRM.notify(msg, { type: "success", delay: 3000 });
+    } else {
+      showManualCopy(text);
+    }
+  });
+};
 
 // Make Quill initialization function available globally
 if (typeof window !== "undefined") {
@@ -58,8 +105,18 @@ if (typeof window !== "undefined") {
 
   // Make photo utilities available globally
   window.CRM = window.CRM || {};
+  installPageConfig();
+  window.CRM.confirmAction = confirmAction;
+  window.CRM.alertAction = alertAction;
+  window.CRM.promptAction = promptAction;
+  window.CRM.showNoInvitationNotice = showNoInvitationNotice;
+  window.CRM.notifyAPIError = notifyAPIError;
   window.CRM.showPhotoLightbox = showPhotoLightbox;
   window.CRM.deletePhoto = deletePhoto;
+
+  window.CRM.initPersonSelect = initPersonSelect;
+  window.CRM.initAllPersonSelects = initAllPersonSelects;
+  window.CRM.copyToClipboard = copyToClipboard;
 
   // Process any queued editors
   if (window._quillInitQueue && window._quillInitQueue.length > 0) {
@@ -159,7 +216,8 @@ if (typeof window !== "undefined") {
 
         // Dropdown parent (for modals like bootbox)
         if (opts.dropdownParent) {
-          tsOpts.dropdownParent = opts.dropdownParent instanceof $ ? opts.dropdownParent[0] : opts.dropdownParent;
+          tsOpts.dropdownParent =
+            opts.dropdownParent instanceof window.$ ? opts.dropdownParent[0] : opts.dropdownParent;
         }
 
         // Merge any extra TomSelect-native options

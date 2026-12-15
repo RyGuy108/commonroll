@@ -1,12 +1,41 @@
 <?php
 
 use ChurchCRM\dto\SystemURLs;
+use ChurchCRM\Utils\CSRFUtils;
 use ChurchCRM\Utils\InputUtils;
 
 require SystemURLs::getDocumentRoot() . '/Include/Header.php';
 ?>
 
-<p class="text-body-secondary mb-3"><?= sprintf(gettext('Manage %s options'), InputUtils::escapeHTML($noun)) ?></p>
+<?php if ($mode === 'grades'): ?>
+<div class="card mb-4" id="gradeNamesCard">
+    <div class="card-header">
+        <h5 class="mb-0">
+            <i class="fa-solid fa-earth-americas me-2"></i>
+            <?= gettext('Grade Names') ?>
+        </h5>
+    </div>
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-6">
+                <label for="gradePreset" class="form-label"><?= gettext('Country') ?></label>
+                <select id="gradePreset" class="form-select">
+                    <?php foreach ($gradePresets as $presetKey => $presetName): ?>
+                    <option value="<?= InputUtils::escapeAttribute($presetKey) ?>"<?= $presetKey === $currentGradePreset ? ' selected' : '' ?>><?= InputUtils::escapeHTML($presetName) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-auto">
+                <button type="button" class="btn btn-primary" id="applyGradePreset" data-csrf-token="<?= InputUtils::escapeAttribute(CSRFUtils::generateToken()) ?>">
+                    <i class="fa-solid fa-check me-1"></i><?= gettext('Apply') ?>
+                </button>
+            </div>
+        </div>
+        <div class="form-text mt-2"><?= gettext('Renames the grades to the names used in that country. People keep their grade, and grades you added yourself stay.') ?></div>
+    </div>
+</div>
+<script src="<?= SystemURLs::assetVersioned('/skin/v2/admin-grade-names.min.js') ?>" nonce="<?= SystemURLs::getCSPNonce() ?>"></script>
+<?php endif; ?>
 
 <!-- Add New Option -->
 <div class="card mb-4">
@@ -14,7 +43,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
     <div class="card-header">
         <h5 class="mb-0">
             <i class="fa-solid fa-plus"></i>
-            <?= gettext('Add New') . ' ' . InputUtils::escapeHTML($noun) ?>
+            <?= InputUtils::escapeHTML($addLabel) ?>
         </h5>
     </div>
     <div class="card-body">
@@ -28,7 +57,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
         <div class="text-center mt-3">
             <button type="button" class="btn btn-success" id="addOptionBtn">
                 <i class="fa-solid fa-plus"></i>
-                <?= gettext('Add New') . ' ' . InputUtils::escapeHTML($noun) ?>
+                <?= InputUtils::escapeHTML($addLabel) ?>
             </button>
         </div>
     </div>
@@ -43,14 +72,15 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
         </h5>
         <span class="badge bg-primary text-white ms-auto" id="optionCount"><?= $optionRows->count() ?></span>
     </div>
-    <div class="card-body" style="overflow: visible;">
+    <div class="card-body overflow-visible">
         <table class="table table-hover table-sm mb-0" id="optionsTable">
             <thead>
                 <tr>
-                    <th style="width: 80px;"><?= gettext('Order') ?></th>
+                    <th class="admin-col-80"><?= gettext('Order') ?></th>
                     <th><?= gettext('Name') ?></th>
                     <?php if ($mode === 'classes'): ?>
-                    <th style="width: 100px;"><?= gettext('Inactive') ?></th>
+                    <th class="admin-col-100"><?= gettext('Inactive') ?></th>
+                    <th class="admin-col-100"><?= gettext('In Directory') ?></th>
                     <?php endif; ?>
                     <th class="text-center no-export w-1"><?= gettext('Actions') ?></th>
                 </tr>
@@ -71,6 +101,12 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                                    <?= in_array($option->getOptionId(), $inactiveClasses) ? 'checked' : '' ?>>
                         </div>
                     </td>
+                    <td>
+                        <div class="form-check">
+                            <input type="checkbox" class="form-check-input directory-toggle"
+                                   <?= in_array($option->getOptionId(), $directoryClasses) ? 'checked' : '' ?>>
+                        </div>
+                    </td>
                     <?php endif; ?>
                     <td class="w-1">
                         <div class="dropdown">
@@ -88,6 +124,17 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                 </tr>
                 <?php endforeach; ?>
             </tbody>
+            <?php if ($mode === 'classes'): ?>
+            <tfoot>
+                <tr id="unassignedRow" class="text-muted">
+                    <td></td>
+                    <td><?= gettext('Unassigned') ?></td>
+                    <td><div class="form-check"><input type="checkbox" class="form-check-input" disabled <?= in_array(0, $inactiveClasses, true) ? 'checked' : '' ?>></div></td>
+                    <td><div class="form-check"><input type="checkbox" class="form-check-input" disabled <?= in_array(0, $directoryClasses, true) ? 'checked' : '' ?>></div></td>
+                    <td></td>
+                </tr>
+            </tfoot>
+            <?php endif; ?>
         </table>
     </div>
 </div>
@@ -102,7 +149,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
 <script nonce="<?= SystemURLs::getCSPNonce() ?>">
 (function() {
     const listId = <?= (int) $listId ?>;
-    const mode = <?= json_encode($mode, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    const mode = <?= InputUtils::jsonEncodeForScript($mode) ?>;
     // Add new option
     document.getElementById('addOptionBtn').addEventListener('click', function() {
         const nameInput = document.getElementById('newOptionName');
@@ -198,40 +245,41 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
             const optionId = row.dataset.optionId;
             const name = row.querySelector('.option-name-input').value;
 
-            bootbox.confirm({
-                title: i18next.t('Delete Confirmation'),
-                message: i18next.t('Are you sure you want to delete') + ' "' + window.CRM.escapeHtml(name) + '"?',
-                buttons: {
-                    cancel: { label: i18next.t('Cancel'), className: 'btn-secondary' },
-                    confirm: { label: i18next.t('Delete'), className: 'btn-danger' }
-                },
-                callback: function(result) {
-                    if (result) {
-                        window.CRM.AdminAPIRequest({
-                            method: 'DELETE',
-                            path: 'options/' + listId + '/' + optionId + '?mode=' + encodeURIComponent(mode)
-                        }).done(function() {
-                            window.CRM.notify(i18next.t('Item deleted successfully'), { type: 'success' });
-                            window.location.reload();
-                        }).fail(function(xhr) {
-                            const msg = xhr.responseJSON?.message || i18next.t('Failed to delete');
-                            window.CRM.notify(msg, { type: 'error' });
-                        });
-                    }
-                }
-            });
+            window.CRM.confirmAction(
+              i18next.t('Delete Confirmation'),
+              i18next.t('Are you sure you want to delete') + ' "' + window.CRM.escapeHtml(name) + '"?',
+              () => {
+                window.CRM.AdminAPIRequest({
+                    method: 'DELETE',
+                    path: 'options/' + listId + '/' + optionId + '?mode=' + encodeURIComponent(mode)
+                }).done(function() {
+                    window.CRM.notify(i18next.t('Item deleted successfully'), { type: 'success' });
+                    window.location.reload();
+                }).fail(function(xhr) {
+                    const msg = xhr.responseJSON?.message || i18next.t('Failed to delete');
+                    window.CRM.notify(msg, { type: 'error' });
+                });
+              },
+              { confirmLabel: i18next.t('Delete'), cancelLabel: i18next.t('Cancel') },
+            );
         });
     });
 
-    // Inactive toggle (classes mode only)
-    document.querySelectorAll('.inactive-toggle').forEach(function(checkbox) {
-        checkbox.addEventListener('change', function() {
-            const row = this.closest('tr');
-            const optionId = row.dataset.optionId;
-            window.CRM.AdminAPIRequest({
-                method: 'POST',
-                path: 'options/' + listId + '/' + optionId + '/inactive',
-                data: JSON.stringify({})
+    // Inactive / In Directory toggles (classes mode only)
+    [['.inactive-toggle', 'inactive'], ['.directory-toggle', 'directory']].forEach(function(toggle) {
+        document.querySelectorAll(toggle[0]).forEach(function(checkbox) {
+            checkbox.addEventListener('change', function() {
+                const optionId = this.closest('tr').dataset.optionId;
+                checkbox.disabled = true;
+                window.CRM.AdminAPIRequest({
+                    method: 'POST',
+                    path: 'options/' + listId + '/' + optionId + '/' + toggle[1],
+                    data: JSON.stringify({})
+                }).fail(function() {
+                    checkbox.checked = !checkbox.checked;
+                }).always(function() {
+                    checkbox.disabled = false;
+                });
             });
         });
     });

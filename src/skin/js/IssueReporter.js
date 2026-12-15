@@ -42,6 +42,8 @@ function initializeIssueReporter() {
         height: $(document).height(),
         width: $(document).width(),
       },
+      browserLocale: navigator.language || (navigator.languages && navigator.languages[0]) || "Unknown",
+      browserTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Unknown",
     };
 
     $.ajax({
@@ -54,7 +56,8 @@ function initializeIssueReporter() {
       .done(function (data) {
         var userDescription = description ? description + "\n\n" : "**Describe the issue** \n\n\n\n";
         var systemInfo = encodeURIComponent(userDescription + data["issueBody"]);
-        var gitHubTemplateURL = "https://github.com/ChurchCRM/CRM/issues/new?type=bug&body=" + systemInfo;
+        var gitHubTemplateURL =
+          "https://github.com/ChurchCRM/CRM/issues/new?type=bug&labels=in-app-report&body=" + systemInfo;
         window.open(gitHubTemplateURL, "github");
 
         // Success feedback before closing
@@ -65,7 +68,7 @@ function initializeIssueReporter() {
       })
       .fail(function () {
         $btn.prop("disabled", false).html('<i class="fa-brands fa-github me-1"></i>Open GitHub Issue');
-        alert("Could not gather system info. Please try again.");
+        window.CRM.notify(i18next.t("Could not gather system info. Please try again."), { type: "danger" });
       })
       .always(function () {
         // Reset button and textarea when modal is fully hidden

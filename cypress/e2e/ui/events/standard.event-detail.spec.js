@@ -26,11 +26,37 @@
  *   cy.setupAdminSession({ forceLogin: true }) inside the .then() before
  *   cy.visit().
  */
+// The events this file quick-creates, so each suite's after() can remove them
+// again (#9769). Only ids the API reports as newly created are tracked:
+// quick-create returns `created: false` and an existing event's id when one
+// already exists for that date+type, and deleting that would destroy a row the
+// spec did not create. Deleting an event cascades its event_attend and
+// calendar_events rows.
+const createdEventIds = [];
+
+const trackQuickCreated = (response) => {
+    if (
+        response?.body?.created !== false &&
+        typeof response?.body?.eventId === "number"
+    ) {
+        createdEventIds.push(response.body.eventId);
+    }
+};
+
 describe("Event Detail - Did Not Attend List", () => {
     let pastGroupEventId;   // past event linked to group 1; first member checked in
     let pastNoGroupEventId; // past event with no linked group
     let absentCount;        // number of members not checked in (set in before())
     let checkedInName;      // full name of the one checked-in member (set in before())
+
+    after(() => {
+        cy.cleanupEvents(createdEventIds.splice(0));
+    });
+
+    // Checking members in writes a note on each person's timeline
+    // (Event::addTimelineNote()). That note is the person's attendance history:
+    // it deliberately outlives the event and no API removes it — note_nte is
+    // only reported by the row-count guard, not failed on (#9769).
 
     before(() => {
         const yesterday = new Date();
@@ -48,6 +74,7 @@ describe("Event Detail - Did Not Attend List", () => {
         ).then((resp) => {
             expect(resp.body).to.have.property("eventId");
             pastGroupEventId = resp.body.eventId;
+            trackQuickCreated(resp);
 
             cy.makePrivateAdminAPICall(
                 "POST",
@@ -106,6 +133,7 @@ describe("Event Detail - Did Not Attend List", () => {
         ).then((resp) => {
             expect(resp.body).to.have.property("eventId");
             pastNoGroupEventId = resp.body.eventId;
+            trackQuickCreated(resp);
 
             cy.makePrivateAdminAPICall(
                 "POST",
@@ -118,32 +146,22 @@ describe("Event Detail - Did Not Attend List", () => {
 
     beforeEach(() => cy.setupAdminSession());
 
-    it("Shows the Did Not Attend card after a group-linked event ends", () => {
-        cy.visit(`event/view/${pastGroupEventId}`);
-        cy.contains("h3", "Did Not Attend").should("be.visible");
-    });
-
-    it("Did Not Attend card has Name, Email and Phone columns", () => {
+    it("lists the absent members, with Print and no Check-in, after a group-linked event ends", () => {
+        // absentCount was captured in before() — no API call needed here
         cy.visit(`event/view/${pastGroupEventId}`);
 
         cy.contains("h3", "Did Not Attend")
+            .should("be.visible")
             .closest(".card")
             .within(() => {
                 cy.contains("th", "Name").should("exist");
                 cy.contains("th", "Email").should("exist");
                 cy.contains("th", "Phone").should("exist");
-            });
-    });
-
-    it("Non-attendee count in badge matches roster not_checked_in count", () => {
-        // absentCount was captured in before() — no API call needed here
-        cy.visit(`event/view/${pastGroupEventId}`);
-
-        cy.contains("h3", "Did Not Attend")
-            .closest(".card")
-            .within(() => {
                 cy.get("tbody tr").should("have.length", absentCount);
             });
+        cy.contains("h3", "Attendance").closest(".card-header").contains("button", "Print").should("be.visible");
+        // a.btn, not the sidebar's "Check-in and Check-out" link, which is always there
+        cy.contains("a.btn", "Check-in").should("not.exist");
     });
 
     it("Checked-in member appears in Attendance and not in Did Not Attend", () => {
@@ -163,26 +181,55 @@ describe("Event Detail - Did Not Attend List", () => {
             .should("not.contain.text", checkedInName);
     });
 
+    it("Email All opens the shared composer with every non-attendee address", () => {
+        cy.visit(`event/view/${pastGroupEventId}`);
+
+        cy.get("#event-non-attendees-card a[href^='mailto:?']").should("not.exist");
+        cy.get("#event-non-attendees-card tbody a[href^='mailto:']").then(($links) => {
+            const addresses = new Set([...$links].map((a) => a.getAttribute("href").slice(7)));
+
+            cy.get("#event-email-non-attendees[data-email-composer]").should("be.visible").click();
+            cy.get("#crm-email-composer-modal").should("be.visible");
+            cy.get("#crm-email-composer-modal .modal-title")
+                .should("contain.text", "Email non-attendees")
+                .find(".badge")
+                .invoke("text")
+                .then((text) => expect(parseInt(text.trim(), 10)).to.be.at.least(addresses.size));
+            cy.get("#crm-email-copy-btn").should("be.visible");
+        });
+    });
+
+    it("Hides Email All from a user without the Email permission", () => {
+        cy.setupFinanceOnlySession();
+        cy.visit(`event/view/${pastGroupEventId}`);
+
+        cy.contains("h3", "Did Not Attend").should("be.visible");
+        cy.get("#event-non-attendees-card tbody a[href^='mailto:']").should("exist");
+        cy.get("#event-email-non-attendees").should("not.exist");
+        cy.get("#event-non-attendees-card [data-email-composer]").should("not.exist");
+        cy.get("#event-non-attendees-card a[href^='mailto:?']").should("not.exist");
+    });
+
     it("Does NOT show Did Not Attend when the event has no linked groups", () => {
         cy.visit(`event/view/${pastNoGroupEventId}`);
         cy.contains("h3", "Did Not Attend").should("not.exist");
     });
 
-    it("Check-in button is hidden for past events", () => {
+    it("Add All to Cart puts the checked-in attendees in the cart", () => {
+        cy.intercept("POST", "**/api/cart/").as("addToCart");
         cy.visit(`event/view/${pastGroupEventId}`);
-        // Use a.btn to avoid matching the sidebar nav link
-        // "Check-in and Check-out" which always appears in the
-        // navigation regardless of event state.
-        cy.contains("a.btn", "Check-in").should("not.exist");
-    });
-
-    it("Print button appears on the Attendance card for past group events", () => {
-        cy.visit(`event/view/${pastGroupEventId}`);
-
-        cy.contains("h3", "Attendance")
-            .closest(".card-header")
-            .contains("button", "Print")
-            .should("be.visible");
+        cy.get("#event-add-attendees-to-cart").should("be.visible").click();
+        cy.wait("@addToCart").then(({ request, response }) => {
+            const sent =
+                typeof request.body === "string"
+                    ? JSON.parse(request.body)
+                    : request.body;
+            expect(response.statusCode).to.eq(200);
+            expect(sent.Persons).to.have.length.greaterThan(0);
+            expect(response.body.added.length + response.body.duplicate.length).to.eq(
+                sent.Persons.length,
+            );
+        });
     });
 
     // Run last — calls checkin-all which changes state for all subsequent tests.
@@ -200,6 +247,59 @@ describe("Event Detail - Did Not Attend List", () => {
 
             cy.contains("h3", "Did Not Attend").should("be.visible");
             cy.contains("Everyone from linked groups checked in!").should("be.visible");
+        });
+    });
+});
+
+describe("Event Detail - Responsive Actions", () => {
+    let currentEventId;
+
+    before(() => {
+        cy.makePrivateAdminAPICall(
+            "POST",
+            "/api/events/quick-create",
+            { eventTypeId: 1 },
+            200,
+        ).then((resp) => {
+            expect(resp.body).to.have.property("eventId");
+            currentEventId = resp.body.eventId;
+            trackQuickCreated(resp);
+        });
+    });
+
+    after(() => {
+        cy.cleanupEvents(createdEventIds.splice(0));
+    });
+
+    beforeEach(() => cy.setupAdminSession({ forceLogin: true }));
+
+    [
+        { width: 375, height: 812 },
+        { width: 768, height: 1024 },
+    ].forEach(({ width, height }) => {
+        it(`Keeps current-event actions within a ${width}px viewport`, () => {
+            cy.viewport(width, height);
+            cy.visit(`event/view/${currentEventId}`);
+
+            cy.get(".card-footer")
+                .first()
+                .should(($footer) => {
+                    const footerRect = $footer[0].getBoundingClientRect();
+                    const buttons = $footer[0].querySelectorAll(".btn");
+
+                    expect(buttons.length).to.be.greaterThan(0);
+                    buttons.forEach((button) => {
+                        const buttonRect = button.getBoundingClientRect();
+
+                        expect(buttonRect.left).to.be.at.least(footerRect.left - 2);
+                        expect(buttonRect.right).to.be.at.most(footerRect.right + 2);
+                    });
+                });
+            cy.document().should((doc) => {
+                expect(doc.documentElement.scrollWidth).to.be.at.most(
+                    doc.documentElement.clientWidth + 2,
+                );
+            });
         });
     });
 });

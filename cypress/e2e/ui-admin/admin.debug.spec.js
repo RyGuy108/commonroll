@@ -25,7 +25,7 @@ describe("Admin Debug", () => {
     });
 
     it("View email debug", () => {
-        cy.visit("admin/system/debug/email");
+        cy.visit("admin/email/debug");
 
         // Page title was "Debug Email Connection"; it's now "Email Debug"
         // and the page always renders one of three status cards (config
@@ -33,16 +33,6 @@ describe("Admin Debug", () => {
         // present in every state.
         cy.contains("Email Debug");
         cy.contains("SMTP Configuration");
-    });
-
-    it("View system settings", () => {
-        cy.visit("SystemSettings.php");
-        cy.contains("System Settings");
-        cy.contains("People");
-        cy.contains("Report Settings");
-        cy.contains("Financial Settings");
-        cy.contains("Quick Search");
-        cy.contains("Confession");
     });
 
     it("Gen DirectoryReports", () => {

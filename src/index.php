@@ -6,9 +6,12 @@ require_once __DIR__ . '/vendor/autoload.php';
 use ChurchCRM\Authentication\AuthenticationManager;
 use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
+use ChurchCRM\Portal\Auth\PortalSessionStore;
+use ChurchCRM\Slim\SlimUtils;
 use ChurchCRM\Utils\PathUtils;
 use ChurchCRM\Utils\RedirectUtils;
 use ChurchCRM\Utils\VersionUtils;
+use ChurchCRM\Service\DashboardLandingService;
 
 // Derive install prefix from SCRIPT_NAME — works for root and nested subdir installs.
 // Computed before any redirect so the config-error, PHP-version, and setup
@@ -51,8 +54,21 @@ $shortName = str_starts_with($_idx_requestPath, $_idx_rootPrefix)
     ? substr($_idx_requestPath, strlen($_idx_rootPrefix))
     : substr($_idx_requestPath, 1);
 
-// First, ensure that the user is authenticated.
-AuthenticationManager::ensureAuthentication();
+$_idx_isWebRoot = $shortName === '' || strtolower($shortName) === 'index.php';
+$_idx_safeShortPath = PathUtils::resolveSafeRequirePath($shortName);
+
+// The web root: a member session goes to the portal. Signed out, more than one
+// door (member sign-in, self-registration, staff) goes to the chooser at /session/.
+// A single door goes straight there.
+if ($_idx_isWebRoot && !AuthenticationManager::validateUserSessionIsActive(false)) {
+    if (PortalSessionStore::has()) {
+        RedirectUtils::redirect('portal/');
+    }
+    RedirectUtils::redirect('session/');
+}
+
+// Only a real page is remembered for after sign-in.
+AuthenticationManager::ensureAuthentication($_idx_safeShortPath !== null);
 
 // On a fresh install (sChurchName empty), redirect admin users to complete setup.
 if (empty(SystemConfig::getValue('sChurchName'))) {
@@ -67,17 +83,26 @@ if (empty(SystemConfig::getValue('sChurchName'))) {
     }
 }
 
-if ($shortName === '' || strtolower($shortName) === 'index.php') {
-    RedirectUtils::redirect('v2/dashboard');
-} elseif (($_idx_safeShortPath = PathUtils::resolveSafeRequirePath($shortName)) !== null) {
+if ($_idx_isWebRoot) {
+    DashboardLandingService::redirect();
+} elseif ($_idx_safeShortPath !== null) {
     require $_idx_safeShortPath;
 } elseif (in_array(strtolower(pathinfo($shortName, PATHINFO_EXTENSION)), ['js', 'css'], true)) {
     // Missing static asset (e.g. a stale webpack chunk hash after a deploy) —
     // bare 404, no need for a full error page.
     http_response_code(404);
     exit;
+} elseif (AuthenticationManager::validateUserSessionIsActive(false)) {
+    // A signed-in user keeps the application header and menu on an unknown page.
+    http_response_code(404);
+    $sPageTitle = gettext('Page Not Found');
+    require __DIR__ . '/Include/Header.php';
+    $code = 404;
+    $title = gettext('Page Not Found');
+    $message = SlimUtils::notFoundMessage();
+    require __DIR__ . '/v2/templates/common/error-page.php';
+    require __DIR__ . '/Include/Footer.php';
 } else {
-    // Self-contained error page (see src/errors/.htaccess) — no Header/Footer
-    // or session/DB state required, same pattern as php-error.php and setup.
+    // Signed out: the self-contained page needs no Header/Footer or session/DB state.
     RedirectUtils::redirect('errors/not-found.php?path=' . rawurlencode($shortName));
 }

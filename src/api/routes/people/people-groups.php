@@ -13,12 +13,15 @@ use ChurchCRM\model\ChurchCRM\Map\PersonTableMap;
 use ChurchCRM\model\ChurchCRM\Note;
 use ChurchCRM\model\ChurchCRM\Person2group2roleP2g2rQuery;
 use ChurchCRM\model\ChurchCRM\RecordPropertyQuery;
+use ChurchCRM\model\ChurchCRM\VolunteerMinistryQuery;
 use ChurchCRM\Plugin\Hook\HookManager;
 use ChurchCRM\Plugin\Hooks;
 use Propel\Runtime\ActiveQuery\Criteria;
+use Propel\Runtime\Propel;
 use ChurchCRM\Service\GroupService;
 use ChurchCRM\Service\PersonService;
 use ChurchCRM\Service\SundaySchoolService;
+use ChurchCRM\Slim\Middleware\Api\FamilyEmailDeprecationMiddleware;
 use ChurchCRM\Slim\Middleware\Api\GroupMiddleware;
 use ChurchCRM\Slim\Middleware\Api\PersonMiddleware;
 use ChurchCRM\Slim\Middleware\InputSanitizationMiddleware;
@@ -27,6 +30,8 @@ use ChurchCRM\Slim\Middleware\Request\Auth\ManageGroupRoleAuthMiddleware;
 use ChurchCRM\Slim\Middleware\Request\Setting\SundaySchoolEnabledMiddleware;
 use ChurchCRM\Slim\SlimUtils;
 use ChurchCRM\Utils\CsvExporter;
+use ChurchCRM\Volunteer\Service\VolunteerClassLinkService;
+use ChurchCRM\Volunteer\VolunteerException;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Exception\HttpNotFoundException;
@@ -57,6 +62,69 @@ function _getExcludedPersonIdSet(string $configKey): array
  * @param string[] $phoneList
  * @return array{phones: string[], displayList: string}
  */
+/**
+ * Volunteer v2 (D19): a group that is a ministry's volunteer pool is renamed and
+ * removed from that ministry, never from here.
+ *
+ * Returns a `409` response for such a group, or null for an ordinary one — so the
+ * two handlers that must refuse read as one `if` rather than as a copied block.
+ *
+ * This is not decoration on top of a model rule: `Group::preDelete()` throws for a
+ * managed group outside the Volunteer v2 managed-write context, so without this the
+ * caller would get a 500 out of the ORM instead of a sentence saying where to go.
+ * Adding and removing MEMBERS is deliberately not affected — the Groups module
+ * stays the place anyone with Manage Groups edits any roster.
+ */
+function _renderManagedGroupConflict(Response $response, Group $group): ?Response
+{
+    if ($group->getMinistryId() === null) {
+        return null;
+    }
+
+    $ministry = VolunteerMinistryQuery::create()->findPk((int) $group->getMinistryId());
+    $ministryName = $ministry === null ? '' : (string) $ministry->getName();
+
+    return SlimUtils::renderErrorJSON(
+        $response,
+        sprintf(
+            gettext('This group is the volunteer pool of %s and is managed from that ministry.'),
+            $ministryName
+        ),
+        ['ministryId' => (int) $group->getMinistryId(), 'ministryName' => $ministryName],
+        409
+    );
+}
+
+/**
+ * Volunteer v2 (D23): the Teacher role of a Sunday School class linked
+ * to a volunteer team is given and taken by that team's qualifications. Any write here
+ * that would add, remove or change a role to or from Teacher answers 409 with the
+ * ministry and team to go to; student writes are untouched.
+ *
+ * Checked before the write so the API can return the specific conflict response
+ * with guidance to the ministry and team responsible for the Teacher role.
+ */
+function _renderTeacherRoleConflict(Response $response, ?VolunteerException $conflict): ?Response
+{
+    if ($conflict === null) {
+        return null;
+    }
+
+    return SlimUtils::renderErrorJSON($response, $conflict->getMessage(), $conflict->getExtra(), 409);
+}
+
+/** The person's current role in the group, or null when they are not a member. */
+function _currentGroupRoleId(int $groupId, int $personId): ?int
+{
+    $roleId = Person2group2roleP2g2rQuery::create()
+        ->filterByGroupId($groupId)
+        ->filterByPersonId($personId)
+        ->select(['RoleId'])
+        ->findOne();
+
+    return $roleId === null ? null : (int) $roleId;
+}
+
 function _buildPhoneResponse(array $phoneList): array
 {
     return [
@@ -106,12 +174,33 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
             $memberCounts[(int) $row['GroupId']] = (int) $row['cnt'];
         }
 
+        // Volunteer v2 (D19): a group owned by a ministry is edited and deleted from
+        // that ministry, never here. Resolved in ONE query for the whole list rather
+        // than one per row, and always present on the wire (null when there is no
+        // owner) so a client never has to treat a missing key as "not managed".
+        $ministryNames = [];
+        $ministryIds = [];
+        foreach ($groups as $g) {
+            if ($g->getMinistryId() !== null) {
+                $ministryIds[(int) $g->getMinistryId()] = true;
+            }
+        }
+        if ($ministryIds !== []) {
+            foreach (VolunteerMinistryQuery::create()->findPks(array_keys($ministryIds)) as $ministry) {
+                $ministryNames[(int) $ministry->getId()] = (string) $ministry->getName();
+            }
+        }
+
         $result = [];
         foreach ($groups as $g) {
             $data = $g->toArray();
             $data['groupType'] = $typeNames[(int) $g->getType()] ?? '';
+            $data['viewUri'] = $g->getViewURI();
             $data['memberCount'] = $memberCounts[(int) $g->getId()] ?? 0;
             $data['roles'] = $rolesByListId[(int) $g->getRoleListId()] ?? [];
+            $ministryId = $g->getMinistryId() === null ? null : (int) $g->getMinistryId();
+            $data['ministryId'] = $ministryId;
+            $data['ministryName'] = $ministryId === null ? null : ($ministryNames[$ministryId] ?? null);
             $result[] = $data;
         }
 
@@ -215,38 +304,25 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
     /**
      * @OA\Get(
      *     path="/groups/{groupID}/members",
-     *     summary="Get members of a group with family address info",
+     *     operationId="getGroupMembers",
+     *     summary="Get members of a group with resolved addresses and home phones",
      *     tags={"Groups"},
      *     security={{"ApiKeyAuth":{}}},
      *     @OA\Parameter(name="groupID", in="path", required=true, @OA\Schema(type="integer")),
-     *     @OA\Response(response=200, description="Group members enriched with family address fields",
-     *         @OA\JsonContent(@OA\Property(property="Person2group2roleP2g2rs", type="array", @OA\Items(type="object")))
+     *     @OA\Response(response=200, description="Group members with personal contact details falling back to family values",
+     *         @OA\JsonContent(@OA\Property(property="Person2group2roleP2g2rs", type="array", @OA\Items(type="object",
+     *             @OA\Property(property="Person", type="object",
+     *                 @OA\Property(property="Family", ref="#/components/schemas/Family", description="Present when the person is in a family"),
+     *                 @OA\Property(property="HomePhone", type="string", description="Personal home phone, falling back to the family home phone")
+     *             )
+     *         )))
      *     )
      * )
      */
     $group->get('/{groupID:[0-9]+}/members', function (Request $request, Response $response, array $args): Response {
-        $groupID = $args['groupID'];
-        $members = Person2group2roleP2g2rQuery::create()
-            ->joinWithPerson()
-            ->findByGroupId($groupID);
-
-        // we loop to find the information in the family to add addresses etc ...
-        foreach ($members as $member) {
-            $p = $member->getPerson();
-            $fam = $p->getFamily();
-
-            if (!empty($fam)) {
-                $p->setAddress1($fam->getAddress1());
-                $p->setAddress2($fam->getAddress2());
-
-                $p->setCity($fam->getCity());
-                $p->setState($fam->getState());
-                $p->setZip($fam->getZip());
-            }
-        }
-
-        return SlimUtils::renderJSON($response, ['Person2group2roleP2g2rs' => $members->toArray()]);
-    });
+        $members = (new GroupService())->getGroupMemberDetails((int) $args['groupID']);
+        return SlimUtils::renderJSON($response, ['Person2group2roleP2g2rs' => $members]);
+    })->add(new FamilyEmailDeprecationMiddleware('private/get-group-members'));
 
     /**
      * @OA\Get(
@@ -320,6 +396,9 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
             foreach ($memberships as $membership) {
                 $person = $membership->getPerson();
                 if ($person === null) {
+                    continue;
+                }
+                if ($person->isDeceased()) {
                     continue;
                 }
                 $personId = (int) $person->getId();
@@ -446,7 +525,13 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
      *                 description="All unique member email addresses (does not include sToEmailAddress)"),
      *             @OA\Property(property="byRole", type="object",
      *                 description="Emails grouped by group role name",
-     *                 @OA\AdditionalProperties(type="array", @OA\Items(type="string")))
+     *                 @OA\AdditionalProperties(type="array", @OA\Items(type="string"))),
+     *             @OA\Property(property="recipients", type="array", description="The same people with ids, for POST /api/email/send",
+     *                 @OA\Items(type="object",
+     *                     @OA\Property(property="personId", type="integer"),
+     *                     @OA\Property(property="familyId", type="integer", nullable=true),
+     *                     @OA\Property(property="name", type="string"),
+     *                     @OA\Property(property="email", type="string")))
      *         )
      *     ),
      *     @OA\Response(response=401, description="Unauthorized"),
@@ -472,7 +557,23 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
      *     tags={"Groups"},
      *     security={{"ApiKeyAuth":{}}},
      *     @OA\Parameter(name="groupID", in="path", required=true, @OA\Schema(type="integer")),
-     *     @OA\Response(response=200, description="Email contact info segmented by role (teachers/parents/kids)"),
+     *     @OA\Response(response=200, description="Email contact info segmented by role (teachers/parents/kids)",
+     *         @OA\JsonContent(
+     *             @OA\Property(property="emails", type="array", @OA\Items(type="string"), description="All unique addresses"),
+     *             @OA\Property(property="byRole", type="object", description="Emails grouped by Teachers / Parents / Kids",
+     *                 @OA\AdditionalProperties(type="array", @OA\Items(type="string"))),
+     *             @OA\Property(property="recipients", type="array", description="The same people with ids, for POST /api/email/send",
+     *                 @OA\Items(type="object",
+     *                     @OA\Property(property="personId", type="integer"),
+     *                     @OA\Property(property="familyId", type="integer", nullable=true),
+     *                     @OA\Property(property="name", type="string"),
+     *                     @OA\Property(property="email", type="string"))),
+     *             @OA\Property(property="all", type="string", description="Legacy CSV of all addresses"),
+     *             @OA\Property(property="teachers", type="string", description="Legacy CSV"),
+     *             @OA\Property(property="parents", type="string", description="Legacy CSV"),
+     *             @OA\Property(property="kids", type="string", description="Legacy CSV")
+     *         )
+     *     ),
      *     @OA\Response(response=401, description="Unauthorized"),
      *     @OA\Response(response=403, description="Email permission required"),
      *     @OA\Response(response=404, description="Group not found")
@@ -490,17 +591,27 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
             $teacherEmails = [];
             $parentEmails = [];
             $kidEmails = [];
-            $teacherEmailsSeen = [];
-            $kidEmailsSeen     = [];
-            $parentEmailsSeen  = [];
+            $recipients = [];
+            $emailsSeen = [];
+
+            // One entry per unique address, with the person id so the composer can send by id.
+            $addRecipient = static function (int $personId, string $name, string $email) use (&$recipients, &$emailsSeen): bool {
+                $key = strtolower($email);
+                if ($email === '' || isset($emailsSeen[$key])) {
+                    return false;
+                }
+                $emailsSeen[$key] = true;
+                $recipients[] = ['personId' => $personId, 'familyId' => null, 'name' => $name, 'email' => $email];
+
+                return true;
+            };
 
             foreach ($rsTeachers as $teacher) {
                 if (isset($doNotEmailSet[(int) $teacher->getId()])) {
                     continue;
                 }
-                $email = (string) $teacher->getEmail();
-                if (!empty($email) && !isset($teacherEmailsSeen[$email])) {
-                    $teacherEmailsSeen[$email] = true;
+                $email = trim((string) $teacher->getEmail());
+                if ($addRecipient((int) $teacher->getId(), $teacher->getFullName(), $email)) {
                     $teacherEmails[] = $email;
                 }
             }
@@ -508,21 +619,21 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
             foreach ($thisClassChildren as $child) {
                 $kidId = (int) ($child['kidId'] ?? 0);
                 if ($kidId > 0 && !isset($doNotEmailSet[$kidId])) {
-                    $kidEmail = (string) ($child['kidEmail'] ?? '');
-                    if (!empty($kidEmail) && !isset($kidEmailsSeen[$kidEmail])) {
-                        $kidEmailsSeen[$kidEmail] = true;
+                    $kidEmail = trim((string) ($child['kidEmail'] ?? ''));
+                    $kidName = trim(($child['firstName'] ?? '') . ' ' . ($child['LastName'] ?? ''));
+                    if ($addRecipient($kidId, $kidName, $kidEmail)) {
                         $kidEmails[] = $kidEmail;
                     }
                 }
 
-                foreach (['dadId' => 'dadEmail', 'momId' => 'momEmail'] as $idField => $emailField) {
-                    $parentId = (int) ($child[$idField] ?? 0);
-                    if ($parentId > 0 && isset($doNotEmailSet[$parentId])) {
+                foreach (['dad', 'mom'] as $parent) {
+                    $parentId = (int) ($child[$parent . 'Id'] ?? 0);
+                    if ($parentId <= 0 || isset($doNotEmailSet[$parentId])) {
                         continue;
                     }
-                    $email = (string) ($child[$emailField] ?? '');
-                    if (!empty($email) && !isset($parentEmailsSeen[$email])) {
-                        $parentEmailsSeen[$email] = true;
+                    $email = trim((string) ($child[$parent . 'Email'] ?? ''));
+                    $parentName = trim(($child[$parent . 'FirstName'] ?? '') . ' ' . ($child[$parent . 'LastName'] ?? ''));
+                    if ($addRecipient($parentId, $parentName, $email)) {
                         $parentEmails[] = $email;
                     }
                 }
@@ -545,8 +656,9 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
 
             return SlimUtils::renderJSON($response, [
                 // New canonical shape consumed by the email-composer modal
-                'emails' => $allEmails,
-                'byRole' => $byRole,
+                'emails'     => $allEmails,
+                'byRole'     => $byRole,
+                'recipients' => $recipients,
                 // Legacy CSV fields retained for backward compatibility
                 'all'      => implode(',', $allEmails),
                 'teachers' => implode(',', $teacherEmails),
@@ -607,7 +719,9 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
         $exporter = new CsvExporter();
         $exporter->insertHeaders($headers);
 
-        foreach ($personService->getPeopleEmailsAndGroups() as $person) {
+        // Cache the result to avoid reloading if called multiple times
+        $allPeopleWithGroups = $personService->getPeopleEmailsAndGroups();
+        foreach ($allPeopleWithGroups as $person) {
             $row = [
                 $person['id'],
                 $person['firstName'],
@@ -681,8 +795,7 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
                 $momName = $momCell = $momEmail = '';
 
                 if ($family !== null) {
-                    $address = trim($family->getAddress1() . ' ' . $family->getAddress2()
-                        . ' ' . $family->getCity() . ' ' . $family->getState() . ' ' . $family->getZip());
+                    $address = $family->getAddress();
 
                     if ($roleName === 'Student') {
                         foreach ($family->getAdults() as $adult) {
@@ -809,12 +922,23 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
      *         )
      *     ),
      *     @OA\Response(response=200, description="Updated group object"),
-     *     @OA\Response(response=403, description="ManageGroupRole role required")
+     *     @OA\Response(response=403, description="ManageGroupRole role required"),
+     *     @OA\Response(response=409, description="The group is a volunteer ministry's pool and is managed from that ministry (Volunteer v2, D19), or is a Sunday School class linked to a volunteer team and would stop being one (D23)")
      * )
      */
     $group->post('/{groupID:[0-9]+}', function (Request $request, Response $response, array $args): Response {
         $input = $request->getParsedBody();
         $group = $request->getAttribute('group');
+        $managed = _renderManagedGroupConflict($response, $group);
+        if ($managed !== null) {
+            return $managed;
+        }
+        if (isset($input['groupType']) && (int) $input['groupType'] !== (int) $group->getType()) {
+            $linked = _renderTeacherRoleConflict($response, VolunteerClassLinkService::findClassTypeLock((int) $group->getId()));
+            if ($linked !== null) {
+                return $linked;
+            }
+        }
         $group->setName($input['groupName']);
         $group->setType($input['groupType']);
         $group->setDescription($input['description'] ?? '');
@@ -827,17 +951,21 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
      * @OA\Delete(
      *     path="/groups/{groupID}",
      *     summary="Delete a group (ManageGroupRole role required)",
-     *     description="Deletes a group. Members and custom properties are cascade-deleted. Returns 409 Conflict if the group is the audience for one or more events, or is referenced by an event type — reassign those first.",
+     *     description="Deletes a group. Members and custom properties are cascade-deleted. Returns 409 Conflict if the group is the audience for one or more events, is referenced by an event type — reassign those first — or is a volunteer ministry's pool, which is deleted with the ministry.",
      *     tags={"Groups"},
      *     security={{"ApiKeyAuth":{}}},
      *     @OA\Parameter(name="groupID", in="path", required=true, @OA\Schema(type="integer")),
      *     @OA\Response(response=200, description="Group deleted successfully"),
      *     @OA\Response(response=403, description="ManageGroupRole role required"),
-     *     @OA\Response(response=409, description="Group is the audience for active events or referenced by event types")
+     *     @OA\Response(response=409, description="Group is the audience for active events, referenced by event types, or is a volunteer ministry's pool (Volunteer v2, D19)")
      * )
      */
     $group->delete('/{groupID:[0-9]+}', function (Request $request, Response $response, array $args): Response {
         $group = $request->getAttribute('group');
+        $managed = _renderManagedGroupConflict($response, $group);
+        if ($managed !== null) {
+            return $managed;
+        }
         $groupId = (int) $group->getId();
 
         // Block if the group is attached to events (as audience or via event type default).
@@ -876,12 +1004,21 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
      *     @OA\Parameter(name="groupID", in="path", required=true, @OA\Schema(type="integer")),
      *     @OA\Parameter(name="userID", in="path", required=true, @OA\Schema(type="integer")),
      *     @OA\Response(response=200, description="Person removed from group"),
-     *     @OA\Response(response=403, description="ManageGroupRole role required")
+     *     @OA\Response(response=403, description="ManageGroupRole role required"),
+     *     @OA\Response(response=409, description="The person is a teacher of a Sunday School class whose teachers are managed by a volunteer team (Volunteer v2, D23)")
      * )
      */
     $group->delete('/{groupID:[0-9]+}/removeperson/{userID:[0-9]+}', function (Request $request, Response $response, array $args): Response {
         $person = $request->getAttribute('person');
         $group = $request->getAttribute('group');
+        $locked = _renderTeacherRoleConflict($response, VolunteerClassLinkService::findTeacherWriteConflict(
+            (int) $group->getId(),
+            _currentGroupRoleId((int) $group->getId(), (int) $person->getId()),
+            null
+        ));
+        if ($locked !== null) {
+            return $locked;
+        }
         $groupRoleMemberships = $group->getPerson2group2roleP2g2rs();
         foreach ($groupRoleMemberships as $groupRoleMembership) {
             if ($groupRoleMembership->getPersonId() == $person->getId()) {
@@ -912,7 +1049,9 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
      *         )
      *     ),
      *     @OA\Response(response=200, description="Updated membership records for the person in the group"),
-     *     @OA\Response(response=403, description="ManageGroupRole role required")
+     *     @OA\Response(response=400, description="Role does not belong to this group"),
+     *     @OA\Response(response=403, description="ManageGroupRole role required"),
+     *     @OA\Response(response=409, description="The role is Teacher, or the person is a teacher, of a Sunday School class whose teachers are managed by a volunteer team (Volunteer v2, D23)")
      * )
      */
     $group->post('/{groupID:[0-9]+}/addperson/{userID:[0-9]+}', function (Request $request, Response $response, array $args): Response {
@@ -922,23 +1061,60 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
         $input = $request->getParsedBody() ?? [];
         $group = $request->getAttribute('group');
 
-        $roleID = $input['RoleID'] ?? $group->getDefaultRole();
-
-        $groupService = new GroupService();
-        $groupService->addUserToGroup($groupID, $userID, $roleID);
-
-        $membership = Person2group2roleP2g2rQuery::create()
+        // An existing member keeps their role (userRole changes it); nothing was added, so no hook or note.
+        $existing = Person2group2roleP2g2rQuery::create()
             ->filterByGroupId((int) $groupID)
             ->filterByPersonId((int) $userID)
             ->findOne();
-        HookManager::doAction(Hooks::GROUP_MEMBER_ADDED, $membership, $group, $person);
+        if ($existing === null) {
+            $requestedRole = $input['RoleID'] ?? $group->getDefaultRole();
+            // Zero means "use group default"; resolve it before validating.
+            $roleID = filter_var($requestedRole, FILTER_VALIDATE_INT);
+            $roleID = $roleID === 0 ? (int) $group->getDefaultRole() : $roleID;
+            if (
+                $roleID === false || $roleID <= 0
+                || ListOptionQuery::create()
+                    ->filterById($group->getRoleListId())
+                    ->filterByOptionId($roleID)
+                    ->count() === 0
+            ) {
+                return SlimUtils::renderErrorJSON($response, gettext("That role is not one of this group's roles."), [], 400);
+            }
 
-        $note = new Note();
-        $note->setText(gettext('Added to group') . ': ' . $group->getName());
-        $note->setType('group');
-        $note->setEntered(AuthenticationManager::getCurrentUser()->getId());
-        $note->setPerId($person->getId());
-        $note->save();
+            $locked = _renderTeacherRoleConflict($response, VolunteerClassLinkService::findTeacherWriteConflict(
+                (int) $groupID,
+                null,
+                (int) $roleID === 0 ? (int) $group->getDefaultRole() : (int) $roleID
+            ));
+            if ($locked !== null) {
+                return $locked;
+            }
+
+            $groupService = new GroupService();
+            if ($groupService->addUserToGroup((int) $groupID, (int) $userID, (int) $roleID) === false) {
+                return SlimUtils::renderErrorJSON(
+                    $response,
+                    gettext('Failed to add person to group'),
+                    [],
+                    500
+                );
+            }
+
+            $membership = Person2group2roleP2g2rQuery::create()
+                ->filterByGroupId((int) $groupID)
+                ->filterByPersonId((int) $userID)
+                ->findOne();
+            if ($membership !== null) {
+                HookManager::doAction(Hooks::GROUP_MEMBER_ADDED, $membership, $group, $person);
+
+                $note = new Note();
+                $note->setText(gettext('Added to group') . ': ' . $group->getName());
+                $note->setType('group');
+                $note->setEntered(AuthenticationManager::getCurrentUser()->getId());
+                $note->setPerId($person->getId());
+                $note->save();
+            }
+        }
         $members = Person2group2roleP2g2rQuery::create()
             ->joinWithPerson()
             ->filterByPersonId((int) $userID)
@@ -958,22 +1134,144 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
      *         @OA\JsonContent(@OA\Property(property="roleID", type="integer"))
      *     ),
      *     @OA\Response(response=200, description="Updated membership object"),
+     *     @OA\Response(response=400, description="roleID is not one of the group's roles"),
      *     @OA\Response(response=403, description="ManageGroupRole role required"),
-     *     @OA\Response(response=404, description="Membership not found")
+     *     @OA\Response(response=404, description="Group or membership not found"),
+     *     @OA\Response(response=409, description="The change is to or from Teacher in a Sunday School class whose teachers are managed by a volunteer team (Volunteer v2, D23)")
      * )
      */
     $group->post('/{groupID:[0-9]+}/userRole/{userID:[0-9]+}', function (Request $request, Response $response, array $args): Response {
-        $groupID = (int) $args['groupID'];
+        $group = $request->getAttribute('group');
         $userID = (int) $args['userID'];
         $roleID = (int) ($request->getParsedBody()['roleID'] ?? 0);
-        $membership = Person2group2roleP2g2rQuery::create()->filterByGroupId($groupID)->filterByPersonId($userID)->findOne();
+        $membership = Person2group2roleP2g2rQuery::create()->filterByGroupId($group->getId())->filterByPersonId($userID)->findOne();
         if ($membership === null) {
             throw new HttpNotFoundException($request, gettext('Membership not found'));
+        }
+        $isGroupRole = ListOptionQuery::create()
+            ->filterById($group->getRoleListId())
+            ->filterByOptionId($roleID)
+            ->count() > 0;
+        if (!$isGroupRole) {
+            return SlimUtils::renderErrorJSON($response, gettext('That role is not one of this group\'s roles.'), [], 400);
+        }
+        $locked = _renderTeacherRoleConflict(
+            $response,
+            VolunteerClassLinkService::findTeacherWriteConflict((int) $group->getId(), (int) $membership->getRoleId(), $roleID)
+        );
+        if ($locked !== null) {
+            return $locked;
         }
         $membership->setRoleId($roleID);
         $membership->save();
         return SlimUtils::renderJSON($response, $membership->toArray());
-    });
+    })->add(GroupMiddleware::class);
+
+    /**
+     * @OA\Post(
+     *     path="/groups/{groupID}/members/role",
+     *     summary="Move several group members to one of the group's roles (ManageGroupRole role required)",
+     *     description="Changes every listed member's role in one transaction. Members already in the role are reported as unchanged. Ids that are not members of the group, and teachers whose role a volunteer team manages (Volunteer v2, D23), are skipped.",
+     *     tags={"Groups"},
+     *     security={{"ApiKeyAuth":{}}},
+     *     @OA\Parameter(name="groupID", in="path", required=true, @OA\Schema(type="integer")),
+     *     @OA\RequestBody(required=true,
+     *         @OA\JsonContent(
+     *             required={"personIds", "roleID"},
+     *             @OA\Property(property="personIds", type="array", @OA\Items(type="integer")),
+     *             @OA\Property(property="roleID", type="integer")
+     *         )
+     *     ),
+     *     @OA\Response(response=200, description="Person ids by outcome",
+     *         @OA\JsonContent(
+     *             @OA\Property(property="changed", type="array", @OA\Items(type="integer")),
+     *             @OA\Property(property="unchanged", type="array", @OA\Items(type="integer")),
+     *             @OA\Property(property="skipped", type="array", @OA\Items(type="integer"))
+     *         )
+     *     ),
+     *     @OA\Response(response=400, description="No person ids, or roleID is not one of the group's roles"),
+     *     @OA\Response(response=403, description="ManageGroupRole role required"),
+     *     @OA\Response(response=404, description="Group not found"),
+     *     @OA\Response(response=409, description="roleID is the Teacher role of a Sunday School class whose teachers are managed by a volunteer team (Volunteer v2, D23)")
+     * )
+     */
+    $group->post('/{groupID:[0-9]+}/members/role', function (Request $request, Response $response, array $args): Response {
+        $group = $request->getAttribute('group');
+        $groupId = (int) $group->getId();
+        $body = $request->getParsedBody() ?? [];
+        $rawRoleId = $body['roleID'] ?? null;
+        $rawPersonIds = $body['personIds'] ?? null;
+        // Reject anything that is not a plain integer, so (int) never turns an array into 1.
+        $isWholeNumber = fn (mixed $value): bool => is_int($value) || (is_string($value) && ctype_digit($value));
+        if (!is_array($rawPersonIds) || !$isWholeNumber($rawRoleId) || array_filter($rawPersonIds, fn (mixed $id): bool => !$isWholeNumber($id)) !== []) {
+            return SlimUtils::renderErrorJSON($response, gettext('Invalid request.'), [], 400);
+        }
+        $roleID = (int) $rawRoleId;
+        $personIds = array_values(array_unique(array_filter(
+            array_map('intval', $rawPersonIds),
+            fn (int $id): bool => $id > 0
+        )));
+        if ($personIds === []) {
+            return SlimUtils::renderErrorJSON($response, gettext('Select at least one member.'), [], 400);
+        }
+        $locked = _renderTeacherRoleConflict(
+            $response,
+            VolunteerClassLinkService::findTeacherWriteConflict($groupId, null, $roleID)
+        );
+        if ($locked !== null) {
+            return $locked;
+        }
+
+        $changed = [];
+        $unchanged = [];
+        // The teacher lock depends only on the role a member leaves, so it is looked up once per role.
+        $lockedFromRole = [];
+        $con = Propel::getWriteConnection(PersonTableMap::DATABASE_NAME);
+        $con->beginTransaction();
+        try {
+            // Same group lock deleteGroupRole takes, so the role cannot be deleted between this check and the updates.
+            GroupQuery::create()->filterById($groupId)->lockForUpdate()->findOne($con);
+            $isGroupRole = ListOptionQuery::create()
+                ->filterById($group->getRoleListId())
+                ->filterByOptionId($roleID)
+                ->count($con) > 0;
+            if (!$isGroupRole) {
+                $con->rollBack();
+
+                return SlimUtils::renderErrorJSON($response, gettext('That role is not one of this group\'s roles.'), [], 400);
+            }
+            $memberships = Person2group2roleP2g2rQuery::create()
+                ->filterByGroupId($groupId)
+                ->filterByPersonId($personIds, Criteria::IN)
+                ->find($con);
+            foreach ($memberships as $membership) {
+                $personId = (int) $membership->getPersonId();
+                $fromRoleId = (int) $membership->getRoleId();
+                if ($fromRoleId === $roleID) {
+                    $unchanged[] = $personId;
+                    continue;
+                }
+                $lockedFromRole[$fromRoleId] ??= VolunteerClassLinkService::findTeacherWriteConflict($groupId, $fromRoleId, $roleID) !== null;
+                if ($lockedFromRole[$fromRoleId]) {
+                    continue;
+                }
+                $membership->setRoleId($roleID);
+                $membership->save($con);
+                $changed[] = $personId;
+            }
+            $con->commit();
+        } catch (\Throwable $e) {
+            $con->rollBack();
+
+            return SlimUtils::renderErrorJSON($response, gettext('Failed to update role. Please try again.'), [], 500, $e, $request);
+        }
+
+        return SlimUtils::renderJSON($response, [
+            'changed'   => $changed,
+            'unchanged' => $unchanged,
+            'skipped'   => array_values(array_diff($personIds, $changed, $unchanged)),
+        ]);
+    })->add(GroupMiddleware::class);
 
     /**
      * @OA\Post(
@@ -992,6 +1290,7 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
      *     @OA\Response(response=200, description="Role updated successfully"),
      *     @OA\Response(response=403, description="ManageGroupRole role required"),
      *     @OA\Response(response=404, description="Group role not found"),
+     *     @OA\Response(response=409, description="Renaming the Teacher role of a Sunday School class whose teachers are managed by a volunteer team (Volunteer v2, D23)"),
      *     @OA\Response(response=500, description="Failed to update role")
      * )
      */
@@ -1001,6 +1300,13 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
             $input = $request->getParsedBody();
             $group = $request->getAttribute('group');
             if (isset($input['groupRoleName'])) {
+                $locked = _renderTeacherRoleConflict(
+                    $response,
+                    VolunteerClassLinkService::findTeacherRoleLock((int) $group->getId(), $roleID)
+                );
+                if ($locked !== null) {
+                    return $locked;
+                }
                 $groupRole = ListOptionQuery::create()->filterById($group->getRoleListId())->filterByOptionId($roleID)->findOne();
                 if ($groupRole === null) {
                     throw new HttpNotFoundException($request, gettext('Group role not found'));
@@ -1035,15 +1341,25 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
      *     security={{"ApiKeyAuth":{}}},
      *     @OA\Parameter(name="groupID", in="path", required=true, @OA\Schema(type="integer")),
      *     @OA\Parameter(name="roleID", in="path", required=true, @OA\Schema(type="integer")),
-     *     @OA\Response(response=200, description="Role deleted successfully"),
+     *     @OA\Response(response=200, description="Role deleted; returns the remaining roles. Members who had it move to the default role (the first remaining role if it was the default)"),
+     *     @OA\Response(response=400, description="The group's only role cannot be deleted"),
      *     @OA\Response(response=403, description="ManageGroupRole role required"),
+     *     @OA\Response(response=404, description="Group or role not found"),
+     *     @OA\Response(response=409, description="Deleting the Teacher role of a Sunday School class whose teachers are managed by a volunteer team (Volunteer v2, D23)"),
      *     @OA\Response(response=500, description="Failed to delete role")
      * )
      */
     $group->delete('/{groupID:[0-9]+}/roles/{roleID:[0-9]+}', function (Request $request, Response $response, array $args): Response {
         try {
-            $groupID = $args['groupID'];
-            $roleID = $args['roleID'];
+            $groupID = (int) $args['groupID'];
+            $roleID = (int) $args['roleID'];
+            $locked = _renderTeacherRoleConflict(
+                $response,
+                VolunteerClassLinkService::findTeacherRoleLock($groupID, $roleID)
+            );
+            if ($locked !== null) {
+                return $locked;
+            }
             $groupService = new GroupService();
 
             return SlimUtils::renderJSON($response, $groupService->deleteGroupRole($groupID, $roleID));
@@ -1093,12 +1409,24 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
      *         @OA\JsonContent(@OA\Property(property="roleID", type="integer"))
      *     ),
      *     @OA\Response(response=200, description="Default role updated"),
+     *     @OA\Response(response=400, description="Role does not belong to this group"),
      *     @OA\Response(response=403, description="ManageGroupRole role required")
      * )
      */
     $group->post('/{groupID:[0-9]+}/defaultRole', function (Request $request, Response $response, array $args): Response {
-        $roleID = $request->getParsedBody()['roleID'];
+        $input = $request->getParsedBody() ?? [];
+        $rawRole = $input['roleID'] ?? null;
+        $roleID = filter_var($rawRole, FILTER_VALIDATE_INT);
         $group = $request->getAttribute('group');
+        if (
+            $roleID === false || $roleID <= 0
+            || ListOptionQuery::create()
+                ->filterById($group->getRoleListId())
+                ->filterByOptionId($roleID)
+                ->count() === 0
+        ) {
+            return SlimUtils::renderErrorJSON($response, gettext("That role is not one of this group's roles."), [], 400);
+        }
         $group->setDefaultRole($roleID);
         $group->save();
         return SlimUtils::renderSuccessJSON($response);
@@ -1160,7 +1488,7 @@ $app->group('/groups', function (RouteCollectorProxy $group): void {
             $group->save();
             return SlimUtils::renderSuccessJSON($response);
         } else {
-            throw new \Exception(gettext('invalid status value'));
+            throw new \Exception(gettext('Invalid status value'));
         }
     })->add(GroupMiddleware::class);
 

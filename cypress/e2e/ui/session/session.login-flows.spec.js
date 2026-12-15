@@ -27,7 +27,7 @@ describe("Session Login Flows", () => {
     describe("Password-change-required user (mustchange.user)", () => {
         it("Login redirects to the change-password page", () => {
             login("mustchange.user", "changeme");
-            cy.url({ timeout: 10000 }).should("include", "/v2/user/current/changepassword");
+            cy.url({ timeout: 10000 }).should("include", "/account/password");
             cy.get("#OldPassword").should("exist");
         });
     });
@@ -37,7 +37,7 @@ describe("Session Login Flows", () => {
             // Locked from the first attempt (seeded over iMaxFailedLogins): no session
             // is granted, so the user never reaches the dashboard or any next step.
             login("locked.user", "changeme");
-            cy.url({ timeout: 10000 }).should("include", "/session/begin");
+            cy.location("pathname", { timeout: 10000 }).should("match", /\/session\/begin$/);
             cy.get("input[name=User]").should("exist");
         });
     });

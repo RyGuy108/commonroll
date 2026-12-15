@@ -1,6 +1,6 @@
 {
   "Afrikaans": {
-    "poEditor": "af",
+    "localeCode": "af",
     "locale": "af_ZA",
     "languageCode": "af",
     "countryCode": "ZA",
@@ -11,10 +11,11 @@
     "fullCalendarLocale": "af",
     "datePicker": false,
     "momentLocale": "af",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Albanian": {
-    "poEditor": "sq",
+    "localeCode": "sq",
     "locale": "sq_AL",
     "languageCode": "sq",
     "countryCode": "AL",
@@ -25,10 +26,11 @@
     "fullCalendarLocale": "sq",
     "datePicker": true,
     "momentLocale": "sq",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Amharic - Ethiopia": {
-    "poEditor": "am",
+    "localeCode": "am",
     "locale": "am_ET",
     "languageCode": "am",
     "countryCode": "ET",
@@ -37,10 +39,11 @@
     "dataTables": "am",
     "fullCalendar": false,
     "datePicker": false,
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Ethiopic"]
   },
   "Arabic - Egypt": {
-    "poEditor": "ar",
+    "localeCode": "ar",
     "locale": "ar_EG",
     "languageCode": "ar",
     "countryCode": "EG",
@@ -50,10 +53,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "ar",
-    "isRTL": true
+    "isRTL": true,
+    "scripts": ["Arabic"]
   },
   "Chinese - China": {
-    "poEditor": "zh-CN",
+    "localeCode": "zh-CN",
     "locale": "zh_CN",
     "languageCode": "zh-CN",
     "countryCode": "CN",
@@ -63,10 +67,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "zh-cn",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Han"]
   },
   "Chinese - Taiwan": {
-    "poEditor": "zh-TW",
+    "localeCode": "zh-TW",
     "locale": "zh_TW",
     "languageCode": "zh-TW",
     "countryCode": "TW",
@@ -76,10 +81,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "zh-tw",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Han"]
   },
   "Croatian": {
-    "poEditor": "hr",
+    "localeCode": "hr",
     "locale": "hr_HR",
     "languageCode": "hr",
     "countryCode": "HR",
@@ -90,10 +96,11 @@
     "isRTL": false,
     "nativeName": "Hrvatski",
     "region": "Europe",
-    "momentLocale": "hr"
+    "momentLocale": "hr",
+    "scripts": ["Latin"]
   },
   "Czech": {
-    "poEditor": "cs",
+    "localeCode": "cs",
     "locale": "cs_CZ",
     "languageCode": "cs",
     "countryCode": "CZ",
@@ -103,10 +110,11 @@
     "fullCalendar": true,
     "datePicker": false,
     "momentLocale": "cs",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Dutch - Netherlands": {
-    "poEditor": "nl",
+    "localeCode": "nl",
     "locale": "nl_NL",
     "languageCode": "nl",
     "countryCode": "NL",
@@ -116,10 +124,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "nl",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "English - Australia": {
-    "poEditor": "en-au",
+    "localeCode": "en-au",
     "locale": "en_AU",
     "languageCode": "en",
     "countryCode": "AU",
@@ -131,10 +140,11 @@
     "datePicker": false,
     "momentLocale": "en-au",
     "skip_audit": true,
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "English - Canada": {
-    "poEditor": "en-ca",
+    "localeCode": "en-ca",
     "locale": "en_CA",
     "languageCode": "en",
     "countryCode": "CA",
@@ -145,10 +155,11 @@
     "datePicker": false,
     "momentLocale": "en-ca",
     "skip_audit": true,
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "English - Great Britain": {
-    "poEditor": "en",
+    "localeCode": "en",
     "locale": "en_GB",
     "languageCode": "en",
     "countryCode": "GB",
@@ -160,10 +171,11 @@
     "datePicker": false,
     "momentLocale": "en-gb",
     "skip_audit": true,
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "English - Jamaica": {
-    "poEditor": "en-jm",
+    "localeCode": "en-jm",
     "locale": "en_JM",
     "languageCode": "en",
     "countryCode": "JM",
@@ -174,10 +186,11 @@
     "datePicker": false,
     "momentLocale": "en",
     "skip_audit": true,
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "English - South Africa": {
-    "poEditor": "en-za",
+    "localeCode": "en-za",
     "locale": "en_ZA",
     "languageCode": "en",
     "countryCode": "ZA",
@@ -188,10 +201,11 @@
     "datePicker": false,
     "momentLocale": "en",
     "skip_audit": true,
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "English - United States": {
-    "poEditor": "en-US",
+    "localeCode": "en-US",
     "locale": "en_US",
     "languageCode": "en",
     "countryCode": "US",
@@ -203,10 +217,11 @@
     "momentLocale": "en",
     "skip_audit": true,
     "super_base": true,
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Estonian": {
-    "poEditor": "et",
+    "localeCode": "et",
     "locale": "et_EE",
     "languageCode": "et",
     "countryCode": "EE",
@@ -217,10 +232,11 @@
     "fullCalendarLocale": "et",
     "datePicker": true,
     "momentLocale": "et",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Filipino - Philippines": {
-    "poEditor": "fil",
+    "localeCode": "fil",
     "locale": "tl_PH",
     "languageCode": "tl",
     "countryCode": "PH",
@@ -229,12 +245,13 @@
     "dataTables": "fil",
     "fullCalendar": true,
     "fullCalendarLocale": "fil",
-    "datePicker": true,
+    "datePicker": false,
     "momentLocale": "tl-ph",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Finnish": {
-    "poEditor": "fi",
+    "localeCode": "fi",
     "locale": "fi_FI",
     "languageCode": "fi",
     "countryCode": "FI",
@@ -244,10 +261,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "fi",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "French - France": {
-    "poEditor": "fr",
+    "localeCode": "fr",
     "locale": "fr_FR",
     "languageCode": "fr",
     "countryCode": "FR",
@@ -257,10 +275,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "fr",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "German - Germany": {
-    "poEditor": "de",
+    "localeCode": "de",
     "locale": "de_DE",
     "languageCode": "de",
     "countryCode": "DE",
@@ -270,10 +289,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "de",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Greek": {
-    "poEditor": "el",
+    "localeCode": "el",
     "locale": "el_GR",
     "languageCode": "el",
     "countryCode": "GR",
@@ -283,10 +303,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "el",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Greek"]
   },
   "Hebrew": {
-    "poEditor": "he",
+    "localeCode": "he",
     "locale": "he_IL",
     "languageCode": "he",
     "countryCode": "IL",
@@ -296,10 +317,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "he",
-    "isRTL": true
+    "isRTL": true,
+    "scripts": ["Hebrew"]
   },
   "Hindi - India": {
-    "poEditor": "hi",
+    "localeCode": "hi",
     "locale": "hi_IN",
     "languageCode": "hi",
     "countryCode": "IN",
@@ -309,10 +331,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "hi",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Devanagari"]
   },
   "Hungarian": {
-    "poEditor": "hu",
+    "localeCode": "hu",
     "locale": "hu_HU",
     "languageCode": "hu",
     "countryCode": "HU",
@@ -322,10 +345,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "hu",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Indonesian - Indonesia": {
-    "poEditor": "id",
+    "localeCode": "id",
     "locale": "id_ID",
     "languageCode": "id",
     "countryCode": "ID",
@@ -335,10 +359,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "id",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Italian - Italy": {
-    "poEditor": "it",
+    "localeCode": "it",
     "locale": "it_IT",
     "languageCode": "it",
     "countryCode": "IT",
@@ -348,10 +373,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "it",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Japanese": {
-    "poEditor": "ja",
+    "localeCode": "ja",
     "locale": "ja_JP",
     "languageCode": "ja",
     "countryCode": "JP",
@@ -361,10 +387,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "ja",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Han", "Hiragana", "Katakana"]
   },
   "Korean": {
-    "poEditor": "ko",
+    "localeCode": "ko",
     "locale": "ko_KR",
     "languageCode": "ko",
     "countryCode": "KR",
@@ -375,10 +402,11 @@
     "fullCalendarLocale": "ko",
     "datePicker": true,
     "momentLocale": "ko",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Hangul", "Han"]
   },
   "Malayalam - India": {
-    "poEditor": "ml",
+    "localeCode": "ml",
     "locale": "ml_IN",
     "languageCode": "ml",
     "countryCode": "IN",
@@ -386,11 +414,12 @@
     "region": "Asia",
     "fullCalendar": true,
     "fullCalendarLocale": "ml",
-    "datePicker": true,
-    "isRTL": false
+    "datePicker": false,
+    "isRTL": false,
+    "scripts": ["Malayalam"]
   },
   "Norwegian": {
-    "poEditor": "nb",
+    "localeCode": "nb",
     "locale": "nb_NO",
     "languageCode": "nb",
     "countryCode": "NO",
@@ -400,10 +429,11 @@
     "fullCalendar": true,
     "datePicker": false,
     "momentLocale": "nb",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Polish": {
-    "poEditor": "pl",
+    "localeCode": "pl",
     "locale": "pl_PL",
     "languageCode": "pl",
     "countryCode": "PL",
@@ -413,10 +443,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "pl",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Portuguese - Brazil": {
-    "poEditor": "pt-br",
+    "localeCode": "pt-br",
     "locale": "pt_BR",
     "languageCode": "pt-BR",
     "countryCode": "BR",
@@ -426,10 +457,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "pt-br",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Portuguese - Portugal": {
-    "poEditor": "pt",
+    "localeCode": "pt",
     "locale": "pt_PT",
     "languageCode": "pt",
     "countryCode": "PT",
@@ -441,10 +473,11 @@
     "datePicker": true,
     "momentLocale": "pt",
     "base": true,
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Romanian - Romania": {
-    "poEditor": "ro",
+    "localeCode": "ro",
     "locale": "ro_RO",
     "languageCode": "ro",
     "countryCode": "RO",
@@ -454,10 +487,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "ro",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Russian": {
-    "poEditor": "ru",
+    "localeCode": "ru",
     "locale": "ru_RU",
     "languageCode": "ru",
     "countryCode": "RU",
@@ -467,10 +501,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "ru",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Cyrillic"]
   },
   "Slovak": {
-    "poEditor": "sk",
+    "localeCode": "sk",
     "locale": "sk_SK",
     "languageCode": "sk",
     "countryCode": "SK",
@@ -478,10 +513,11 @@
     "fullCalendar": true,
     "fullCalendarLocale": "sk",
     "datePicker": true,
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Spanish - Argentina": {
-    "poEditor": "es-AR",
+    "localeCode": "es-AR",
     "locale": "es_AR",
     "languageCode": "es",
     "countryCode": "AR",
@@ -491,10 +527,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "es",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Spanish - Colombia": {
-    "poEditor": "es-CO",
+    "localeCode": "es-CO",
     "locale": "es_CO",
     "languageCode": "es",
     "countryCode": "CO",
@@ -504,10 +541,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "es",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Spanish - El Salvador": {
-    "poEditor": "es-SV",
+    "localeCode": "es-SV",
     "locale": "es_SV",
     "languageCode": "es",
     "countryCode": "SV",
@@ -517,10 +555,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "es",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Spanish - Mexico": {
-    "poEditor": "es-MX",
+    "localeCode": "es-MX",
     "locale": "es_MX",
     "languageCode": "es",
     "countryCode": "MX",
@@ -530,10 +569,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "es",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Spanish - Spain": {
-    "poEditor": "es",
+    "localeCode": "es",
     "locale": "es_ES",
     "languageCode": "es",
     "countryCode": "ES",
@@ -544,10 +584,11 @@
     "datePicker": true,
     "momentLocale": "es",
     "base": true,
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Swahili": {
-    "poEditor": "sw",
+    "localeCode": "sw",
     "locale": "sw",
     "languageCode": "sw",
     "countryCode": "TZ",
@@ -556,10 +597,11 @@
     "dataTables": "sw",
     "fullCalendar": false,
     "datePicker": true,
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Swedish": {
-    "poEditor": "sv",
+    "localeCode": "sv",
     "locale": "sv_SE",
     "languageCode": "sv",
     "countryCode": "SE",
@@ -569,10 +611,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "sv",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Tamil - India": {
-    "poEditor": "ta",
+    "localeCode": "ta",
     "locale": "ta_IN",
     "languageCode": "ta",
     "countryCode": "IN",
@@ -583,10 +626,11 @@
     "fullCalendarLocale": "ta-in",
     "datePicker": true,
     "momentLocale": "ta",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Tamil"]
   },
   "Telugu - India": {
-    "poEditor": "te",
+    "localeCode": "te",
     "locale": "te_IN",
     "languageCode": "te",
     "countryCode": "IN",
@@ -595,10 +639,11 @@
     "dataTables": "te",
     "fullCalendar": false,
     "datePicker": false,
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Telugu"]
   },
   "Thai": {
-    "poEditor": "th",
+    "localeCode": "th",
     "locale": "th_TH",
     "languageCode": "th",
     "countryCode": "TH",
@@ -608,10 +653,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "th",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Thai"]
   },
   "Turkish": {
-    "poEditor": "tr",
+    "localeCode": "tr",
     "locale": "tr_TR",
     "languageCode": "tr",
     "countryCode": "TR",
@@ -621,10 +667,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "tr",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   },
   "Ukrainian": {
-    "poEditor": "uk",
+    "localeCode": "uk",
     "locale": "uk_UA",
     "languageCode": "uk",
     "countryCode": "UA",
@@ -634,10 +681,11 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "uk",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Cyrillic"]
   },
   "Vietnamese": {
-    "poEditor": "vi",
+    "localeCode": "vi",
     "locale": "vi_VN",
     "languageCode": "vi",
     "countryCode": "VN",
@@ -647,6 +695,7 @@
     "fullCalendar": true,
     "datePicker": true,
     "momentLocale": "vi",
-    "isRTL": false
+    "isRTL": false,
+    "scripts": ["Latin"]
   }
 }

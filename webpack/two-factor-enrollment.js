@@ -1,3 +1,6 @@
+import { alertAction, promptAction } from "./common/confirm-action";
+import { copyText } from "./common/copy-to-clipboard";
+import { notifyError } from "./common/notify";
 /**
  * Two-Factor Authentication Enrollment
  *
@@ -5,8 +8,15 @@
  * Uses Bootstrap 5 cards and vanilla fetch against the 2FA API.
  */
 
+import { escapeHtml } from "./utils/escape-html";
+
 const CRMRoot = window.CRM.root;
-const t = (key) => (window.i18next ? window.i18next.t(key) : key);
+// i18next can exist before its locale resources are initialized on a hard reload.
+// Never render an undefined label while the asynchronous locale loader runs.
+const t = (key) => {
+  const translated = window.i18next?.t?.(key);
+  return typeof translated === "string" && translated.length > 0 ? translated : key;
+};
 
 function fetchJSON(url, opts = {}) {
   return fetch(url, { credentials: "include", ...opts }).then((r) => {
@@ -14,19 +24,6 @@ function fetchJSON(url, opts = {}) {
     if (r.status === 204) return {};
     return r.json();
   });
-}
-
-function escapeHtml(str) {
-  if (!str) return "";
-  const div = document.createElement("div");
-  div.textContent = str;
-  return div.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
-
-function notifyError(message) {
-  if (window.CRM?.notify) {
-    window.CRM.notify(message, { type: "danger" });
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -38,10 +35,18 @@ const state = {
   is2FAEnabled: false,
   initialLoadComplete: false,
   TwoFAQRCodeDataUri: "",
+  TwoFASecret: "",
+  showManualKey: false,
   currentTwoFAPin: "",
   currentTwoFAPinStatus: "",
   TwoFARecoveryCodes: [],
 };
+
+function clearEnrollmentCredentials() {
+  state.TwoFAQRCodeDataUri = "";
+  state.TwoFASecret = "";
+  state.showManualKey = false;
+}
 
 function getContainer() {
   return document.getElementById("two-factor-enrollment-app");
@@ -77,15 +82,15 @@ function renderIntro() {
           <p class="text-muted text-center mb-4">${t("Add an extra layer of security to your account")}</p>
           <div class="mb-4">
             <div class="d-flex align-items-start mb-3">
-              <span class="badge bg-primary me-3" style="min-width:28px;padding:6px 0">1</span>
+              <span class="badge bg-primary me-3 two-factor-step-badge">1</span>
               <div><strong>${t("Sign In")}</strong><div class="text-muted small">${t("Enter your username and password as usual")}</div></div>
             </div>
             <div class="d-flex align-items-start mb-3">
-              <span class="badge bg-primary me-3" style="min-width:28px;padding:6px 0">2</span>
+              <span class="badge bg-primary me-3 two-factor-step-badge">2</span>
               <div><strong>${t("One-Time Code")}</strong><div class="text-muted small">${t("Confirm with a code from your authenticator app")}</div></div>
             </div>
             <div class="d-flex align-items-start">
-              <span class="badge bg-primary me-3" style="min-width:28px;padding:6px 0">3</span>
+              <span class="badge bg-primary me-3 two-factor-step-badge">3</span>
               <div><strong>${t("Secure")}</strong><div class="text-muted small">${t("Your account is now protected")}</div></div>
             </div>
           </div>
@@ -139,29 +144,41 @@ function renderQRCode() {
         <div class="card-body">
           <div class="mb-4">
             <h6 class="fw-bold d-flex align-items-center mb-3">
-              <span class="badge bg-primary me-2" style="min-width:24px;padding:4px 0">1</span>${t("Scan QR Code")}
+              <span class="badge bg-primary me-2 two-factor-step-badge-sm">1</span>${t("Scan QR Code")}
             </h6>
             <p class="text-muted small mb-3">${t("Open your authenticator app and scan this QR code")}</p>
             <div class="text-center mb-3">
-              <div class="d-inline-block p-3" style="border:2px solid #dee2e6;border-radius:8px;background-color:#fff">
-                <img id="2faQrCodeDataUri" src="${state.TwoFAQRCodeDataUri}" alt="2FA QR Code" style="max-width:200px;height:auto;display:block">
+              <div class="d-inline-block p-3 two-factor-qr-frame">
+                <img id="2faQrCodeDataUri" src="${state.TwoFAQRCodeDataUri}" alt="2FA QR Code" class="two-factor-qr-image">
               </div>
             </div>
             <p class="text-muted small text-center mb-0">
-              ${t("Can't scan?")} <button type="button" class="btn btn-link btn-sm p-0" id="newQRCodeBtn">${t("Generate new code")}</button>
+              ${t("Can't scan?")} <button type="button" class="btn btn-link btn-sm p-0" id="showManual2FAKeyBtn" aria-expanded="${state.showManualKey}" aria-controls="manual2FAKeyPanel">${state.showManualKey ? t("Hide setup key") : t("Enter a setup key manually")}</button>
+            </p>
+            <div id="manual2FAKeyPanel" class="mt-3" ${state.showManualKey && state.TwoFASecret ? "" : "hidden"}>
+              <label class="form-label fw-bold" for="manual2FAKey">${t("Setup key")}</label>
+              <div class="input-group">
+                <input id="manual2FAKey" type="text" class="form-control font-monospace" readonly autocomplete="off" spellcheck="false" aria-describedby="manual2FAKeyHint">
+                <button type="button" id="copyManual2FAKeyBtn" class="btn btn-outline-secondary" ${state.TwoFASecret ? "" : "disabled"}>
+                  <i class="fa-solid fa-copy me-1" aria-hidden="true"></i>${t("Copy")}
+                </button>
+              </div>
+              <p id="manual2FAKeyHint" class="text-muted small mt-2 mb-2">${t("Enter this key in your authenticator or password manager using time-based (TOTP), 6-digit codes and a 30-second interval. Keep this key private.")}</p>
+            </div>
+            <p class="text-muted small text-center mt-2 mb-0">
+              <button type="button" class="btn btn-link btn-sm p-0" id="newQRCodeBtn">${t("Generate new code")}</button>
             </p>
           </div>
           <hr>
           <div class="mb-3">
             <h6 class="fw-bold d-flex align-items-center mb-3">
-              <span class="badge bg-primary me-2" style="min-width:24px;padding:4px 0">2</span>${t("Verify Code")}
+              <span class="badge bg-primary me-2 two-factor-step-badge-sm">2</span>${t("Verify Code")}
             </h6>
             <p class="text-muted small mb-3">${t("Enter the 6-digit code from your authenticator app")}</p>
             <div class="row justify-content-center">
               <div class="col-sm-8">
-                <input id="totp-input" type="text" maxlength="6" class="form-control form-control-lg text-center"
-                  placeholder="000000" autocomplete="off"
-                  style="font-size:1.75em;letter-spacing:0.5em;font-weight:500;font-family:monospace;border-width:2px;border-color:${state.currentTwoFAPinStatus === "invalid" ? "#dc3545" : "#ced4da"}">
+                <input id="totp-input" type="text" maxlength="6" class="form-control form-control-lg text-center two-factor-pin-input${state.currentTwoFAPinStatus === "invalid" ? " two-factor-pin-invalid" : ""}"
+                  placeholder="000000" autocomplete="off">
               </div>
             </div>
             <div class="row justify-content-center mt-2" aria-live="polite">
@@ -206,7 +223,7 @@ function renderSuccess() {
               <strong>${t("Important")}:</strong>
               <span class="small">${t("Save these recovery codes in a safe location. You can use them to access your account if you lose access to your authenticator app.")}</span>
             </div>
-            <div style="background-color:#f8f9fa;padding:16px;border-radius:4px;border:1px solid #dee2e6;font-family:monospace;font-size:0.9em;line-height:2">
+            <div class="bg-surface-secondary border two-factor-backup-codes">
               ${codesHtml}
             </div>
             <div class="mt-4 d-flex justify-content-between align-items-center flex-wrap gap-2">
@@ -244,7 +261,7 @@ function renderStatusEnabled() {
         </div>
         <div class="card-body">
           <div class="text-center mb-4">
-            <span class="badge bg-success" style="font-size:1em;padding:0.4rem 1rem">
+            <span class="badge bg-success two-factor-enabled-badge">
               <i class="fa-solid fa-circle-check me-1"></i>${t("Enabled")}
             </span>
           </div>
@@ -314,6 +331,35 @@ function bindEvents() {
     });
   }
 
+  // QR screen: manual key stays hidden until explicitly requested.
+  const manualKeyBtn = document.getElementById("showManual2FAKeyBtn");
+  if (manualKeyBtn) {
+    manualKeyBtn.addEventListener("click", () => {
+      state.showManualKey = !state.showManualKey;
+      render();
+    });
+  }
+
+  const manualKey = document.getElementById("manual2FAKey");
+  if (manualKey && state.showManualKey) manualKey.value = state.TwoFASecret;
+
+  const copyManualKeyBtn = document.getElementById("copyManual2FAKeyBtn");
+  if (copyManualKeyBtn) {
+    copyManualKeyBtn.addEventListener("click", async () => {
+      if (!state.TwoFASecret) return;
+      // Shared helper (#11458): Clipboard API with the execCommand fallback.
+      if (await copyText(state.TwoFASecret)) {
+        copyManualKeyBtn.textContent = t("Copied!");
+      } else {
+        // The readonly field remains selectable for manual copying when every
+        // copy mechanism failed.
+        manualKey.focus();
+        manualKey.select();
+        notifyError(t("Unable to copy automatically. Select and copy the setup key manually."));
+      }
+    });
+  }
+
   // QR screen: new code button
   const newQRBtn = document.getElementById("newQRCodeBtn");
   if (newQRBtn) {
@@ -346,7 +392,7 @@ function bindEvents() {
   // Success: copy button
   const copyBtn = document.getElementById("copyCodesBtn");
   if (copyBtn) {
-    copyBtn.addEventListener("click", () => {
+    copyBtn.addEventListener("click", async () => {
       const text = state.TwoFARecoveryCodes.map((c, i) => `${String(i + 1).padStart(2, "0")}. ${c}`).join("\n");
       const showCopied = () => {
         copyBtn.innerHTML = `<i class="fa-solid fa-check me-1"></i>${t("Copied!")}`;
@@ -354,35 +400,11 @@ function bindEvents() {
           copyBtn.innerHTML = `<i class="fa-solid fa-copy me-1"></i>${t("Copy")}`;
         }, 2000);
       };
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-        navigator.clipboard
-          .writeText(text)
-          .then(showCopied)
-          .catch(() => {
-            // Fallback for permission denied
-            const ta = document.createElement("textarea");
-            ta.value = text;
-            ta.setAttribute("readonly", "");
-            ta.style.position = "absolute";
-            ta.style.left = "-9999px";
-            document.body.appendChild(ta);
-            try {
-              ta.select();
-              document.execCommand("copy");
-              document.body.removeChild(ta);
-              showCopied();
-            } catch (_e) {
-              document.body.removeChild(ta);
-              if (typeof bootbox !== "undefined") {
-                bootbox.alert(t("Unable to copy to clipboard. Please copy the codes manually."));
-              }
-            }
-          });
+      // Shared helper (#11458): Clipboard API with the execCommand fallback.
+      if (await copyText(text)) {
+        showCopied();
       } else {
-        // Non-secure context — clipboard API unavailable
-        if (typeof bootbox !== "undefined") {
-          bootbox.alert(t("Clipboard not available. Please use the Download button to save your codes."));
-        }
+        alertAction("", t("Unable to copy to clipboard. Please copy the codes manually."));
       }
     });
   }
@@ -406,13 +428,11 @@ function bindEvents() {
   const disableBtn = document.getElementById("disable2FABtn");
   if (disableBtn) {
     disableBtn.addEventListener("click", () => {
-      if (
-        window.confirm(
-          t("Are you sure you want to disable two-factor authentication? Your account will be less secure."),
-        )
-      ) {
-        disable2FA();
-      }
+      promptAction(t("Disable Two-Factor Authentication"), confirmThenDisable2FA, {
+        message: `<p>${escapeHtml(t("Are you sure you want to disable two-factor authentication? Your account will be less secure."))}</p><p>${escapeHtml(t("Enter your password or a code from your authenticator app to change two-factor authentication."))}</p>`,
+        inputType: "password",
+        confirmLabel: t("Disable Two-Factor Authentication"),
+      });
     });
   }
 }
@@ -436,20 +456,30 @@ function loadInitialStatus() {
     });
 }
 
+let barcodeRequestId = 0;
+
 function requestNewBarcode() {
+  const requestId = ++barcodeRequestId;
+  clearEnrollmentCredentials();
+  render();
   fetchJSON(`${CRMRoot}/api/user/current/refresh2fasecret`, {
     method: "POST",
     headers: { Accept: "application/json", "Content-Type": "application/json" },
   })
     .then((data) => {
+      if (requestId !== barcodeRequestId || state.currentView !== "BeginEnroll") return;
       state.TwoFAQRCodeDataUri = data.TwoFAQRCodeDataUri;
-      // Update only the QR image if we're on the right screen
-      const img = document.getElementById("2faQrCodeDataUri");
-      if (img) {
-        img.src = data.TwoFAQRCodeDataUri;
-      }
+      state.TwoFASecret = data.TwoFASecret || "";
+      state.showManualKey = false;
+      // Refresh the QR code while hiding any previously revealed setup key.
+      render();
     })
-    .catch(() => notifyError(t("Failed to generate QR code. Please try again.")));
+    .catch(() => {
+      if (requestId !== barcodeRequestId || state.currentView !== "BeginEnroll") return;
+      clearEnrollmentCredentials();
+      render();
+      notifyError(t("Failed to generate QR code. Please try again."));
+    });
 }
 
 function requestRecoveryCodes() {
@@ -465,24 +495,42 @@ function requestRecoveryCodes() {
 }
 
 function remove2FA() {
+  ++barcodeRequestId;
+  clearEnrollmentCredentials();
+  render();
   fetchJSON(`${CRMRoot}/api/user/current/remove2fasecret`, {
     method: "POST",
     headers: { Accept: "application/json", "Content-Type": "application/json" },
   })
     .then(() => {
-      state.TwoFAQRCodeDataUri = "";
+      clearEnrollmentCredentials();
       state.currentView = "intro";
       render();
     })
     .catch(() => notifyError(t("Failed to cancel enrollment. Please try again.")));
 }
 
+// Changing existing 2FA needs the password or a current code (#10200). The
+// server remembers the confirmation for a few minutes of this session.
+function confirmThenDisable2FA(confirmation) {
+  fetchJSON(`${CRMRoot}/api/user/current/2fa/confirm`, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ confirmation }),
+  })
+    .then(disable2FA)
+    .catch(() => notifyError(t("That password or code is not right. Two-factor authentication is still on.")));
+}
+
 function disable2FA() {
+  ++barcodeRequestId;
+  clearEnrollmentCredentials();
   fetchJSON(`${CRMRoot}/api/user/current/remove2fasecret`, {
     method: "POST",
     headers: { Accept: "application/json", "Content-Type": "application/json" },
   })
     .then(() => {
+      clearEnrollmentCredentials();
       state.is2FAEnabled = false;
       state.currentView = "intro";
       render();
@@ -512,6 +560,8 @@ function handlePinChange(value) {
         if (data.IsEnrollmentCodeValid) {
           requestRecoveryCodes();
           state.is2FAEnabled = true;
+          ++barcodeRequestId;
+          clearEnrollmentCredentials();
           state.currentView = "success";
           render();
         } else {
@@ -536,8 +586,23 @@ function handlePinChange(value) {
 // ---------------------------------------------------------------------------
 
 $(document).ready(() => {
-  if (getContainer()) {
+  if (!getContainer()) return;
+
+  // Other V2 pages wait for the locale loader before rendering translated UI.
+  // On a hard reload, DOM ready may fire before i18next.init() completes.
+  const initialize = () => {
+    if (!getContainer()) return;
     render();
     loadInitialStatus();
+  };
+
+  // Keep the loading spinner visible until translations are ready. The helper
+  // runs immediately if the event fired before DOM ready (normal navigation).
+  if (typeof window.CRM?.onLocalesReady === "function") {
+    window.CRM.onLocalesReady(initialize);
+  } else if (window.CRM?.localesLoaded) {
+    initialize();
+  } else {
+    window.addEventListener("CRM.localesReady", initialize, { once: true });
   }
 });

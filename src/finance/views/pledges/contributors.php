@@ -4,6 +4,7 @@ use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\Service\FinancialService;
 use ChurchCRM\Utils\CurrencyFormatter;
+use ChurchCRM\Utils\FiscalYearUtils;
 use ChurchCRM\Utils\InputUtils;
 
 require SystemURLs::getDocumentRoot() . '/Include/Header.php';
@@ -41,7 +42,8 @@ $statusClasses = [
             <div class="mb-0">
                 <label for="fyid" class="fw-bold"><?= gettext('Fiscal Year') ?></label>
                 <form method="GET" class="d-inline">
-                    <select name="fyid" id="fyid" class="form-select d-inline-block" style="width: auto;">
+                    <select name="fyid" id="fyid" class="form-select d-inline-block w-auto">
+                        <option value="0" <?= $selectedFyid === 0 ? 'selected' : '' ?>><?= gettext('All Time') ?></option>
                         <?php foreach ($availableYears as $year): ?>
                             <option value="<?= (int) $year['id'] ?>" <?= $year['id'] == $selectedFyid ? 'selected' : '' ?>>
                                 <?= InputUtils::escapeHTML($year['label']) ?>
@@ -60,7 +62,7 @@ $statusClasses = [
                 <i class="fa-solid fa-arrow-left me-1"></i>
                 <?= gettext('Back to Pledge Dashboard') ?>
             </a>
-            <?php if (\ChurchCRM\Authentication\AuthenticationManager::getCurrentUser()->isAdmin()): ?>
+            <?php if (\ChurchCRM\Authentication\AuthenticationManager::getCurrentUser()->isFinanceEnabled()): ?>
             <a href="<?= $sRootPathEsc ?>/finance/funds" class="btn btn-outline-secondary">
                 <i class="fa-solid fa-cog me-1"></i>
                 <?= gettext('Manage Funds') ?>
@@ -167,10 +169,10 @@ $statusClasses = [
             <div class="card-header py-2">
                 <h3 class="card-title">
                     <i class="fa-solid fa-users me-1"></i>
-                    <?= gettext('Contributors') ?> &mdash; <?= InputUtils::escapeHTML(FinancialService::formatFiscalYear($selectedFyid)) ?>
+                    <?= gettext('Contributors') ?> &mdash; <?= InputUtils::escapeHTML(FiscalYearUtils::formatFiscalYearLabel($selectedFyid)) ?>
                 </h3>
             </div>
-            <div style="overflow: visible;">
+            <div class="overflow-visible">
                 <table id="fundContributors" class="table table-hover table-vcenter mb-0 w-100">
                     <thead>
                         <tr>

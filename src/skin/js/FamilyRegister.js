@@ -1,10 +1,8 @@
-(function () {
-  "use strict";
-
+(() => {
   const rootPath = window.CRM && window.CRM.root ? window.CRM.root : "";
   let registrationStepper;
-  let validators = {};
-  let state = {
+  const validators = {};
+  const state = {
     validatedNavigation: null,
     currentMemberCount: 0,
   };
@@ -152,7 +150,7 @@
 
         // Set the label's "for" attribute if this is a checkbox/radio
         if (element.type === "checkbox" || element.type === "radio") {
-          const label = element.nextElementSibling;
+          const label = element.closest("label") || element.nextElementSibling;
           if (label && label.tagName === "LABEL") {
             label.setAttribute("for", element.id);
           }
@@ -197,7 +195,7 @@
     });
 
     // Add click handler to card header to toggle (accordion style)
-    cardHeader.addEventListener("click", function (e) {
+    cardHeader.addEventListener("click", (e) => {
       if (e.target.classList.contains("remove-member-btn") || e.target.closest(".remove-member-btn")) {
         return;
       }
@@ -239,7 +237,7 @@
     // Set initial display name to "Member N" so header is meaningful before user types
     displayNameSpan.textContent = `${i18next.t("Member")} ${memberIndex}`;
 
-    const updateDisplayName = function () {
+    const updateDisplayName = () => {
       const firstName = firstNameInput.val();
       const lastName = lastNameInput.val() ? ` ${lastNameInput.val()}` : "";
       displayNameSpan.textContent = firstName ? `${firstName}${lastName}` : `${i18next.t("Member")} ${memberIndex}`;
@@ -255,7 +253,7 @@
     birthdayInput.datepicker();
 
     // Handle Hide Age checkbox - only enable when birthday is selected
-    const updateHideAgeState = function () {
+    const updateHideAgeState = () => {
       if (birthdayInput.val().trim() === "") {
         // No birthday selected - disable and uncheck
         hideAgeCheckbox.prop("disabled", true);
@@ -381,7 +379,7 @@
    */
   function getErrorContainer(fieldId) {
     const field = document.getElementById(fieldId);
-    return field ? field.parentElement.querySelector(".invalid-feedback") : null;
+    return field ? field.parentElement.querySelector(".portal-field-error") : null;
   }
 
   /**
@@ -393,11 +391,11 @@
     return new window.JustValidate(formSelector, {
       errorFieldCssClass: "is-invalid",
       successFieldCssClass: "is-valid",
-      errorLabelCssClass: "invalid-feedback",
+      errorLabelCssClass: "portal-field-error",
       focusInvalidField: true,
       lockForm: false,
       errorFieldStyle: {
-        border: "1px solid #dc3545",
+        border: "1px solid var(--portal-danger)",
       },
     });
   }
@@ -447,7 +445,7 @@
       [
         {
           rule: "required",
-          errorMessage: i18next.t("City is required"),
+          errorMessage: i18next.t("City is required."),
         },
       ],
       cityContainer ? { errorsContainer: cityContainer } : {},
@@ -460,7 +458,7 @@
       [
         {
           rule: "required",
-          errorMessage: i18next.t("Zip code is required"),
+          errorMessage: i18next.t("ZIP code is required."),
         },
       ],
       zipContainer ? { errorsContainer: zipContainer } : {},
@@ -471,10 +469,6 @@
     validator.addField(
       "#familyHomePhone",
       [
-        {
-          rule: "required",
-          errorMessage: i18next.t("Home phone is required"),
-        },
         {
           rule: "minLength",
           value: 7,
@@ -648,15 +642,8 @@
     });
   }
 
-  /**
-   * Show a warning message using notify if available, otherwise fallback to alert
-   */
   function notifyWarning(message) {
-    if (window.CRM && window.CRM.notify) {
-      window.CRM.notify(message, { type: "warning", delay: 4000 });
-    } else {
-      alert(message);
-    }
+    window.CRM.notify(message, { type: "warning", delay: 4000 });
   }
 
   /**
@@ -664,7 +651,7 @@
    */
   function expandCardsWithErrors() {
     document.querySelectorAll(".member-card").forEach((card) => {
-      const hasError = card.querySelector(".is-invalid") || card.querySelector(".invalid-feedback:not(:empty)");
+      const hasError = card.querySelector(".is-invalid") || card.querySelector(".portal-field-error:not(:empty)");
       if (hasError) {
         const body = card.querySelector(".member-card-body");
         const btn = card.querySelector(".member-toggle-btn");
@@ -692,33 +679,13 @@
       contentType: "application/json",
       data: JSON.stringify(familyData),
     })
-      .done(function () {
-        const churchName = window.CRM.churchName || i18next.t("our church");
-        bootbox.dialog({
-          title: '<i class="fa-solid fa-church me-2 text-success"></i>' + i18next.t("Welcome to the Family!"),
-          message:
-            `<div class="text-center mb-3"><i class="fa-solid fa-circle-check fa-3x text-success"></i></div>` +
-            `<p class="text-center fs-5">${i18next.t("We're so glad your family has joined us!")}</p>` +
-            `<p class="text-center text-muted">${i18next.t("Your registration has been received. Our team will be in touch soon to personally welcome you.")}</p>`,
-          buttons: {
-            another: {
-              label: '<i class="fa-solid fa-plus me-1"></i>' + i18next.t("Register another family"),
-              className: "btn-outline-secondary",
-              callback: function () {
-                window.location.href = `${rootPath}/external/register/`;
-              },
-            },
-            done: {
-              label: '<i class="fa-solid fa-house me-1"></i>' + i18next.t("Go to homepage"),
-              className: "btn-success",
-              callback: function () {
-                window.location.href = window.CRM.churchWebSite;
-              },
-            },
-          },
-        });
+      .done(() => {
+        document.getElementById("registration-stepper").hidden = true;
+        const done = document.getElementById("registration-success");
+        done.hidden = false;
+        done.scrollIntoView({ behavior: "smooth", block: "start" });
       })
-      .fail(function (xhr) {
+      .fail((xhr) => {
         console.error("Registration failed:", xhr);
 
         // Restore submit button
@@ -741,23 +708,20 @@
           errorMessage = xhr.statusText;
         }
 
-        bootbox.alert({
-          title: i18next.t("Registration Error"),
-          message: errorMessage,
-        });
+        window.CRM.alertAction(i18next.t("Registration Error"), errorMessage);
       });
   }
 
   // Expose globally for onclick handlers
   window.registrationStepper = null;
 
-  document.addEventListener("DOMContentLoaded", function () {
+  document.addEventListener("DOMContentLoaded", () => {
     const form = document.getElementById("registration-form");
     const stepperElement = document.getElementById("registration-stepper");
 
     // Prevent form submission (we handle it via AJAX)
     if (form) {
-      form.addEventListener("submit", function (event) {
+      form.addEventListener("submit", (event) => {
         event.preventDefault();
         return false;
       });
@@ -784,13 +748,13 @@
     initializeMemberValidator();
 
     // Add member button event listener
-    document.getElementById("add-member-btn").addEventListener("click", function (e) {
+    document.getElementById("add-member-btn").addEventListener("click", (e) => {
       e.preventDefault();
       addMember();
     });
 
     // Validation on step change - Enhanced event-based validation
-    stepperElement.addEventListener("show.bs-stepper", function (event) {
+    stepperElement.addEventListener("show.bs-stepper", (event) => {
       const currentStep = event.detail.from;
       const nextStep = event.detail.to;
 
@@ -803,7 +767,7 @@
         state.validatedNavigation = null;
         // Continue with navigation - prepare content for new step
         if (nextStep === 2) {
-          setTimeout(function () {
+          setTimeout(() => {
             displayReviewSummary();
           }, 50);
         }
@@ -824,15 +788,15 @@
     });
 
     // Handle form submission
-    document.getElementById("submit-registration").addEventListener("click", function () {
+    document.getElementById("submit-registration").addEventListener("click", () => {
       submitRegistration();
     });
 
     // Navigation button event listeners (CSP compliant - no inline onclick)
-    document.getElementById("family-info-next").addEventListener("click", function (e) {
+    document.getElementById("family-info-next").addEventListener("click", (e) => {
       e.preventDefault();
       if (validators["step-family-info"]) {
-        validators["step-family-info"].revalidate().then(function (isValid) {
+        validators["step-family-info"].revalidate().then((isValid) => {
           if (isValid) {
             state.validatedNavigation = { from: 0, to: 1 };
             registrationStepper.next();
@@ -847,12 +811,12 @@
       }
     });
 
-    document.getElementById("members-previous").addEventListener("click", function () {
+    document.getElementById("members-previous").addEventListener("click", () => {
       registrationStepper.previous();
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
 
-    document.getElementById("members-next").addEventListener("click", function (e) {
+    document.getElementById("members-next").addEventListener("click", (e) => {
       e.preventDefault();
 
       // Validate at least 1 member exists
@@ -862,7 +826,7 @@
       }
 
       if (validators["step-members"]) {
-        validators["step-members"].revalidate().then(function (isValid) {
+        validators["step-members"].revalidate().then((isValid) => {
           if (isValid) {
             state.validatedNavigation = { from: 1, to: 2 };
             registrationStepper.next();
@@ -879,7 +843,7 @@
       }
     });
 
-    document.getElementById("review-previous").addEventListener("click", function () {
+    document.getElementById("review-previous").addEventListener("click", () => {
       registrationStepper.previous();
       window.scrollTo({ top: 0, behavior: "smooth" });
     });

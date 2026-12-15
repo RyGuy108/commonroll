@@ -2,36 +2,46 @@
 
 namespace ChurchCRM\dto;
 
+use ChurchCRM\model\ChurchCRM\UserSetting;
+
 class LocaleInfo
 {
+    private const MESSAGES_FALLBACK = ['en_US.UTF-8', 'en_US.utf8', 'en_GB.UTF-8', 'en_GB.utf8'];
+
     public $systemLocale;
     public $locale;
     public $language;
     public $country;
     public $dataTables;
     private $name;
-    private $poLocaleId;
+    private $localeCode;
     private $localeConfig;
     
     /**
-     * Static cache for translation data from poeditor.json
+     * Static cache for translation data from locale-stats.json
      * Loaded once per request/session since file doesn't change
      * @var array<int, array<string, mixed>>|null
      */
     private static $translationDataCache = null;
 
+    /**
+     * @param UserSetting|string|null $userLocale a staff account's `ui.locale` setting, or a member's language
+     */
     public function __construct($locale, $userLocale)
     {
         $this->systemLocale = $locale;
         $this->locale = $locale;
-        if (!empty($userLocale)) {
-            $this->locale = $userLocale->getValue();
+        if ($userLocale instanceof UserSetting) {
+            $userLocale = $userLocale->getValue();
+        }
+        if (is_string($userLocale) && $userLocale !== '') {
+            $this->locale = $userLocale;
         }
         
         // Load locales.json - throw exception if missing (broken installation)
         $localesPath = SystemURLs::getDocumentRoot() . '/locale/locales.json';
         $localesFile = file_get_contents($localesPath);
-        $locales = json_decode($localesFile, true, 512, JSON_THROW_ON_ERROR);
+        $locales = json_decode($localesFile, true, 512);
         
         foreach ($locales as $key => $value) {
             if ($value['locale'] == $this->locale) {
@@ -39,10 +49,43 @@ class LocaleInfo
                 $this->language = $value['languageCode'];
                 $this->country = $value['countryCode'];
                 $this->dataTables = $value['dataTables'] ?? null;
-                $this->poLocaleId = $value['poEditor'];
+                $this->localeCode = $value['localeCode'];
                 $this->localeConfig = $value;
             }
         }
+    }
+
+    /**
+     * GNU gettext reads the catalog named by LANGUAGE but ignores LANGUAGE while LC_MESSAGES is C/POSIX
+     * (C.UTF-8 included). A host without this OS locale would show every string in English, so LC_MESSAGES
+     * moves to an installed English UTF-8 locale instead.
+     *
+     * @return string|false the OS locale now in effect, or false when this host does not have it
+     */
+    public function activate(): string|false
+    {
+        putenv('LANGUAGE=' . $this->locale);
+        $set = setlocale(LC_ALL, $this->locale, $this->locale . '.UTF-8', $this->locale . '.utf8');
+        if ($set === false) {
+            setlocale(LC_MESSAGES, ...self::MESSAGES_FALLBACK);
+        }
+
+        return $set;
+    }
+
+    /**
+     * Whether a language without its own OS locale can still show its translations through the
+     * LC_MESSAGES fallback in activate().
+     */
+    public static function hasMessagesFallback(): bool
+    {
+        $previous = setlocale(LC_MESSAGES, '0');
+        $fallback = setlocale(LC_MESSAGES, ...self::MESSAGES_FALLBACK);
+        if ($previous !== false) {
+            setlocale(LC_MESSAGES, $previous);
+        }
+
+        return $fallback !== false;
     }
 
     /**
@@ -64,9 +107,9 @@ class LocaleInfo
     /**
      * @return string
      */
-    public function getPoLocaleId()
+    public function getLocaleCode()
     {
-        return $this->poLocaleId;
+        return $this->localeCode;
     }
 
     public function getLocale()
@@ -163,7 +206,7 @@ class LocaleInfo
     }
 
     /**
-     * Get the translation completion percentage from POEditor.
+     * Get the translation completion percentage from the repository audit.
      * Returns 100 if locale is English or not found.
      */
     public function getTranslationPercentage(): int
@@ -175,7 +218,7 @@ class LocaleInfo
         $translationData = self::loadTranslationData();
 
         foreach ($translationData as $poLocale) {
-            if (strtolower($this->poLocaleId ?? '') === strtolower($poLocale['code'])) {
+            if (strtolower($this->localeCode ?? '') === strtolower($poLocale['code'])) {
                 return (int) $poLocale['percentage'];
             }
         }
@@ -184,7 +227,7 @@ class LocaleInfo
     }
 
     /**
-     * Load translation data from POEditor file with static caching
+     * Load translation data from the locale statistics file with static caching
      * File is loaded once per request since it doesn't change during execution
      * Throws exception if file is missing (indicates broken installation)
      * @return array<int, array<string, mixed>>
@@ -196,10 +239,10 @@ class LocaleInfo
             return self::$translationDataCache;
         }
 
-        // Load poeditor.json - throw exception if missing (broken installation)
-        $poeditorPath = SystemURLs::getDocumentRoot() . '/locale/poeditor.json';
-        $poLocalesFile = file_get_contents($poeditorPath);
-        $poLocales = json_decode($poLocalesFile, true, 512, JSON_THROW_ON_ERROR);
+        // Load locale-stats.json - throw exception if missing (broken installation)
+        $localeStatsPath = SystemURLs::getDocumentRoot() . '/locale/locale-stats.json';
+        $poLocalesFile = file_get_contents($localeStatsPath);
+        $poLocales = json_decode($poLocalesFile, true, 512);
 
         if (!isset($poLocales['result']['languages']) || !is_array($poLocales['result']['languages'])) {
             self::$translationDataCache = [];

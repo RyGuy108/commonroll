@@ -6,7 +6,9 @@
  * surface can render the identical form inline.
  */
 
+import { confirmAction } from "./common/confirm-action";
 import { deleteEvent, renderEventEditor, renderEventViewer, saveEvent, toWallClockString } from "./event-form.js";
+import { escapeHtml } from "./utils/escape-html";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -21,13 +23,6 @@ function fetchJSON(url, opts = {}) {
     if (r.status === 204) return {};
     return r.json();
   });
-}
-
-function escapeHtml(str) {
-  if (!str) return "";
-  const div = document.createElement("div");
-  div.textContent = str;
-  return div.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 // ---------------------------------------------------------------------------
@@ -236,8 +231,10 @@ function showEditContent(event, calendars, eventTypes, groups = []) {
   document.getElementById("eventSaveBtn").addEventListener("click", () => {
     saveEvent(formController.getEvent(), CRMRoot)
       .then(() => closeModal())
-      .catch(() => {
-        if (window.CRM?.notify) window.CRM.notify(t("Failed to save event. Please try again."), { type: "danger" });
+      .catch((err) => {
+        if (window.CRM?.notify) {
+          window.CRM.notify(err.serverMessage || t("Failed to save event. Please try again."), { type: "danger" });
+        }
       });
   });
 
@@ -277,26 +274,26 @@ function bindDeleteHandler(event) {
   }
 
   deleteBtn.addEventListener("click", () => {
-    window.bootbox.confirm({
-      title: t("Delete this event?"),
-      message:
-        t("Deleting this event will also delete all attendance records. This cannot be undone.") +
+    confirmAction(
+      t("Delete this event?"),
+      t("Deleting this event will also delete all attendance records. This cannot be undone.") +
         ` <strong>${escapeHtml(event.Title || "")}</strong>`,
-      buttons: {
-        cancel: { label: `<i class="ti ti-x"></i> ${t("Cancel")}` },
-        confirm: { label: `<i class="fa-solid fa-trash"></i> ${t("Delete")}`, className: "btn-danger" },
-      },
-      callback: (confirmed) => {
-        if (!confirmed) return;
+      () => {
         deleteEvent(event.Id, CRMRoot)
           .then(() => closeModal())
-          .catch(() => {
+          .catch((err) => {
             if (window.CRM?.notify) {
-              window.CRM.notify(t("Failed to delete event. Please try again."), { type: "danger" });
+              window.CRM.notify(err.serverMessage || t("Failed to delete event. Please try again."), {
+                type: "danger",
+              });
             }
           });
       },
-    });
+      {
+        confirmLabel: `<i class="fa-solid fa-trash"></i> ${t("Delete")}`,
+        cancelLabel: `<i class="fa-solid fa-xmark"></i> ${t("Cancel")}`,
+      },
+    );
   });
 }
 

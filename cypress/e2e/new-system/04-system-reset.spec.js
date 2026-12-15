@@ -26,24 +26,28 @@ describe('04 - System Reset', () => {
         cy.clearCookies();
         cy.clearLocalStorage();
         // Admin password is 'changeme'. After a DB reset NeedPasswordChange=true,
-        // which forces a redirect to /changepassword on first login.
+        // which forces a redirect to /account/password on first login.
         const password = adminCredentials.password;
         cy.visit('/login');
         cy.get('input[name=User]', { timeout: 15000 }).type(adminCredentials.username);
         cy.get('input[name=Password]').type(password);
         cy.get('input[name=Password]').type('{enter}');
-        cy.url({ timeout: 30000 }).should('not.include', '/session/begin');
+        // Signed in: the forced password change, or a page with the user menu
+        // (the Admin Dashboard at /admin/ while the admin is the only person).
+        cy.get('#OldPassword, a[href$="/session/end"]', { timeout: 30000 }).should('exist');
+        cy.get('#UserBox, #PasswordBox').should('not.exist');
 
         // After a DB reset the admin has NeedPasswordChange=true; complete the forced form if needed.
         // The forced form uses button[type=submit] (login-box layout, not card layout).
         cy.url().then((url) => {
-            if (url.includes('/changepassword')) {
+            if (url.includes('/account/password')) {
                 cy.get('#OldPassword').type(password);
                 cy.get('#NewPassword1').type('Cypress@01!');
                 cy.get('#NewPassword2').type('Cypress@01!');
                 cy.get('button[type=submit]').click();
-                // ChurchInfoRequiredMiddleware redirects to church-info when sChurchName is empty
-                cy.url({ timeout: 15000 }).should('include', '/admin/system/church-info');
+                // With no church name yet, the admin lands on the Setup Dashboard; Set Up Your Church opens church-info.
+                cy.location('pathname', { timeout: 15000 }).should('match', /\/admin\/setup$/);
+                cy.visit('/admin/system/church-info');
             }
         });
 
@@ -64,7 +68,7 @@ describe('04 - System Reset', () => {
                 cy.get('#sChurchState').should('have.value', 'IL');
                 cy.get('#sChurchZip').clear().type('62701');
                 cy.get('#church-info-form').submit();
-                cy.url({ timeout: 10000 }).should('include', 'church-info');
+                cy.location('pathname', { timeout: 10000 }).should('match', /\/admin\/setup$/);
             }
         });
     };
@@ -97,7 +101,7 @@ describe('04 - System Reset', () => {
             manualLogin();
 
             // Navigate to the reset page BEFORE firing the destructive API call.
-            // manualLogin() leaves the browser on /v2/dashboard (or church-info),
+            // manualLogin() leaves the browser on /people/dashboard (or church-info),
             // which fires async widget XHRs (cart, familiesInCart,
             // deposits/dashboard, calendar counters, ...). If any are still
             // in-flight when /admin/api/database/reset invalidates the session

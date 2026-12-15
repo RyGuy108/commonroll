@@ -4,10 +4,14 @@ use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\Utils\InputUtils;
 
 require SystemURLs::getDocumentRoot() . '/Include/Header.php';
+?>
+<div id="upgradeSettingsPanel" class="mb-3"></div>
+<?php
 
 // Integrity data — files are plain strings (filenames), not objects
 $failingFiles = $integrityCheckData['files'] ?? [];
 $orphanedCount = count($integrityCheckData['orphanedFiles'] ?? []);
+
 ?>
 
 <div class="row">
@@ -133,7 +137,7 @@ $orphanedCount = count($integrityCheckData['orphanedFiles'] ?? []);
                                         </a>
                                     </div>
                                     <div id="collapseModifiedFiles" class="collapse mb-3">
-                                        <div class="table-responsive" style="max-height: 300px; overflow-y: auto;">
+                                        <div class="table-responsive admin-scroll-300">
                                             <table class="table table-sm table-vcenter mb-0">
                                                 <tbody>
                                                     <?php foreach ($failingFiles as $file): ?>
@@ -218,7 +222,7 @@ $orphanedCount = count($integrityCheckData['orphanedFiles'] ?? []);
                                         <div class="card card-sm">
                                             <div class="card-body">
                                                 <p class="text-secondary small mb-2"><?= gettext('By default the wizard upgrades to the latest version. You may instead choose a specific version below.') ?></p>
-                                                <select class="form-select form-select-sm mb-2" id="targetVersionSelect" style="max-width: 280px;"></select>
+                                                <select class="form-select form-select-sm mb-2 admin-max-w-280" id="targetVersionSelect"></select>
                                                 <div id="advancedWarningBanner" class="alert alert-danger d-none mb-0 py-2">
                                                     <i class="fa fa-shield-halved me-1"></i>
                                                     <span id="advancedWarningText"></span>
@@ -311,7 +315,7 @@ $orphanedCount = count($integrityCheckData['orphanedFiles'] ?? []);
                                 <div class="empty-icon"><i class="fa fa-circle-check text-success fa-4x"></i></div>
                                 <p class="empty-title h2"><?= gettext('Upgrade Complete!') ?></p>
                                 <p class="empty-subtitle text-secondary"><?= gettext('Your ChurchCRM installation has been successfully upgraded.') ?></p>
-                                <div class="alert alert-info text-start mx-auto mt-3" style="max-width: 480px;">
+                                <div class="alert alert-info text-start mx-auto mt-3 admin-max-w-480">
                                     <ul class="mb-0">
                                         <li><?= gettext('Application files updated to latest version') ?></li>
                                         <li><?= gettext('Database schema upgraded automatically') ?></li>
@@ -372,6 +376,7 @@ $orphanedCount = count($integrityCheckData['orphanedFiles'] ?? []);
     </div>
 </div>
 
+<?php require __DIR__ . '/partials/backup-download-form.php'; ?>
 <link rel="stylesheet" href="<?= SystemURLs::assetVersioned('/skin/v2/upgrade-wizard.min.css') ?>">
 <script src="<?= SystemURLs::assetVersioned('/skin/v2/upgrade-wizard.min.js') ?>"></script>
 
@@ -382,14 +387,18 @@ $orphanedCount = count($integrityCheckData['orphanedFiles'] ?? []);
 $(document).ready(function() {
     window.CRM.settingsPanel.init({
         container: '#upgradeSettingsPanel',
-        title: <?= json_encode(gettext('Upgrade Settings'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
+        title: <?= InputUtils::jsonEncodeForScript(gettext('Upgrade Settings')) ?>,
         icon: 'fa-solid fa-sliders',
-        settings: [{ name: 'bAllowPrereleaseUpgrade', type: 'boolean', label: <?= json_encode(gettext('Allow Pre-release Upgrades'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>, tooltip: <?= json_encode(gettext("Allow system upgrades to releases marked as 'pre release' on GitHub"), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?> }],
+        autoSave: true,
+        settings: [{ name: 'bAllowPrereleaseUpgrade', type: 'boolean', label: <?= InputUtils::jsonEncodeForScript(gettext('Allow Pre-release Upgrades')) ?>, tooltip: <?= InputUtils::jsonEncodeForScript(gettext("Allow system upgrades to releases marked as 'pre release' on GitHub")) ?> }],
         onSave: function() {
             window.CRM.notify(i18next.t('Settings saved. Refreshing upgrade info...'), { type: 'success', delay: 2000 });
             window.CRM.AdminAPIRequest({
                 method: 'POST',
-                path: 'upgrade/refresh-upgrade-info'
+                path: 'upgrade/refresh-upgrade-info',
+                headers: {
+                    'X-CSRF-Token': document.querySelector('#backup-download-form input[name="csrf_token"]')?.value ?? ''
+                }
             }).always(function() {
                 setTimeout(function() { window.location.reload(); }, 1500);
             });

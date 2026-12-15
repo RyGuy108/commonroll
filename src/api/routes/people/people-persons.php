@@ -3,6 +3,7 @@
 use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\model\ChurchCRM\FamilyQuery;
 use ChurchCRM\model\ChurchCRM\ListOptionQuery;
+use ChurchCRM\model\ChurchCRM\Map\PersonTableMap;
 use ChurchCRM\model\ChurchCRM\Person;
 use ChurchCRM\model\ChurchCRM\PersonQuery;
 use ChurchCRM\Service\PersonService;
@@ -10,6 +11,7 @@ use ChurchCRM\Slim\Middleware\Request\Auth\EditRecordsRoleAuthMiddleware;
 use ChurchCRM\Slim\Middleware\Request\Auth\EmailRoleAuthMiddleware;
 use ChurchCRM\Slim\SlimUtils;
 use ChurchCRM\Utils\DateTimeUtils;
+use ChurchCRM\Utils\MiscUtils;
 use Propel\Runtime\ActiveQuery\Criteria;
 use Propel\Runtime\Collection\Collection;
 use Propel\Runtime\Propel;
@@ -45,13 +47,13 @@ $app->group('/persons', function (RouteCollectorProxy $group): void {
             ->leftJoinWithFamily()
             ->where('(per_Email IS NULL OR per_Email = "") AND (per_WorkEmail IS NULL OR per_WorkEmail = "")')
             ->where('Family.DateDeactivated IS NULL')
+            ->filterByLiving()
             ->find();
 
         $result = [];
         foreach ($persons as $person) {
             $family = $person->getFamily();
-            $numericAge = $person->getNumericAge();
-            $age = ($numericAge !== false) ? $numericAge : null;
+            $age = $person->getNumericAge();
             $fmrId = $person->getFmrId();
             $clsId = $person->getClsId();
             $roleName = $roleOptions[$fmrId] ?? 'Unassigned';
@@ -105,6 +107,7 @@ $app->group('/persons', function (RouteCollectorProxy $group): void {
         _or()->filterByMiddleName($searchLikeString, Criteria::LIKE)->
         _or()->filterByLastName($searchLikeString, Criteria::LIKE)->
         _or()->filterByEmail($searchLikeString, Criteria::LIKE)->
+        filterByLiving()->
         limit(15)->find();
 
         $id = 1;
@@ -126,8 +129,8 @@ $app->group('/persons', function (RouteCollectorProxy $group): void {
      * @OA\Get(
      *     path="/persons/self-register",
      *     operationId="getSelfRegisteredPersons",
-     *     summary="List recently self-registered persons",
-     *     description="Returns up to 100 persons who registered via the public self-registration form, newest first.",
+     *     summary="List recently self-registered persons still awaiting review",
+     *     description="Returns self-registered persons still awaiting review who are not part of a self-registered family, newest first: individuals from the public form, and people proposed for an existing family in the Member Portal (with FamilyName set).",
      *     tags={"People"},
      *     security={{"ApiKeyAuth":{}}},
      *     @OA\Response(response=200, description="List of self-registered persons",
@@ -139,18 +142,98 @@ $app->group('/persons', function (RouteCollectorProxy $group): void {
      * )
      */
     $group->get('/self-register', function (Request $request, Response $response, array $args): Response {
-        // Only standalone individuals (no family) — family members are already
-        // represented via GET /families/self-register and would otherwise be
-        // duplicated in both lists.
-        $people = PersonQuery::create()
-            ->filterByEnteredBy(Person::SELF_REGISTER)
-            ->filterByFamId(0)
+        $people = PersonService::selfRegisteredPersonQuery()
+            ->filterByNeedsReview(true)
             ->orderByDateEntered(Criteria::DESC)
-            ->limit(100)
             ->find();
 
-        return SlimUtils::renderJSON($response, ['people' => $people->toArray()]);
+        $rows = [];
+        foreach ($people as $person) {
+            $family = $person->getFamily();
+            $rows[] = array_merge($person->toArray(), [
+                // Set for someone proposed for an existing family, so staff see
+                // which family they are about to add them to.
+                'FamilyName' => $family === null ? '' : (string) $family->getName(),
+            ]);
+        }
+
+        return SlimUtils::renderJSON($response, ['people' => $rows]);
     });
+
+    /**
+     * @OA\Get(
+     *     path="/persons/self-register/count",
+     *     summary="Count self-registered families and people reviewed on their own that await review",
+     *     tags={"People"},
+     *     security={{"ApiKeyAuth":{}}},
+     *     @OA\Response(response=200, description="Pending count",
+     *         @OA\JsonContent(@OA\Property(property="count", type="integer"))
+     *     )
+     * )
+     */
+    $group->get('/self-register/count', function (Request $request, Response $response, array $args): Response {
+        $tally = fn (bool $needsReview): int => FamilyQuery::create()->filterByEnteredBy(Person::SELF_REGISTER)->filterByNeedsReview($needsReview)->count()
+            + PersonService::selfRegisteredPersonQuery()->filterByNeedsReview($needsReview)->count();
+        $pending = $tally(true);
+        $approved = $tally(false);
+
+        return SlimUtils::renderJSON($response, ['count' => $pending, 'approved' => $approved, 'total' => $pending + $approved]);
+    });
+
+    /**
+     * @OA\Post(
+     *     path="/persons/self-register/approve",
+     *     summary="Approve several self-registered families and people at once",
+     *     description="Clears the needs-review flag on the listed self-registered families (and their members) and people reviewed on their own (not part of a self-registered family). Ids that are not pending self-registrations are ignored.",
+     *     tags={"People"},
+     *     security={{"ApiKeyAuth":{}}},
+     *     @OA\RequestBody(required=true, @OA\JsonContent(
+     *         @OA\Property(property="families", type="array", @OA\Items(type="integer")),
+     *         @OA\Property(property="persons", type="array", @OA\Items(type="integer"))
+     *     )),
+     *     @OA\Response(response=200, description="Approved",
+     *         @OA\JsonContent(@OA\Property(property="success", type="boolean"), @OA\Property(property="approved", type="integer"))
+     *     ),
+     *     @OA\Response(response=403, description="EditRecords permission required")
+     * )
+     */
+    $group->post('/self-register/approve', function (Request $request, Response $response, array $args): Response {
+        $body = $request->getParsedBody() ?? [];
+        $familyIds = array_values(array_filter(array_map('intval', (array) ($body['families'] ?? []))));
+        $personIds = array_values(array_filter(array_map('intval', (array) ($body['persons'] ?? []))));
+
+        $con = Propel::getWriteConnection(PersonTableMap::DATABASE_NAME);
+        $con->beginTransaction();
+        try {
+            $approved = 0;
+            if ($familyIds) {
+                $pendingFamilyIds = FamilyQuery::create()
+                    ->filterById($familyIds, Criteria::IN)
+                    ->filterByEnteredBy(Person::SELF_REGISTER)
+                    ->filterByNeedsReview(true)
+                    ->select('Id')
+                    ->find($con)
+                    ->toArray();
+                if ($pendingFamilyIds) {
+                    $approved += FamilyQuery::create()->filterById($pendingFamilyIds, Criteria::IN)->update(['NeedsReview' => false], $con);
+                    PersonQuery::create()->filterByFamId($pendingFamilyIds, Criteria::IN)->update(['NeedsReview' => false], $con);
+                }
+            }
+            if ($personIds) {
+                $approved += PersonService::selfRegisteredPersonQuery()
+                    ->filterById($personIds, Criteria::IN)
+                    ->filterByNeedsReview(true)
+                    ->update(['NeedsReview' => false], $con);
+            }
+            $con->commit();
+        } catch (\Throwable $e) {
+            $con->rollBack();
+
+            return SlimUtils::renderErrorJSON($response, gettext('Could not approve the selected registrations'), [], 500, $e, $request);
+        }
+
+        return SlimUtils::renderJSON($response, ['success' => true, 'approved' => $approved]);
+    })->add(new EditRecordsRoleAuthMiddleware());
 });
 
 /**
@@ -178,16 +261,14 @@ function getAllRolesAPI(Request $request, Response $response, array $args): Resp
 }
 
 /**
- * A method that review dup emails in the db and returns families and people where that email is used.
- */
-/**
  * @OA\Get(
  *     path="/persons/duplicate/emails",
  *     operationId="getEmailDuplicates",
- *     summary="Find duplicate email addresses across persons and families",
+ *     summary="Find personal email addresses shared by more than one person",
+ *     description="Compared trimmed and in lower case. Lists the people sharing each address and their families.",
  *     tags={"People"},
  *     security={{"ApiKeyAuth":{}}},
- *     @OA\Response(response=200, description="Emails used by more than one record",
+ *     @OA\Response(response=200, description="Personal emails used by more than one person",
  *         @OA\JsonContent(type="object",
  *             @OA\Property(property="emails", type="array", @OA\Items(type="object",
  *                 @OA\Property(property="email", type="string", format="email"),
@@ -207,29 +288,47 @@ function getAllRolesAPI(Request $request, Response $response, array $args): Resp
  */
 function getEmailDupesAPI(Request $request, Response $response, array $args): Response
 {
-    $connection = Propel::getConnection();
-    $dupEmailsSQL = "select email, total from ( SELECT email, COUNT(*) AS total FROM ( SELECT fam_Email AS email, 'family' AS type, fam_id AS id FROM family_fam WHERE fam_email IS NOT NULL AND fam_email != '' UNION SELECT per_email AS email, 'person_home' AS type, per_id AS id FROM person_per WHERE per_email IS NOT NULL AND per_email != '' UNION SELECT per_WorkEmail AS email, 'person_work' AS type, per_id AS id FROM person_per WHERE per_WorkEmail IS NOT NULL AND per_WorkEmail != '') as allEmails group by email) as dupEmails where total > 1";
-    $statement = $connection->prepare($dupEmailsSQL);
-    $statement->execute();
-    $dupEmails = $statement->fetchAll();
+    $emailKey = 'LOWER(TRIM(' . PersonTableMap::COL_PER_EMAIL . '))';
+    $shared = PersonQuery::create()
+        ->withColumn($emailKey, 'EmailKey')
+        ->withColumn('GROUP_CONCAT(' . PersonTableMap::COL_PER_ID . ' ORDER BY ' . PersonTableMap::COL_PER_ID . ')', 'Ids')
+        ->withColumn('MIN(' . PersonTableMap::COL_PER_ID . ')', 'FirstId')
+        ->withColumn('COUNT(*)', 'Sharers')
+        ->where($emailKey . " <> ''")
+        ->groupBy('EmailKey')
+        ->having('Sharers > ?', 1, \PDO::PARAM_INT)
+        ->orderBy('FirstId')
+        ->select(['EmailKey', 'Ids'])
+        ->find();
+
+    $idsByEmail = [];
+    foreach ($shared as $row) {
+        $idsByEmail[$row['EmailKey']] = array_map('intval', explode(',', $row['Ids']));
+    }
+
+    $people = [];
+    if ($idsByEmail !== []) {
+        foreach (PersonQuery::create()->filterById(array_merge(...array_values($idsByEmail)), Criteria::IN)->find() as $person) {
+            $people[(int) $person->getId()] = $person;
+        }
+    }
 
     $emails = [];
-    foreach ($dupEmails as $dbEmail) {
-        $email = $dbEmail['email'];
-        $dbPeople = PersonQuery::create()->filterByEmail($email)->_or()->filterByWorkEmail($email)->find();
-        $people = [];
-        foreach ($dbPeople as $person) {
-            $people[] = ['id' => $person->getId(), 'name' => $person->getFullName()];
-        }
+    foreach ($idsByEmail as $email => $ids) {
+        $sharers = [];
         $families = [];
-        $dbFamilies = FamilyQuery::create()->findByEmail($email);
-        foreach ($dbFamilies as $family) {
-            $families[] = ['id' => $family->getId(), 'name' => $family->getName()];
+        foreach ($ids as $id) {
+            $person = $people[$id];
+            $sharers[] = ['id' => $id, 'name' => $person->getFullName()];
+            $family = $person->getFamily();
+            if ($family !== null) {
+                $families[(int) $family->getId()] = ['id' => (int) $family->getId(), 'name' => $family->getName()];
+            }
         }
         $emails[] = [
             'email' => $email,
-            'people' => $people,
-            'families' => $families,
+            'people' => $sharers,
+            'families' => array_values($families),
         ];
     }
 
@@ -260,11 +359,9 @@ function getEmailDupesAPI(Request $request, Response $response, array $args): Re
  */
 function getLatestPersons(Request $request, Response $response, array $args): Response
 {
-    $people = PersonQuery::create()
-        ->leftJoinWithFamily()
-        ->orderByDateEntered('DESC')
-        ->limit(10)
-        ->find();
+    $days = (int) ($request->getQueryParams()['days'] ?? 0);
+    $query = PersonQuery::create()->filterByActive()->leftJoinWithFamily()->orderByDateEntered('DESC');
+    $people = ($days > 0 ? $query->filterByDateEntered(['min' => (new \DateTimeImmutable("-{$days} days"))->format('Y-m-d H:i:s')])->limit(50) : $query->limit(10))->find();
 
     return SlimUtils::renderJSON($response, buildFormattedPersonList($people));
 }
@@ -291,11 +388,9 @@ function getLatestPersons(Request $request, Response $response, array $args): Re
  */
 function getUpdatedPersons(Request $request, Response $response, array $args): Response
 {
-    $people = PersonQuery::create()
-        ->leftJoinWithFamily()
-        ->orderByDateLastEdited('DESC')
-        ->limit(10)
-        ->find();
+    $days = (int) ($request->getQueryParams()['days'] ?? 0);
+    $query = PersonQuery::create()->filterByActive()->leftJoinWithFamily()->orderByDateLastEdited('DESC');
+    $people = ($days > 0 ? $query->filterByDateLastEdited(['min' => (new \DateTimeImmutable("-{$days} days"))->format('Y-m-d H:i:s')])->limit(50) : $query->limit(10))->find();
 
     return SlimUtils::renderJSON($response, buildFormattedPersonList($people));
 }
@@ -326,10 +421,12 @@ function getPersonsWithBirthdays(Request $request, Response $response, array $ar
 {
     // Get birthdays for 14-day range: 7 days before to 7 days after today
     // Use start of today (midnight) to ensure day-boundary comparisons are accurate
+    $span = (int) ($request->getQueryParams()['days'] ?? 7);
+    $span = in_array($span, [7, 14, 30, 60, 90, 180], true) ? $span : 7;
     $today = DateTimeUtils::getStartOfToday();
     $dates = [];
     
-    for ($i = -7; $i <= 7; $i++) {
+    for ($i = -7; $i <= $span; $i++) {
         $date = (clone $today)->modify("{$i} days");
         $dates[] = [
             'month' => (int)$date->format('m'),
@@ -339,7 +436,7 @@ function getPersonsWithBirthdays(Request $request, Response $response, array $ar
     }
     
     // Build query for all dates in range
-    $people = PersonQuery::create()
+    $people = PersonQuery::create()->filterByActive()
         ->leftJoinWithFamily()
         ->where('Family.DateDeactivated is null')
         ->filterByBirthDay(null, Criteria::NOT_EQUAL)
@@ -404,11 +501,11 @@ function getPersonsWithBirthdays(Request $request, Response $response, array $ar
         $formattedPerson['Age'] = $person->getAge();
         $birthDateForAge = $person->getBirthDate();
         if ($birthDateForAge instanceof \DateTimeImmutable && !$person->hideAge()) {
-            $ageDiff = (new \DateTimeImmutable('today'))->diff($birthDateForAge);
-            if ($ageDiff->y < 1) {
+            $ageDiff = MiscUtils::ageOn($birthDateForAge, new \DateTimeImmutable('today'));
+            if ($ageDiff !== null && $ageDiff->y < 1) {
                 $formattedPerson['NumericAge'] = $ageDiff->m;
                 $formattedPerson['AgeUnit']    = 'month';
-            } else {
+            } elseif ($ageDiff !== null) {
                 $formattedPerson['NumericAge'] = $ageDiff->y;
                 $formattedPerson['AgeUnit']    = 'year';
             }
@@ -487,7 +584,13 @@ function buildFormattedPersonList(Collection $people): array
  *                 description="All unique member email addresses (does not include sToEmailAddress)"),
  *             @OA\Property(property="byRole", type="object",
  *                 description="Emails grouped by classification role name",
- *                 @OA\AdditionalProperties(type="array", @OA\Items(type="string")))
+ *                 @OA\AdditionalProperties(type="array", @OA\Items(type="string"))),
+ *             @OA\Property(property="recipients", type="array", description="The same people with ids, for POST /api/email/send",
+ *                 @OA\Items(type="object",
+ *                     @OA\Property(property="personId", type="integer"),
+ *                     @OA\Property(property="familyId", type="integer", nullable=true),
+ *                     @OA\Property(property="name", type="string"),
+ *                     @OA\Property(property="email", type="string")))
  *         )
  *     ),
  *     @OA\Response(response=401, description="Unauthorized"),

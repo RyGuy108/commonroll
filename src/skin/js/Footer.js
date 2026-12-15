@@ -175,7 +175,7 @@ function initializeApp() {
     });
   })();
 
-  window.CRM.system.runTimerJobs();
+  window.CRM.system?.runTimerJobs();
 
   $(".date-picker").datepicker({
     format: window.CRM.datePickerformat,
@@ -191,20 +191,65 @@ function initializeApp() {
   initializeFormValidation();
 
   // Load event counters once on page load (no polling needed - values only change at midnight)
-  window.CRM.dashboard.loadEventCounters();
+  window.CRM.dashboard?.loadEventCounters();
 
   // Load open deposit count once on page load (replaces session-cached badge)
-  window.CRM.dashboard.loadOpenDepositCount();
+  window.CRM.dashboard?.loadOpenDepositCount();
+  window.CRM.dashboard?.loadCommunityFeedback();
+
+  window.CRM.dashboard?.loadSelfRegisterPendingCount();
 
   // Load fundraiser count once on page load (replaces session-cached badge)
-  window.CRM.dashboard.loadFundraiserCount();
+  window.CRM.dashboard?.loadFundraiserCount();
+
+  // "Read more" fills the shared right-side panel with the full notice.
+  document.querySelectorAll(".js-notification-more").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const panel = document.getElementById("notificationDetailPanel");
+      if (!panel || !window.bootstrap) {
+        return;
+      }
+      // The navbar clips a panel nested in it; move it to the body first.
+      document.body.appendChild(panel);
+      document.getElementById("notificationDetailTitle").textContent = btn.dataset.title || "";
+      document.getElementById("notificationDetailBody").textContent = btn.dataset.message || "";
+      const link = document.getElementById("notificationDetailLink");
+      link.hidden = !btn.dataset.url;
+      link.href = btn.dataset.url || "#";
+      window.bootstrap.Modal.getOrCreateInstance(panel).show();
+    });
+  });
 
   // Initialize notification dismissal handlers
   document.querySelectorAll(".js-dismiss-notification").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       const alert = btn.closest("[data-notification-id]");
       const dismissKey = alert?.dataset.dismissKey;
+      // In the notification center there is no Bootstrap alert to fade out:
+      // remove the item and keep the badge count honest.
+      const center = document.getElementById("notificationCenterMenuItem");
+      if (center && alert && center.contains(alert)) {
+        alert.remove();
+        const remaining = center.querySelectorAll("[data-notification-id]").length;
+        if (remaining === 0) {
+          center.remove();
+        } else {
+          const badge = document.getElementById("notificationCenterCount");
+          if (badge) {
+            badge.textContent = remaining;
+          }
+        }
+      }
       if (!dismissKey) {
+        return;
+      }
+      if (alert?.dataset.notificationId === "system-update-available") {
+        // This notice is session-only; do not persist its user setting.
+        fetch(`${window.CRM.root}/v2/releases/dismiss-update-notice`, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "X-CSRF-Token": btn.dataset.csrfToken || "" },
+        });
         return;
       }
       window.CRM.APIRequest({
@@ -221,6 +266,7 @@ function initializeApp() {
 
 // Helper function to run initialization code after locales are loaded
 // Usage: window.CRM.onLocalesReady(function() { /* your init code */ });
+window.CRM = window.CRM || {};
 window.CRM.onLocalesReady = (callback) => {
   if (window.CRM.localesLoaded) {
     callback();
@@ -254,8 +300,21 @@ function showGlobalMessage(message, callOutClass) {
   });
 }
 
-// Expose to global scope so inline <script> tags in Footer.php can call it
 window.showGlobalMessage = showGlobalMessage;
+
+// Footer.php renders #crm-global-message when a page sets $sGlobalMessage.
+function showServerGlobalMessage() {
+  const el = document.getElementById("crm-global-message");
+  if (el?.dataset.message) {
+    showGlobalMessage(el.dataset.message, el.dataset.type);
+  }
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", showServerGlobalMessage);
+} else {
+  showServerGlobalMessage();
+}
 
 /**
  * Initialize form validation for all forms with data-validate attribute
@@ -343,9 +402,8 @@ function initializeFAB() {
   const fabPersonLabel = $("#fab-person-label");
   const fabFamilyLabel = $("#fab-family-label");
 
-  // Scroll to top when menu toggle is clicked so user sees the nav opening
-  // Registered before early return so it works on all pages
-  $("#fab-menu-toggle").on("click", () => {
+  // The menu opens above the sticky top bar, so bring it into view
+  $("#menu-toggle").on("click", () => {
     window.scrollTo({ top: 0, behavior: "smooth" });
   });
 

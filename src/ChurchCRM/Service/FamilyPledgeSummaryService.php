@@ -14,31 +14,35 @@ class FamilyPledgeSummaryService
      * Get family pledge summary for a given fiscal year
      *
      * Returns an array of families with their pledges grouped by donation fund
-     * 
-     * @param int $fyid Fiscal Year ID
+     *
+     * @param int $fyid Fiscal Year ID, or 0/negative for All Time (no FY filter)
      * @return array Array of families with pledge data
      */
     public function getFamilyPledgesByFiscalYear(int $fyid): array
     {
         // Get all pledges for the fiscal year (only actual pledges, not payments)
-        $pledges = PledgeQuery::create()
-            ->filterByFyId($fyid)
+        $pledgesQuery = PledgeQuery::create()
             ->filterByPledgeOrPayment('Pledge')
             ->filterByAmount(0, Criteria::GREATER_THAN)
             ->joinWith('Pledge.Family')
             ->joinWith('Pledge.DonationFund', Criteria::LEFT_JOIN)
-            ->orderByFamId()
-            ->find();
+            ->orderByFamId();
+        if ($fyid > 0) {
+            $pledgesQuery->filterByFyId($fyid);
+        }
+        $pledges = $pledgesQuery->find();
 
         // Get all payments for the fiscal year to compare with pledges
-        $payments = PledgeQuery::create()
-            ->filterByFyId($fyid)
+        $paymentsQuery = PledgeQuery::create()
             ->filterByPledgeOrPayment('Payment')
             ->filterByAmount(0, Criteria::GREATER_THAN)
             ->joinWith('Pledge.Family')
             ->joinWith('Pledge.DonationFund', Criteria::LEFT_JOIN)
-            ->orderByFamId()
-            ->find();
+            ->orderByFamId();
+        if ($fyid > 0) {
+            $paymentsQuery->filterByFyId($fyid);
+        }
+        $payments = $paymentsQuery->find();
 
         // Per-fund record counters (to match legacy PledgeSummary report)
         $fundPledgeCounts = [];
@@ -244,8 +248,14 @@ class FamilyPledgeSummaryService
             }
         }
         
+        $categoryByFund = [];
+        foreach (DonationFundQuery::create()->find() as $fund) {
+            $categoryByFund[(int) $fund->getId()] = (string) $fund->getCategory();
+        }
+
         // Attach per-fund record counts from the pledge/payment loops and clean up
         foreach ($fundTotals as $fId => &$fundTotal) {
+            $fundTotal['category'] = $categoryByFund[$fId] ?? '';
             $fundTotal['pledge_count'] = $fundPledgeCounts[$fId] ?? 0;
             $fundTotal['payment_count'] = $fundPaymentCounts[$fId] ?? 0;
             unset($fundTotal['families']);
@@ -278,6 +288,7 @@ class FamilyPledgeSummaryService
         return [
             'families' => array_values($familiesPledges),
             'fund_totals' => array_values($fundTotals),
+            'category_totals' => $this->rollupByCategory($fundTotals),
             'total_pledges' => $totalPledgesAmount,
             'total_payments' => $totalPaymentsAmount,
             'overall_totals' => $overallTotals,
@@ -285,11 +296,12 @@ class FamilyPledgeSummaryService
     }
 
     /**
-     * Get all available fiscal years for the dropdown
+     * Get all available fiscal years for the dropdown.
      *
-     * Returns fiscal years from the oldest pledge in the database to the next fiscal year
-     * 
-     * @return array Array of fiscal years with id and label, sorted newest to oldest
+     * Returns fiscal years from the oldest pledge in the database to the next fiscal year,
+     * sorted newest first. Delegates label-building to FiscalYearUtils::buildFiscalYearList().
+     *
+     * @return array<int, array{id: int, label: string}>
      */
     public function getAvailableFiscalYears(): array
     {
@@ -298,23 +310,10 @@ class FamilyPledgeSummaryService
             ->orderByFyId()
             ->select(['FyId'])
             ->findOne();
-        
-        $oldestFyId = $oldestPledge ? (int) $oldestPledge : FiscalYearUtils::getCurrentFiscalYearId();
-        $currentFyId = FiscalYearUtils::getCurrentFiscalYearId();
-        $nextFyId = $currentFyId + 1; // Include next fiscal year for planning
-        
-        $years = [];
-        // Build array from oldest to next year, then reverse to show newest first
-        for ($fyid = $oldestFyId; $fyid <= $nextFyId; $fyid++) {
-            $fyLabel = FinancialService::formatFiscalYear($fyid);
-            $years[] = [
-                'id' => $fyid,
-                'label' => $fyLabel,
-            ];
-        }
-        
-        // Reverse to show newest first
-        return array_reverse($years);
+
+        $oldestFyId = $oldestPledge !== null ? (int) $oldestPledge : FiscalYearUtils::getCurrentFiscalYearId();
+
+        return FiscalYearUtils::buildFiscalYearList($oldestFyId);
     }
 
     /**
@@ -325,5 +324,40 @@ class FamilyPledgeSummaryService
     public function getCurrentFiscalYearId(): int
     {
         return FiscalYearUtils::getCurrentFiscalYearId();
+    }
+
+    /**
+     * Sum fund totals per category (named categories sorted, uncategorized last).
+     * Empty when no fund has a category, so callers can hide the rollup.
+     *
+     * @param array<int, array<string, mixed>> $fundTotals
+     * @return array<int, array<string, mixed>>
+     */
+    private function rollupByCategory(array $fundTotals): array
+    {
+        $rollup = [];
+        foreach ($fundTotals as $fundTotal) {
+            $category = (string) $fundTotal['category'];
+            $rollup[$category] ??= [
+                'category' => $category,
+                'fund_count' => 0,
+                'total_pledged' => 0.0,
+                'total_paid' => 0.0,
+                'overpaid' => 0.0,
+                'underpaid' => 0.0,
+            ];
+            $rollup[$category]['fund_count']++;
+            foreach (['total_pledged', 'total_paid', 'overpaid', 'underpaid'] as $key) {
+                $rollup[$category][$key] += $fundTotal[$key];
+            }
+        }
+
+        if (array_keys($rollup) === [''] || $rollup === []) {
+            return [];
+        }
+
+        uksort($rollup, static fn (string $a, string $b): int => $a === '' ? 1 : ($b === '' ? -1 : strcasecmp($a, $b)));
+
+        return array_values($rollup);
     }
 }

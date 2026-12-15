@@ -6,15 +6,17 @@ use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\model\ChurchCRM\ListOptionQuery;
 use ChurchCRM\model\ChurchCRM\PersonQuery;
+use ChurchCRM\Service\ClassificationService;
 use ChurchCRM\Service\ConfirmReportEmailResult;
 use ChurchCRM\Service\ConfirmReportService;
+use ChurchCRM\Service\GradeService;
 use ChurchCRM\Service\PersonService;
 use ChurchCRM\Slim\Middleware\CSRFMiddleware;
 use ChurchCRM\Slim\SlimUtils;
 use ChurchCRM\Utils\InputUtils;
 use ChurchCRM\Utils\LoggerUtils;
+use ChurchCRM\Utils\PdfResponse;
 use ChurchCRM\view\PageHeader;
-use Propel\Runtime\ActiveQuery\Criteria;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Routing\RouteCollectorProxy;
@@ -32,6 +34,11 @@ $app->post('/report/verify/email', 'sendVerifyReportEmail')->add(new CSRFMiddlew
 
 function viewPeopleVerify(Request $request, Response $response, array $args): Response
 {
+    AuthenticationManager::redirectHomeIfFalse(
+        AuthenticationManager::getCurrentUser()->isEditRecordsEnabled(),
+        'EditRecords'
+    );
+
     $renderer = new PhpRenderer(__DIR__ . '/../views/');
 
     $queryParams = $request->getQueryParams();
@@ -64,13 +71,13 @@ function viewPeopleVerify(Request $request, Response $response, array $args): Re
  *
  * Route: GET /people/report/verify[?familyId=<int>]
  *
- * Requires the "Create Directory" permission.
+ * Requires the Edit Records permission.
  */
 function generateVerifyReport(Request $request, Response $response, array $args): Response
 {
     AuthenticationManager::redirectHomeIfFalse(
-        AuthenticationManager::getCurrentUser()->isMenuOptionsEnabled(),
-        'MenuOptions'
+        AuthenticationManager::getCurrentUser()->isEditRecordsEnabled(),
+        'EditRecords'
     );
 
     $queryParams = $request->getQueryParams();
@@ -82,11 +89,7 @@ function generateVerifyReport(Request $request, Response $response, array $args)
         $service = new ConfirmReportService();
         $result = $service->generateDownloadPDF($familyId);
 
-        $disposition = SystemConfig::getIntValue('iPDFOutputType') === 1 ? 'attachment' : 'inline';
-        $response->getBody()->write($result['bytes']);
-        return $response
-            ->withHeader('Content-Type', 'application/pdf')
-            ->withHeader('Content-Disposition', $disposition . '; filename="' . $result['filename'] . '"');
+        return PdfResponse::create($response, $result['bytes'], $result['label']);
     } catch (\Throwable $e) {
         LoggerUtils::getAppLogger()->error('generateVerifyReport error: ' . $e->getMessage(), ['exception' => $e]);
         $response->getBody()->write('An error occurred while generating the PDF. Please check the application logs.');
@@ -99,13 +102,13 @@ function generateVerifyReport(Request $request, Response $response, array $args)
  *
  * Route: POST /people/report/verify/email (CSRF-protected state-changing action)
  *
- * Requires the "Create Directory" permission.
+ * Requires the Edit Records permission.
  */
 function sendVerifyReportEmail(Request $request, Response $response, array $args): Response
 {
     AuthenticationManager::redirectHomeIfFalse(
-        AuthenticationManager::getCurrentUser()->isMenuOptionsEnabled(),
-        'MenuOptions'
+        AuthenticationManager::getCurrentUser()->isEditRecordsEnabled(),
+        'EditRecords'
     );
 
     // Detect AJAX requests — these get a JSON response instead of a redirect
@@ -191,21 +194,17 @@ function listPeople(Request $request, Response $response, array $args): Response
         $familyActiveStatus = 'all';
     }
 
-    $sInactiveClassificationIds = SystemConfig::getValue('sInactiveClassification');
-
-    if ($sInactiveClassificationIds === '') {
-        $sInactiveClassificationIds = '-1';
-    }
-
-    $aInactiveClassificationIds = explode(',', $sInactiveClassificationIds);
-    $aInactiveClasses = array_filter($aInactiveClassificationIds, fn ($k): bool => is_numeric($k));
-
-    if (count($aInactiveClassificationIds) !== count($aInactiveClasses)) {
-        LoggerUtils::getAppLogger()->warning('Encountered invalid configuration(s) for sInactiveClassification, please fix this');
+    // Person active/inactive status filter (default: show only active persons)
+    $personActiveStatus = 'active';
+    if (($_GET['personActiveStatus'] ?? '') === 'inactive') {
+        $personActiveStatus = 'inactive';
+    } elseif (($_GET['personActiveStatus'] ?? '') === 'all') {
+        $personActiveStatus = 'all';
     }
 
     $members->leftJoinFamily();
-    $members->find();
+
+    (new ClassificationService())->filterByActiveStatus($members, $personActiveStatus);
 
     $filterByClsId = '';
     $filterByClsOptionId = '';
@@ -235,6 +234,14 @@ function listPeople(Request $request, Response $response, array $args): Response
         } else {
             $filterByFmrId = $option->getOptionName();
             $sMode = $filterByFmrId;
+        }
+    }
+
+    $filterByGradeId = '';
+    if (isset($_GET['Grade'])) {
+        $id = InputUtils::filterInt($_GET['Grade']);
+        if ($id === 0 || GradeService::isValid($id)) {
+            $filterByGradeId = (string) $id;
         }
     }
 
@@ -270,11 +277,13 @@ function listPeople(Request $request, Response $response, array $args): Response
             [gettext('Person Listing')],
         ]),
         'members'                         => $members,
+        'personActiveStatus'              => $personActiveStatus,
         'filterByClsId'                   => $filterByClsId,
         'filterByClsOptionId'             => $filterByClsOptionId,
         'filterByFmrId'                   => $filterByFmrId,
         'filterByFmrOptionId'             => $filterByFmrOptionId,
         'filterByGender'                  => $filterByGender,
+        'filterByGradeId'                 => $filterByGradeId,
         'familyActiveStatus'              => $familyActiveStatus,
         'genderDataCheckCount'            => $personService->getMissingGenderDataCount(),
         'roleDataCheckCount'              => $personService->getMissingRoleDataCount(),
@@ -299,13 +308,6 @@ function viewPeoplePhotoGallery(Request $request, Response $response, array $arg
         ->orderByOptionSequence()
         ->find();
 
-    $sInactiveClassificationIds = SystemConfig::getValue('sInactiveClassification');
-    $aInactiveClasses = [];
-    if ($sInactiveClassificationIds !== '') {
-        $aInactiveClassificationIds = explode(',', $sInactiveClassificationIds);
-        $aInactiveClasses = array_filter($aInactiveClassificationIds, fn ($k): bool => is_numeric($k));
-    }
-
     $page           = isset($queryParams['page']) ? max(1, InputUtils::filterInt($queryParams['page'])) : 1;
     $allowedLimits  = [20, 50, 100];
     $requestedLimit = isset($queryParams['perPage']) ? (int)$queryParams['perPage'] : 50;
@@ -315,9 +317,7 @@ function viewPeoplePhotoGallery(Request $request, Response $response, array $arg
         ->orderByLastName()
         ->orderByFirstName();
 
-    if (!empty($aInactiveClasses)) {
-        $peopleQuery->filterByClsId($aInactiveClasses, Criteria::NOT_IN);
-    }
+    $peopleQuery->filterByActiveClassification();
 
     if ($filterUnassigned) {
         $peopleQuery->where('Person.ClsId IS NULL OR Person.ClsId = 0');

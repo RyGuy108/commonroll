@@ -6,7 +6,10 @@
     "Kiosk",
     "Minimum",
     "SHA1 Hash",
-    "in"
+    "in",
+    "Content Security Policy",
+    "Min",
+    "{{team}}: {{staffing}}"
   ],
   "cs": [
     "AM / PM",
@@ -16,7 +19,9 @@
     "SHA1 Hash",
     "Server",
     "Test",
-    "am / pm"
+    "am / pm",
+    "Data",
+    "Offline"
   ],
   "el": [
     "Azure",
@@ -29,7 +34,10 @@
     "Manual",
     "Material",
     "SHA1 Hash",
-    "am / pm"
+    "am / pm",
+    "Individual",
+    "{{team}}: {{staffing}}",
+    "General"
   ],
   "es-AR": [
     "AM / PM",
@@ -39,7 +47,9 @@
     "Manual",
     "Material",
     "SHA1 Hash",
-    "am / pm"
+    "am / pm",
+    "{{team}}: {{staffing}}",
+    "General"
   ],
   "es-CO": [
     "AM / PM",
@@ -49,7 +59,10 @@
     "Manual",
     "Material",
     "SHA1 Hash",
-    "am / pm"
+    "am / pm",
+    "Individual",
+    "{{team}}: {{staffing}}",
+    "General"
   ],
   "es-MX": [
     "AM / PM",
@@ -59,7 +72,10 @@
     "Manual",
     "Material",
     "SHA1 Hash",
-    "am / pm"
+    "am / pm",
+    "Individual",
+    "{{team}}: {{staffing}}",
+    "General"
   ],
   "es-SV": [
     "AM / PM",
@@ -69,7 +85,10 @@
     "Manual",
     "Material",
     "SHA1 Hash",
-    "am / pm"
+    "am / pm",
+    "Individual",
+    "{{team}}: {{staffing}}",
+    "General"
   ],
   "et": [
     "Audit",
@@ -77,11 +96,16 @@
     "SHA1 Hash",
     "Server",
     "Test",
-    "risk"
+    "risk",
+    "Link",
+    "Content Security Policy",
+    "Min",
+    "SMTP test"
   ],
   "fi": [
     "Azure",
-    "SHA1 Hash"
+    "SHA1 Hash",
+    "Content Security Policy"
   ],
   "fil": [
     "(PHP default)",
@@ -482,7 +506,28 @@
     "page",
     "s",
     "user:",
-    "Åland Islands (Åland)"
+    "Åland Islands (Åland)",
+    "Data",
+    "Offline",
+    "Link",
+    "Access",
+    "Check-out",
+    "Preview",
+    "Teller",
+    "Mailing Address",
+    "Address Line 2",
+    "Admin Console",
+    "Developer mode",
+    "File",
+    "Folder",
+    "Max",
+    "Min",
+    "Reset link",
+    "SMTP test",
+    "Kiosk Settings",
+    "{{team}}: {{staffing}}",
+    "HTTP Status: {{status}}",
+    "Setup key"
   ],
   "fr": [
     "AM / PM",
@@ -505,12 +550,28 @@
     "Test",
     "am / pm",
     "page",
-    "page."
+    "page.",
+    "Code",
+    "Signature",
+    "Classifications",
+    "Options",
+    "Dates",
+    "Max",
+    "Message",
+    "Min",
+    "Notification",
+    "Notifications",
+    "Occurrences",
+    "Position",
+    "Positions",
+    "Validation",
+    "notes"
   ],
   "hi": [
     "HTML URL",
     "ICS URL",
-    "SHA1 Hash"
+    "SHA1 Hash",
+    "{{team}}: {{staffing}}"
   ],
   "id": [
     "AM / PM",
@@ -526,19 +587,26 @@
     "Online",
     "SHA1 Hash",
     "Server",
-    "am / pm"
+    "am / pm",
+    "Data",
+    "Folder",
+    "Min",
+    "Valid",
+    "{{team}}: {{staffing}}"
   ],
   "ja": [
     "Azure",
     "HTML URL",
     "ICS URL",
-    "SHA1 Hash"
+    "SHA1 Hash",
+    "{{team}}: {{staffing}}"
   ],
   "ko": [
     "Azure",
     "HTML URL",
     "ICS URL",
-    "SHA1 Hash"
+    "SHA1 Hash",
+    "{{team}}: {{staffing}}"
   ],
   "nl": [
     "4. Kiosk",
@@ -558,7 +626,20 @@
     "Test",
     "Vonage Dashboard",
     "am / pm",
-    "in"
+    "in",
+    "Code",
+    "Offline",
+    "Link",
+    "Items",
+    "Planning",
+    "Labels",
+    "Content Security Policy",
+    "Accounts",
+    "Max",
+    "Min",
+    "Team",
+    "Teams",
+    "{{team}}: {{staffing}}"
   ],
   "pt": [
     "AM / PM",
@@ -568,10 +649,14 @@
     "Material",
     "Online",
     "SHA1 Hash",
-    "am / pm"
+    "am / pm",
+    "Offline",
+    "Individual",
+    "{{team}}: {{staffing}}"
   ],
   "pt-BR": [
-    "Azure"
+    "Azure",
+    "{{team}}: {{staffing}}"
   ],
   "pt-br": [
     "AM / PM",
@@ -580,11 +665,15 @@
     "Manual",
     "Online",
     "SHA1 Hash",
-    "am / pm"
+    "am / pm",
+    "Offline",
+    "Individual",
+    "Link"
   ],
   "ru": [
     "Azure",
-    "SHA1 Hash"
+    "SHA1 Hash",
+    "{{team}}: {{staffing}}"
   ],
   "sq": [
     "4. Kiosk",
@@ -594,7 +683,8 @@
     "Online",
     "SHA1 Hash",
     "Test",
-    "am / pm"
+    "am / pm",
+    "Min"
   ],
   "tr": [
     "4. Kiosk",
@@ -609,7 +699,9 @@
   "vi": [
     "Azure",
     "Email BCC",
-    "SHA1 Hash"
+    "SHA1 Hash",
+    "{{team}}: {{staffing}}",
+    "Scotland"
   ],
   "zh-CN": [
     "Azure",
@@ -624,7 +716,10 @@
     "HTML URL",
     "ICS URL",
     "Online",
-    "SHA1 Hash"
+    "SHA1 Hash",
+    "Offline",
+    "Max",
+    "Min"
   ],
   "it": [
     "AM / PM",
@@ -644,7 +739,12 @@
     "Test",
     "Timeout",
     "am / pm",
-    "in"
+    "in",
+    "Offline",
+    "File",
+    "Max",
+    "Min",
+    "{{team}}: {{staffing}}"
   ],
   "ml": [
     "-----------------------------------------------------------------------------------------------------------------------------------------------",
@@ -660,7 +760,8 @@
     "PDF",
     "SHA1 Hash",
     "URL",
-    "manifest."
+    "manifest.",
+    "{{team}}: {{staffing}}"
   ],
   "nb": [
     "4. Kiosk",
@@ -680,7 +781,14 @@
     "Server",
     "System",
     "Test",
-    "Vonage Dashboard"
+    "Vonage Dashboard",
+    "Data",
+    "Auto",
+    "Content Security Policy",
+    "Min",
+    "Send",
+    "Team",
+    "{{team}}: {{staffing}}"
   ],
   "pl": [
     "4. Kiosk",
@@ -695,7 +803,10 @@
     "SHA1 Hash",
     "System",
     "Test",
-    "am / pm"
+    "am / pm",
+    "Offline",
+    "Link",
+    "Folder"
   ],
   "ro": [
     "AM / PM",
@@ -712,7 +823,16 @@
     "SHA1 Hash",
     "Server",
     "Test",
-    "am / pm"
+    "am / pm",
+    "Individual",
+    "Important",
+    "Major",
+    "Catalog",
+    "Max",
+    "Min",
+    "Valid",
+    "{{team}}: {{staffing}}",
+    "General"
   ],
   "sv": [
     "4. Kiosk",
@@ -729,18 +849,30 @@
     "System",
     "Test",
     "Vonage Dashboard",
-    "risk"
+    "risk",
+    "Offline",
+    "Data",
+    "Auto",
+    "Content Security Policy",
+    "Max",
+    "Min",
+    "Team",
+    "{{team}}: {{staffing}}",
+    "Support"
   ],
   "sw": [
     "AM / PM",
     "Azure",
     "Indigo",
     "SHA1 Hash",
-    "am / pm"
+    "am / pm",
+    "Data",
+    "{{team}}: {{staffing}}"
   ],
   "ta": [
     "Azure",
-    "SHA1 Hash"
+    "SHA1 Hash",
+    "{{team}}: {{staffing}}"
   ],
   "te": [
     "App",
@@ -762,7 +894,8 @@
     "SHA1 Hash",
     "Server",
     "Test",
-    "Timeout"
+    "Timeout",
+    "{{team}}: {{staffing}}"
   ],
   "th": [
     "App",
@@ -777,11 +910,13 @@
     "Server",
     "Session Handler",
     "Test",
-    "Timeout"
+    "Timeout",
+    "{{team}}: {{staffing}}"
   ],
   "uk": [
     "Azure",
-    "SHA1 Hash"
+    "SHA1 Hash",
+    "{{team}}: {{staffing}}"
   ],
   "de": [
     "AM / PM",
@@ -793,7 +928,15 @@
     "System",
     "Test",
     "am / pm",
-    "in"
+    "in",
+    "Code",
+    "Offline",
+    "Content Security Policy",
+    "Team",
+    "Teams",
+    "Theme",
+    "Themes",
+    "{{team}}: {{staffing}}"
   ],
   "hr": [
     "-----------------------------------------------------------------------------------------------------------------------------------------------",
@@ -862,19 +1005,26 @@
     "Venezuela",
     "am / pm",
     "manifest.",
-    "s"
+    "s",
+    "Min",
+    "SMTP test"
   ],
   "am": [
     "HTML URL",
     "SHA1 Hash"
   ],
   "ar": [
-    "SHA1 Hash"
+    "SHA1 Hash",
+    "{{team}}: {{staffing}}"
   ],
   "he": [
-    "SHA1 Hash"
+    "SHA1 Hash",
+    "{{team}}: {{staffing}}"
   ],
   "sk": [
-    "SHA1 Hash"
+    "SHA1 Hash",
+    "Offline",
+    "Max",
+    "Min"
   ]
 }

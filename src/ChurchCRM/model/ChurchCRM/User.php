@@ -4,9 +4,13 @@ namespace ChurchCRM\model\ChurchCRM;
 
 use ChurchCRM\Authentication\AuthenticationManager;
 use ChurchCRM\Authentication\Exceptions\PasswordChangeException;
+use ChurchCRM\Authentication\SignInThrottle;
 use ChurchCRM\dto\SystemConfig;
+use ChurchCRM\Portal\Auth\PortalMemberUser;
 use ChurchCRM\Utils\KeyManagerUtils;
 use ChurchCRM\model\ChurchCRM\Base\User as BaseUser;
+use ChurchCRM\Volunteer\Service\VolunteerAuthorizationService;
+use ChurchCRM\Utils\DateTimeUtils;
 use ChurchCRM\Utils\MiscUtils;
 use Defuse\Crypto\Crypto;
 use PragmaRX\Google2FA\Google2FA;
@@ -23,7 +27,39 @@ use Propel\Runtime\Connection\ConnectionInterface;
  */
 class User extends BaseUser
 {
+    public const SIGN_IN_BLOCKED_DECEASED = 'deceased';
+    public const SIGN_IN_BLOCKED_INACTIVE = 'inactive';
+    public const SIGN_IN_BLOCKED_DISABLED = 'sign_in_disabled';
+
     private $provisional2FAKey;
+
+    /**
+     * Per-request memo for isVolunteerCoordinatorEnabled(); null means "not computed yet".
+     * The scope half of that predicate is a query, and both the route middleware and the
+     * menu builder ask for it on the same request (#9706).
+     */
+    /**
+     * Per-request memo for isVolunteerCoordinatorEnabled(), keyed by person id.
+     *
+     * STATIC on purpose: the logged-in User object is serialized into the PHP
+     * session, and an instance property would be serialized with it — so an
+     * answer computed before an administrator changed the login's permissions would
+     * follow the session until the next login. A static is never serialized and lives for
+     * exactly one request (#9706, found in review).
+     *
+     * @var array<int, bool>
+     */
+    private static array $volunteerCoordinatorMemo = [];
+
+    /**
+     * Per-request memo for isVolunteerTeamLeaderEnabled(), keyed by person id.
+     *
+     * Static for exactly the reason above: never serialized into the session, so
+     * it cannot outlive the request that computed it (#9867).
+     *
+     * @var array<int, bool>
+     */
+    private static array $volunteerTeamLeaderMemo = [];
 
     public function getId()
     {
@@ -61,12 +97,12 @@ class User extends BaseUser
     // Permissions are stored in two places:
     //
     //   TIER 1 — user_usr boolean columns (fast, indexed, ORM-generated getters):
-    //     usr_Admin, usr_EditSelf, usr_AddRecords, usr_EditRecords,
-    //     usr_DeleteRecords, usr_MenuOptions, usr_ManageGroups,
+    //     usr_Admin, usr_AddRecords, usr_EditRecords,
+    //     usr_DeleteRecords, usr_ManageGroups,
     //     usr_Finance, usr_ManageFundraisers, usr_Notes.
     //     These are the "core" record permissions accessible via isXxx() getters
     //     (e.g. isAddRecords(), isFinance()) or the corresponding isXxxEnabled()
-    //     helper that applies the admin bypass and the EditSelf-exclusive guard.
+    //     helper that applies the administrator bypass.
     //
     //   TIER 2 — userconfig_ucfg rows (per-user config table, name/value pairs):
     //     bAddEvent    → isAddEventEnabled() / canManageEvents()
@@ -75,54 +111,9 @@ class User extends BaseUser
     //     UserConfig collection. They appear in the UserEditor under the
     //     Permissions card (AddEvent) or the User Config table (bEmailMailto).
     //
-    // ── EditSelf-exclusive invariant ────────────────────────────────
-    //
-    // EditSelf is an exclusive mode. When isEditSelfExclusive() is true
-    // (non-admin + EditSelf=1), ALL module permissions — both Tier 1 and
-    // Tier 2 — evaluate to false, regardless of stored flags. This invariant
-    // is enforced at three layers:
-    //   1. DB write-time: UserService::normalizeAccessMode() (server) and
-    //      user-editor.js (client) zero all module perms before saving.
-    //   2. Read-time: every isXxxEnabled() method short-circuits on
-    //      isEditSelfExclusive() before checking the stored flag.
-    //   3. Entry gate: AuthMiddleware and PageInit redirect EditSelf-exclusive
-    //      users to /external/limited-access before any route runs.
-    //
-    // Zero-permission users (all flags 0, EditSelf=0) are NOT blocked at the
-    // entry gate — they retain read-only access under the read-default policy
-    // (#9003). Writes are denied by per-page/per-route role middleware.
-    //
-    // See #8667, #8458 for the consolidation rationale; #9003 for read-default;
-    // #9079 for the EditSelf-exclusive enforcement.
-    // ─────────────────────────────────────────────────────────────────
-
-    // -- Per-user permissions (backed by user_usr columns) --
-    //
-    // EditSelf is an exclusive mode: when a non-admin user has EditSelf=1,
-    // all module permissions (AddRecords, EditRecords, …, Notes, Finance) are
-    // treated as false regardless of what is stored in the database, so every
-    // consumer sees a consistent view.
-
-    /**
-     * True when the user is confined to the self-service flow.
-     *
-     * A non-admin user with EditSelf=1 has no module permissions and cannot use
-     * the CRM interface — PageInit and AuthMiddleware redirect them to
-     * /external/limited-access.
-     *
-     * Deliberately NOT true for a zero-permission user (all flags 0). Those users
-     * retain read-only access to people and family records under the read-default
-     * policy (#9003); writes are denied by the per-page and per-route permission
-     * checks.
-     */
-    public function isEditSelfExclusive(): bool
-    {
-        return !$this->isAdmin() && $this->isEditSelf();
-    }
-
     public function isAddRecordsEnabled(): bool
     {
-        if ($this->isEditSelfExclusive()) {
+        if ($this instanceof PortalMemberUser) {
             return false;
         }
         return $this->isAdmin() || $this->isAddRecords();
@@ -130,7 +121,7 @@ class User extends BaseUser
 
     public function isEditRecordsEnabled(): bool
     {
-        if ($this->isEditSelfExclusive()) {
+        if ($this instanceof PortalMemberUser) {
             return false;
         }
         return $this->isAdmin() || $this->isEditRecords();
@@ -138,23 +129,15 @@ class User extends BaseUser
 
     public function isDeleteRecordsEnabled(): bool
     {
-        if ($this->isEditSelfExclusive()) {
+        if ($this instanceof PortalMemberUser) {
             return false;
         }
         return $this->isAdmin() || $this->isDeleteRecords();
     }
 
-    public function isMenuOptionsEnabled(): bool
-    {
-        if ($this->isEditSelfExclusive()) {
-            return false;
-        }
-        return $this->isAdmin() || $this->isMenuOptions();
-    }
-
     public function isManageGroupsEnabled(): bool
     {
-        if ($this->isEditSelfExclusive()) {
+        if ($this instanceof PortalMemberUser) {
             return false;
         }
         return $this->isAdmin() || $this->isManageGroups();
@@ -162,15 +145,10 @@ class User extends BaseUser
 
     public function isNotesEnabled(): bool
     {
-        if ($this->isEditSelfExclusive()) {
+        if ($this instanceof PortalMemberUser) {
             return false;
         }
         return $this->isAdmin() || $this->isNotes();
-    }
-
-    public function isEditSelfEnabled(): bool
-    {
-        return $this->isAdmin() || $this->isEditSelf();
     }
 
     // -- Module-gated permissions (backed by userconfig_ucfg) --
@@ -179,7 +157,7 @@ class User extends BaseUser
 
     public function isFinanceEnabled(): bool
     {
-        if ($this->isEditSelfExclusive()) {
+        if ($this instanceof PortalMemberUser) {
             return false;
         }
         return SystemConfig::getBooleanValue('bEnabledFinance') && ($this->isAdmin() || $this->isFinance());
@@ -187,7 +165,7 @@ class User extends BaseUser
 
     public function isManageFundraisersEnabled(): bool
     {
-        if ($this->isEditSelfExclusive()) {
+        if ($this instanceof PortalMemberUser) {
             return false;
         }
         return SystemConfig::getBooleanValue('bEnabledFundraiser') && ($this->isAdmin() || $this->isManageFundraisers());
@@ -195,7 +173,7 @@ class User extends BaseUser
 
     public function isAddEventEnabled(): bool
     {
-        if ($this->isEditSelfExclusive()) {
+        if ($this instanceof PortalMemberUser) {
             return false;
         }
         return $this->isAdmin() || $this->isEnabledSecurity('bAddEvent');
@@ -203,7 +181,7 @@ class User extends BaseUser
 
     public function isEmailEnabled(): bool
     {
-        if ($this->isEditSelfExclusive()) {
+        if ($this instanceof PortalMemberUser) {
             return false;
         }
         return $this->isAdmin() || $this->isEnabledSecurity('bEmailMailto');
@@ -222,6 +200,30 @@ class User extends BaseUser
     }
 
     /**
+     * May this user reach the event WRITE surface at all (#9713, design §4.6, D9)?
+     *
+     * `canManageEvents()` is the global AddEvent right and is unchanged. Volunteer v2 adds
+     * one more way in: a ministry coordinator may create and edit events that carry THEIR
+     * ministry id, without holding AddEvent. That is a coarse "let them past the door"
+     * answer — which particular event row they may write is a per-row question the API
+     * handlers ask `VolunteerAuthorizationService::canManageMinistry()` (§4.5, layer three).
+     *
+     * The Events module must still be enabled system-wide for the coordinator branch, for
+     * the same defense-in-depth reason `canManageEvents()` requires it.
+     *
+     * Used by `AddEventsOrMinistryRoleAuthMiddleware` and by the "Add Church Event" menu
+     * item, so menu visibility mirrors the route gate exactly (design §3.5, A11).
+     */
+    public function canWriteEvents(): bool
+    {
+        if ($this->canManageEvents()) {
+            return true;
+        }
+
+        return self::isEventsEnabled() && $this->isVolunteerCoordinatorEnabled();
+    }
+
+    /**
      * Whether the Events module is enabled system-wide via SystemConfig.
      * Pure system check — no per-user permission gate.
      */
@@ -230,36 +232,64 @@ class User extends BaseUser
         return SystemConfig::getBooleanValue('bEnabledEvents');
     }
 
-    // -- Consolidated permission map for API/UI consumption --
+    public function isManageMinistriesEnabled(): bool
+    {
+        if ($this instanceof PortalMemberUser) {
+            return false;
+        }
+        return $this->isAdmin() || $this->isManageMinistries();
+    }
 
     /**
-     * Return a structured map of all permissions for this user.
-     * Useful for the user editor UI (/admin/system/users/{personId}/edit) and the user settings API.
-     * Every value reflects the effective permission (with admin bypass applied).
+     * Manage My Ministries (2026-09-18, product owner) — the permission an administrator
+     * gives a ministry coordinator.
      *
-     * @return array<string, bool>
+     * It opens the admin shell's coordinator area — the Ministries heading, the Ministry
+     * Dashboard and the ministry pages — for the ministries the login holds a scope for,
+     * and for nothing else. Which ministries is still `volunteer_scope_vscp`'s answer:
+     * this flag decides whether the area opens at all, the scope rows decide what is in
+     * it. A global manager (Manage Ministries) and an administrator hold it implicitly.
+     *
+     * Before this flag existed a scope row alone opened the area, so the only way to
+     * give a coordinator a login that reached their ministry was the global tier — which
+     * let them create, deactivate and delete every ministry in the church. That is the
+     * defect this permission exists to close.
      */
-    public function getAllPermissions(): array
+    public function isManageMyMinistriesEnabled(): bool
     {
-        return [
-            // Core record permissions (user_usr columns)
-            'isAdmin'             => $this->isAdmin(),
-            'addRecords'          => $this->isAddRecordsEnabled(),
-            'editRecords'         => $this->isEditRecordsEnabled(),
-            'deleteRecords'       => $this->isDeleteRecordsEnabled(),
-            'menuOptions'         => $this->isMenuOptionsEnabled(),
-            'manageGroups'        => $this->isManageGroupsEnabled(),
-            'finance'             => $this->isFinanceEnabled(),
-            'manageFundraisers'   => $this->isManageFundraisersEnabled(),
-            'notes'               => $this->isNotesEnabled(),
-            'editSelf'            => $this->isEditSelfEnabled(),
-            // Module permissions (userconfig_ucfg rows)
-            'addEvent'            => $this->isAddEventEnabled(),
-            'emailMailto'         => $this->isEmailEnabled(),
-            // Computed module-level gates
-            'canViewEvents'       => $this->canViewEvents(),
-            'canManageEvents'     => $this->canManageEvents(),
-        ];
+        if ($this instanceof PortalMemberUser) {
+            return false;
+        }
+        return $this->isAdmin() || $this->isManageMinistries() || $this->isManageMyMinistries();
+    }
+
+    public function isVolunteerCoordinatorEnabled(): bool
+    {
+        $key = (int) $this->getId();
+        if (array_key_exists($key, self::$volunteerCoordinatorMemo)) {
+            return self::$volunteerCoordinatorMemo[$key];
+        }
+
+        if ($this->isManageMinistriesEnabled()) {
+            return self::$volunteerCoordinatorMemo[$key] = true;
+        }
+
+        if (!$this->isManageMyMinistriesEnabled()) {
+            return self::$volunteerCoordinatorMemo[$key] = false;
+        }
+
+        return self::$volunteerCoordinatorMemo[$key] = (new VolunteerAuthorizationService())->hasAnyScope($this);
+    }
+
+    public function isVolunteerTeamLeaderEnabled(): bool
+    {
+        $key = (int) $this->getId();
+        if (array_key_exists($key, self::$volunteerTeamLeaderMemo)) {
+            return self::$volunteerTeamLeaderMemo[$key];
+        }
+
+        return self::$volunteerTeamLeaderMemo[$key] =
+            (new VolunteerAuthorizationService())->getOwnTeamScopeIds($this) !== [];
     }
 
     /**
@@ -295,58 +325,11 @@ class User extends BaseUser
     }
 
     /**
-     * Check if the user can edit a specific person's record.
-     * Combines role-based (EditRecords) and object-level (EditSelf + family/own) authorization.
-     *
-     * @param int $personId The ID of the person to potentially edit
-     * @param int $personFamilyId The family ID of the person (0 if no family)
-     * @return bool True if user can edit this person's record
+     * Events a person attended: the person themselves, or a user who may edit the record.
      */
-    public function canEditPerson(int $personId, int $personFamilyId = 0): bool
+    public function canReadAttendance(int $personId, int $personFamilyId = 0): bool
     {
-        // Users with EditRecords permission can edit anyone
-        if ($this->isEditRecordsEnabled()) {
-            return true;
-        }
-
-        // Users with EditSelf permission can edit their own record or family members
-        if ($this->isEditSelfEnabled()) {
-            // Can edit own record
-            if ($personId === $this->getId()) {
-                return true;
-            }
-
-            // Can edit family members (if person has a family)
-            $person = $this->getPerson();
-            if ($person === null) {
-                return false; // orphaned user — deny access
-            }
-            if ($personFamilyId > 0 && $personFamilyId === (int) $person->getFamId()) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Check if the user can view/access a specific family's record.
-     * All authenticated users can read any family by default (canReadFamily()).
-     * EditSelf-only users are further restricted to their own family.
-     *
-     * @param int $familyId The ID of the family to potentially view
-     * @return bool True if user can view this family's record
-     */
-    public function canViewFamily(int $familyId): bool
-    {
-        if ($this->isEditSelfEnabled() && !$this->isAdmin() && !$this->isEditRecordsEnabled()) {
-            $person = $this->getPerson();
-            if ($person === null) {
-                return false;
-            }
-            return $familyId > 0 && $familyId === (int) $person->getFamId();
-        }
-        return true;
+        return $personId === (int) $this->getId() || $this->isEditRecordsEnabled();
     }
 
     /**
@@ -369,7 +352,7 @@ class User extends BaseUser
      * Returns true if the current user may read private notes authored by other users.
      *
      * Policy: admins may read any private note (full content visible in timeline,
-     * API, and NoteEditor). Non-admin users may only read their own private notes;
+     * API). Non-admin users may only read their own private notes;
      * that author-equality check is handled in Note::isVisibleTo(), so this method
      * governs only the "read someone else's private note" case.
      *
@@ -401,9 +384,15 @@ class User extends BaseUser
      * Also rotates the API key so that any previously-stolen key is revoked
      * (GHSA-f2fq-4rmp-9x8c: password reset must invalidate compromised API keys).
      * Callers are responsible for calling save() to persist both changes.
+     *
+     * @throws PasswordChangeException when the password is blank
      */
     public function updatePassword(string $password): void
     {
+        if (mb_trim($password) === '') {
+            throw new PasswordChangeException('New', gettext('Enter a new password'));
+        }
+
         $this->setPassword($this->hashPassword($password));
         $this->setApiKey(self::randomApiKey());
     }
@@ -416,11 +405,19 @@ class User extends BaseUser
      */
     public function isPasswordValid(string $password): bool
     {
+        // An account may already hold a hash of a blank password, saved before
+        // updatePassword() refused blanks. It must not sign in with nothing.
+        $isBlank = mb_trim($password) === '';
         $storedHash = $this->getPassword();
 
-        // Check if this is a bcrypt hash (starts with $2y$)
+        // Every answer spends one bcrypt check, so its timing cannot tell an existing,
+        // unlocked account from the refusals in SignInThrottle (#10197).
         if ($this->isBcryptHash($storedHash)) {
-            return password_verify($password, $storedHash);
+            return SignInThrottle::verifyAtTimingCost($password, $storedHash) && !$isBlank;
+        }
+        SignInThrottle::spendPasswordCheckTime($password);
+        if ($isBlank) {
+            return false;
         }
 
         // Legacy MD5 check — pre-6.x / ChurchInfo 1.x stored passwords as unsalted
@@ -489,9 +486,50 @@ class User extends BaseUser
         return $this->isAddEventEnabled();
     }
 
+    /**
+     * Why this account may not sign in (member sign-in design §4, blocks for
+     * everyone): one of the SIGN_IN_BLOCKED_* values, or null when allowed.
+     * The family's status and awaiting review apply to member sign-in only.
+     * Reads the person and sign-in rows fresh so a long-lived session sees
+     * later changes.
+     */
+    public function getSignInBlockedReason(): ?string
+    {
+        $status = PersonQuery::create()
+            ->filterById($this->getPersonId())
+            ->leftJoinPersonSignin()
+            ->select(['DateDeceased', 'DateDeactivated', 'PersonSignin.SignInDisabled'])
+            ->findOne();
+
+        if (!is_array($status)) {
+            return null;
+        }
+
+        return Person::signInBlockedReasonFor(
+            $status['DateDeceased'],
+            $status['DateDeactivated'],
+            (bool) $status['PersonSignin.SignInDisabled'],
+        );
+    }
+
+    public function getSignInBlockedLabel(): ?string
+    {
+        return match ($this->getSignInBlockedReason()) {
+            self::SIGN_IN_BLOCKED_DECEASED => gettext('Deceased — cannot sign in'),
+            self::SIGN_IN_BLOCKED_INACTIVE => gettext('Inactive — cannot sign in'),
+            self::SIGN_IN_BLOCKED_DISABLED => gettext('Sign-in disabled'),
+            default => null,
+        };
+    }
+
+    public function canSignIn(): bool
+    {
+        return $this->getSignInBlockedReason() === null;
+    }
+
     public function isLocked(): bool
     {
-        return SystemConfig::getIntValue('iMaxFailedLogins') > 0 && $this->getFailedLogins() >= SystemConfig::getIntValue('iMaxFailedLogins');
+        return SignInThrottle::isAccountLocked($this);
     }
 
     public function resetPasswordToRandom(): string
@@ -522,48 +560,67 @@ class User extends BaseUser
         return MiscUtils::randomToken();
     }
 
-    public function postInsert(ConnectionInterface $con = null): void
+    public function postInsert(?ConnectionInterface $con = null): void
     {
         $this->createTimeLineNote('created');
     }
 
-    public function postDelete(ConnectionInterface $con = null): void
+    public function postDelete(?ConnectionInterface $con = null): void
     {
         $this->createTimeLineNote('deleted');
     }
 
+    /** Note type for account lifecycle entries on the person's timeline (filterable as "Account"). */
+    public const NOTE_TYPE_ACCOUNT = 'user';
+
+    /** Note type for a staff sign-in on the person's own timeline (filterable as "Account"). */
+    public const NOTE_TYPE_LOGIN = 'login';
+
+    /**
+     * Writes an account entry on the person's timeline.
+     *
+     * The author is the signed-in user who made the change. A sign-in, or a change
+     * with no signed-in user (a password reset from an emailed link), is credited to
+     * the account's own person.
+     */
     public function createTimeLineNote($type): void
     {
-        $note = new Note();
-        $note->setPerId($this->getPersonId());
-        $note->setEntered(AuthenticationManager::getCurrentUser()->getId());
-        $note->setType('user');
-
-        switch ($type) {
-            case 'created':
-                $note->setText(gettext('system user created'));
-                break;
-            case 'updated':
-                $note->setText(gettext('system user updated'));
-                break;
-            case 'deleted':
-                $note->setText(gettext('system user deleted'));
-                break;
-            case 'password-reset':
-                $note->setText(gettext('system user password reset'));
-                break;
-            case 'password-changed':
-                $note->setText(gettext('system user changed password'));
-                break;
-            case 'password-changed-admin':
-                $note->setText(gettext('system user password changed by admin'));
-                break;
-            case 'login-reset':
-                $note->setText(gettext('system user login reset'));
-                break;
+        $text = match ($type) {
+            'created' => gettext('system user created'),
+            'updated' => gettext('system user updated'),
+            'deleted' => gettext('system user deleted'),
+            'password-reset' => gettext('system user password reset'),
+            'password-reset-self' => gettext('system user reset their password from an emailed link'),
+            'password-changed' => gettext('system user changed password'),
+            'password-changed-admin' => gettext('system user password changed by admin'),
+            'login-reset' => gettext('system user login reset'),
+            'api-key-regen' => gettext('system user API key regenerated'),
+            '2fa-enrolled' => gettext('system user turned on two-factor authentication'),
+            '2fa-removed' => gettext('system user turned off two-factor authentication'),
+            '2fa-disabled' => gettext('system user two-factor authentication disabled by admin'),
+            'login' => gettext('Signed in'),
+            default => null,
+        };
+        if ($text === null) {
+            return;
         }
 
+        $note = new Note();
+        $note->setPerId($this->getPersonId());
+        $note->setEntered($type === 'login' ? (int) $this->getId() : self::timelineAuthorId((int) $this->getId()));
+        $note->setType($type === 'login' ? self::NOTE_TYPE_LOGIN : self::NOTE_TYPE_ACCOUNT);
+        $note->setText($text);
         $note->save();
+    }
+
+    /** The signed-in user's id, or $fallbackId when nobody is signed in. */
+    public static function timelineAuthorId(int $fallbackId): int
+    {
+        try {
+            return (int) AuthenticationManager::getCurrentUser()->getId();
+        } catch (\Throwable) {
+            return $fallbackId;
+        }
     }
 
     public function isEnabledSecurity($securityConfigName): bool
@@ -720,25 +777,35 @@ class User extends BaseUser
     {
         $google2fa = new Google2FA();
         $key = $google2fa->generateSecretKey();
-        // store the temporary 2FA key in a private variable on this User object
-        // we don't want to update the database with the new key until we've confirmed
-        // that the user is capable of generating valid 2FA codes
-        // encrypt the 2FA key since this object and its properties are serialized into the $_SESSION store
-        // which is generally written to disk.
+        // Persist only the encrypted provisional secret until enrollment is confirmed.
         $this->provisional2FAKey = Crypto::encryptWithPassword($key, KeyManagerUtils::getTwoFASecretKey());
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            $_SESSION['provisional2FAKey'] = $this->provisional2FAKey;
+        }
 
         return $key;
     }
 
     public function confirmProvisional2FACode(string $twoFACode): bool
     {
+        if ($this->provisional2FAKey === null && session_status() === PHP_SESSION_ACTIVE) {
+            $this->provisional2FAKey = $_SESSION['provisional2FAKey'] ?? null;
+        }
+        if ($this->provisional2FAKey === null) {
+            return false;
+        }
+
         $google2fa = new Google2FA();
         $window = 2;
         $pw = Crypto::decryptWithPassword($this->provisional2FAKey, KeyManagerUtils::getTwoFASecretKey());
         $isKeyValid = $google2fa->verifyKey($pw, $twoFACode, $window);
         if ($isKeyValid) {
             $this->setTwoFactorAuthSecret($this->provisional2FAKey);
+            // Clear grace period start: enrollment completed, fresh window on any future re-enroll
+            $this->setTwoFactorAuthGracePeriodStart(null);
             $this->save();
+            unset($_SESSION['provisional2FAKey']);
+            $this->provisional2FAKey = null;
 
             return true;
         }
@@ -748,8 +815,8 @@ class User extends BaseUser
 
     public function remove2FAKey(): void
     {
-        $this->setTwoFactorAuthSecret(null);
-        $this->save();
+        // Reuse the central disable flow to clear recovery codes and preserve 2FA grace handling.
+        $this->disableTwoFactorAuthentication();
     }
 
     public function getDecryptedTwoFactorAuthSecret(): string
@@ -772,14 +839,130 @@ class User extends BaseUser
 
     public function disableTwoFactorAuthentication(): void
     {
+        $wasEnabled = $this->is2FactorAuthEnabled();
         $this->setTwoFactorAuthRecoveryCodes(null);
         $this->setTwoFactorAuthSecret(null);
+        // If 2FA is required for this user, stamp a fresh grace period start so
+        // they get a new window rather than being instantly locked out after disabling.
+        // Only a real enabled-to-disabled transition earns that fresh window: with
+        // no secret set there is nothing to disable, and restamping would let an
+        // unenrolled user postpone a pending enrollment deadline indefinitely.
+        if ($wasEnabled && $this->isTwoFactorAuthMandated()) {
+            $this->setTwoFactorAuthGracePeriodStart(DateTimeUtils::getToday());
+        }
         $this->save();
     }
 
     public function is2FactorAuthEnabled(): bool
     {
         return !empty($this->getTwoFactorAuthSecret());
+    }
+
+    /**
+     * True when this user must use 2FA: bRequire2FA requires it for everyone,
+     * or an administrator required it for this user (#9690).
+     */
+    public function isTwoFactorAuthMandated(): bool
+    {
+        return SystemConfig::getBooleanValue('bRequire2FA') || (bool) $this->getTwoFactorAuthRequired();
+    }
+
+    /**
+     * Turns the per-user 2FA requirement on or off. Turning it on gives a user
+     * who has not enrolled a fresh grace window from today; turning it off
+     * clears the window unless bRequire2FA still applies.
+     */
+    public function setTwoFactorRequirement(bool $required): void
+    {
+        $this->setTwoFactorAuthRequired($required);
+        if ($required && !$this->is2FactorAuthEnabled()) {
+            $this->setTwoFactorAuthGracePeriodStart(DateTimeUtils::getToday());
+        } elseif (!$required && !SystemConfig::getBooleanValue('bRequire2FA')) {
+            $this->setTwoFactorAuthGracePeriodStart(null);
+        }
+        $this->save();
+    }
+
+    /**
+     * Returns the mandatory-2FA grace status for this user.
+     *
+     * Possible values:
+     *   'enrolled'     — user already has 2FA set up
+     *   'not-required' — neither bRequire2FA nor this user's own requirement is on
+     *   'immediate'    — mandate active, grace period is 0 (legacy hard-block)
+     *   'within-grace' — mandate active, deadline not yet reached
+     *   'expired'      — mandate active, deadline has passed
+     *
+     * Side-effect: lazy-stamps usr_TwoFactorAuthGracePeriodStart on the first
+     * call for a user who has not yet been marked under the mandate.
+     */
+    public function getTwoFactorGraceStatus(): string
+    {
+        if ($this->is2FactorAuthEnabled()) {
+            return 'enrolled';
+        }
+
+        if (!$this->isTwoFactorAuthMandated()) {
+            return 'not-required';
+        }
+
+        $graceDays = SystemConfig::getIntValue('i2FAGracePeriodDays');
+        if ($graceDays <= 0) {
+            return 'immediate';
+        }
+
+        // Lazy-stamp: record when this user first encountered the active mandate.
+        $start = $this->getTwoFactorAuthGracePeriodStart();
+        if ($start === null) {
+            $now = DateTimeUtils::getToday();
+            $this->setTwoFactorAuthGracePeriodStart($now);
+            $this->save();
+
+            return 'within-grace';
+        }
+
+        $deadline = (clone $start)->modify('+' . $graceDays . ' days');
+        $now = DateTimeUtils::getToday();
+
+        return $now >= $deadline ? 'expired' : 'within-grace';
+    }
+
+    /**
+     * Returns the absolute DateTime at which this user's grace window closes,
+     * or null if the grace period has not been started yet.
+     */
+    public function getTwoFactorGraceDeadline(): ?\DateTimeInterface
+    {
+        $start = $this->getTwoFactorAuthGracePeriodStart();
+        if ($start === null) {
+            return null;
+        }
+        $graceDays = SystemConfig::getIntValue('i2FAGracePeriodDays');
+
+        return (clone $start)->modify('+' . max($graceDays, 0) . ' days');
+    }
+
+    /**
+     * Returns the number of whole days remaining in this user's grace window,
+     * rounded UP so that any partial day (even <24 h) counts as 1.
+     * Returns 0 when the deadline has passed or no deadline has been set.
+     */
+    public function getTwoFactorGraceDaysRemaining(): int
+    {
+        $deadline = $this->getTwoFactorGraceDeadline();
+        if ($deadline === null) {
+            return 0;
+        }
+        $now = DateTimeUtils::getToday();
+        if ($deadline <= $now) {
+            return 0;
+        }
+        $diff = $now->diff($deadline);
+        // $diff->days is a floor value; add 1 whenever any sub-day component
+        // remains so that, e.g., "23 h 59 m" shows as 1 day, not 0.
+        $hasSubDayRemainder = $diff->h > 0 || $diff->i > 0 || $diff->s > 0;
+
+        return $diff->days + ($hasSubDayRemainder ? 1 : 0);
     }
 
     public function getNewTwoFARecoveryCodes(): array
@@ -869,13 +1052,7 @@ class User extends BaseUser
             throw new PasswordChangeException('Old', gettext('Incorrect password supplied for current user'));
         }
 
-        if (!$this->getIsPasswordPermissible($newPassword)) {
-            throw new PasswordChangeException('New', gettext('Your password choice is too obvious. Please choose something else.'));
-        }
-
-        if (strlen($newPassword) < SystemConfig::getIntValue('iMinPasswordLength')) {
-            throw new PasswordChangeException('New', gettext('Your new password must be at least') . ' ' . SystemConfig::getIntValue('iMinPasswordLength') . ' ' . gettext('characters'));
-        }
+        $this->validateNewPassword($newPassword);
 
         if ($newPassword == $oldPassword) {
             throw new PasswordChangeException('New', gettext('Your new password must not match your old one.'));
@@ -889,6 +1066,21 @@ class User extends BaseUser
         $this->setNeedPasswordChange(false);
         $this->save();
         $this->createTimeLineNote('password-changed');
+    }
+
+    public function validateNewPassword(string $newPassword): void
+    {
+        if (mb_trim($newPassword) === '') {
+            throw new PasswordChangeException('New', gettext('Enter a new password'));
+        }
+
+        if (!$this->getIsPasswordPermissible($newPassword)) {
+            throw new PasswordChangeException('New', gettext('Your password choice is too obvious. Please choose something else.'));
+        }
+
+        if (strlen($newPassword) < SystemConfig::getIntValue('iMinPasswordLength')) {
+            throw new PasswordChangeException('New', gettext('Your new password must be at least') . ' ' . SystemConfig::getIntValue('iMinPasswordLength') . ' ' . gettext('characters'));
+        }
     }
 
     private function getIsPasswordPermissible($newPassword): bool

@@ -1,10 +1,15 @@
 <?php
 
+use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\model\ChurchCRM\Family;
 use ChurchCRM\model\ChurchCRM\Person;
+use ChurchCRM\Portal\Auth\EmailChangeChannel;
+use ChurchCRM\Portal\Auth\SignInEmailPolicy;
+use ChurchCRM\Slim\Middleware\Api\FamilyEmailDeprecationMiddleware;
 use ChurchCRM\Slim\Middleware\Request\Setting\PublicRegistrationAuthMiddleware;
 use ChurchCRM\Slim\SlimUtils;
 use ChurchCRM\Utils\InputUtils;
+use ChurchCRM\Utils\EmailAddress;
 use ChurchCRM\Utils\LoggerUtils;
 use ChurchCRM\Utils\ORMUtils;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -12,8 +17,8 @@ use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Routing\RouteCollectorProxy;
 
 $app->group('/public/register', function (RouteCollectorProxy $group): void {
-    $group->post('/family', 'registerFamilyAPI');
-    $group->post('/family/', 'registerFamilyAPI');
+    $group->post('/family', 'registerFamilyAPI')->add(new FamilyEmailDeprecationMiddleware('public/register-family-api'));
+    $group->post('/family/', 'registerFamilyAPI')->add(new FamilyEmailDeprecationMiddleware('public/register-family-api'));
     $group->post('/person', 'registerPersonAPI');
     $group->post('/person/', 'registerPersonAPI');
 })->add(PublicRegistrationAuthMiddleware::class);
@@ -37,7 +42,7 @@ $app->group('/public/register', function (RouteCollectorProxy $group): void {
  *             @OA\Property(property="Country", type="string", example="US"),
  *             @OA\Property(property="Zip", type="string", example="98101"),
  *             @OA\Property(property="HomePhone", type="string", nullable=true, example="206-555-0100"),
- *             @OA\Property(property="Email", type="string", format="email", nullable=true, example="smith@example.com"),
+ *             @OA\Property(property="Email", type="string", format="email", nullable=true, example="smith@example.com", description="Saved as the first person's email when that person gives none. Families have no email of their own."),
  *             @OA\Property(
  *                 property="people",
  *                 type="array",
@@ -67,7 +72,8 @@ $app->group('/public/register', function (RouteCollectorProxy $group): void {
  *             @OA\Property(property="Address1", type="string"),
  *             @OA\Property(property="City", type="string"),
  *             @OA\Property(property="State", type="string"),
- *             @OA\Property(property="Zip", type="string")
+ *             @OA\Property(property="Zip", type="string"),
+ *             @OA\Property(property="Email", type="string", readOnly=true, deprecated=true, description="Deprecated in 7.8.3: the head of household's email, else the spouse's. Removed with the family email column.")
  *         )
  *     ),
  *     @OA\Response(response=400, description="Validation error",
@@ -107,6 +113,9 @@ function registerFamilyAPI(Request $request, Response $response, array $args): R
     if (empty($familyMetadata['Name'])) {
         return SlimUtils::renderJSON($response, ['error' => gettext('Family name is required')], 400);
     }
+    if (!empty($familyMetadata['Email']) && !EmailAddress::isValid($familyMetadata['Email'])) {
+        return SlimUtils::renderJSON($response, ['error' => EmailAddress::validationMessage()], 400);
+    }
 
     $family = new Family();
     $family->setName($familyMetadata['Name']);
@@ -117,9 +126,9 @@ function registerFamilyAPI(Request $request, Response $response, array $args): R
     $family->setCountry($familyMetadata['Country'] ?? '');
     $family->setZip($familyMetadata['Zip'] ?? '');
     $family->setHomePhone($familyMetadata['HomePhone'] ?? '');
-    $family->setEmail($familyMetadata['Email'] ?? '');
     $family->setEnteredBy(Person::SELF_REGISTER);
     $family->setDateEntered(new DateTime());
+    $family->setNeedsReview(true);
 
     if (!$family->validate()) {
         return SlimUtils::renderJSON(
@@ -142,6 +151,7 @@ function registerFamilyAPI(Request $request, Response $response, array $args): R
         $person = new Person();
         $person->setEnteredBy(Person::SELF_REGISTER);
         $person->setDateEntered(new DateTime());
+        $person->setNeedsReview(true);
         $person->setFirstName($personMetaData['firstName']);
         $person->setLastName($personMetaData['lastName']);
         $person->setGender($personMetaData['gender']);
@@ -164,7 +174,7 @@ function registerFamilyAPI(Request $request, Response $response, array $args): R
         }
 
         if (!$person->validate()) {
-            LoggerUtils::getAppLogger()->error('Public Reg Error with the following data: ' . json_encode($personMetaData, JSON_THROW_ON_ERROR));
+            LoggerUtils::getAppLogger()->error('Public Reg Error with the following data: ' . json_encode($personMetaData));
 
             return SlimUtils::renderJSON($response, ['error' => gettext('Validation Error'),
                 'failures' => ORMUtils::getValidationErrors($person->getValidationFailures())], 401);
@@ -173,12 +183,29 @@ function registerFamilyAPI(Request $request, Response $response, array $args): R
         $familyMembers[] = $person;
     }
 
+    if (!empty($familyMetadata['Email'])) {
+        // Family-wide mail goes to a head of household or spouse, so the family address belongs on one.
+        $adultRoleIds = array_merge(
+            explode(',', SystemConfig::getValue('sDirRoleHead')),
+            explode(',', SystemConfig::getValue('sDirRoleSpouse'))
+        );
+        $adults = array_filter($familyMembers, fn (Person $member): bool => in_array((string) $member->getFmrId(), $adultRoleIds, true));
+        foreach ($adults !== [] ? $adults : $familyMembers as $member) {
+            if (trim((string) $member->getEmail()) === '') {
+                $member->setEmail($familyMetadata['Email']);
+                break;
+            }
+        }
+    }
+
     $family->save();
 
+    $emailPolicy = new SignInEmailPolicy();
     foreach ($familyMembers as $person) {
         $person->setFamily($family);
         $family->addPerson($person);
         $person->save();
+        $emailPolicy->recordChange($person, null, EmailChangeChannel::REGISTRATION, null);
     }
 
     $family->save();
@@ -282,6 +309,7 @@ function registerPersonAPI(Request $request, Response $response, array $args): R
     
     $person->setEnteredBy(Person::SELF_REGISTER);
     $person->setDateEntered(new DateTime());
+    $person->setNeedsReview(true);
 
     if (!$person->validate()) {
         return SlimUtils::renderJSON(
@@ -295,6 +323,7 @@ function registerPersonAPI(Request $request, Response $response, array $args): R
     }
 
     $person->save();
+    (new SignInEmailPolicy())->recordChange($person, null, EmailChangeChannel::REGISTRATION, null);
 
     return SlimUtils::renderStringJSON($response, $person->exportTo('JSON'));
 }

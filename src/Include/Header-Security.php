@@ -26,13 +26,19 @@
 use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\Service\TelemetryService;
+use ChurchCRM\Utils\RequestUtils;
 
 $telemetryEnabled = TelemetryService::isEnabled();
+
+// PostHog serves assets from the -assets subdomain: https://us-assets.i.posthog.com
+$posthogAssetsDomain = $telemetryEnabled
+    ? preg_replace('/(.i\.posthog\.com)/', '-assets$1', TelemetryService::POSTHOG_ENDPOINT)
+    : '';
 
 $csp = [
     "default-src 'self'",
     "script-src 'self' 'nonce-" . SystemURLs::getCSPNonce() . "' 'unsafe-eval' browser-update.org https://www.googletagmanager.com"
-        . ($telemetryEnabled ? ' https://eu-assets.i.posthog.com' : ''),
+        . ($telemetryEnabled ? ' ' . $posthogAssetsDomain : ''),
     "object-src 'none'",
     "style-src 'self' 'unsafe-inline' fonts.googleapis.com",
     "img-src 'self' data: https://secure.gravatar.com https://tile.openstreetmap.org https://*.tile.openstreetmap.org",
@@ -40,7 +46,7 @@ $csp = [
     "frame-src 'self'",
     "font-src 'self' data: fonts.gstatic.com",
     "connect-src 'self' https://www.google-analytics.com"
-        . ($telemetryEnabled ? ' https://eu.i.posthog.com https://eu-assets.i.posthog.com' : ''),
+        . ($telemetryEnabled ? ' ' . TelemetryService::POSTHOG_ENDPOINT . ' ' . $posthogAssetsDomain : ''),
     "base-uri 'self'",
     "form-action 'self'",
 ];
@@ -72,6 +78,9 @@ if (empty($allowFraming)) {
 $csp[] = 'report-uri ' . SystemURLs::getRootPath() . '/api/public/csp-report';
 
 header('X-Content-Type-Options: nosniff');
+if (RequestUtils::isHttps()) {
+    header('Strict-Transport-Security: max-age=31536000');
+}
 header('Referrer-Policy: strict-origin-when-cross-origin');
 // CSP can be in report-only mode (violations logged but not blocked) or enforcing mode (violations blocked)
 // The mode is controlled by the bEnforceCSP system configuration option

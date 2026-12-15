@@ -8,13 +8,49 @@
 // https://on.cypress.io/custom-commands
 // ***********************************************
 
+// A remote notice (External/notifications.json) can land on the first page after sign-in and push the
+// layout down. Dismiss it the way a user does so it is saved per user and never rendered again.
+Cypress.Commands.add('dismissSystemNotifications', () => {
+    cy.window().its('CRM.userId').should('exist');
+    // Footer.js attaches the dismiss handlers once locales load; a click before that is lost.
+    cy.window().its('CRM.localesLoaded').should('eq', true);
+    cy.get('body').then($body => {
+        const $buttons = $body.find('#notificationCenterMenuItem .js-dismiss-notification');
+        if ($buttons.length === 0) {
+            return;
+        }
+        const $session = $buttons.filter((_, el) => el.closest('[data-notification-id]')?.dataset.notificationId === 'system-update-available');
+        const $persistent = $buttons.not($session);
+        const aliases = [];
+        if ($persistent.length > 0) {
+            cy.intercept('POST', '**/api/user/*/setting/notification.dismissed.*').as('dismissNotification');
+            aliases.push(...Array($persistent.length).fill('@dismissNotification'));
+        }
+        if ($session.length > 0) {
+            cy.intercept('POST', '**/v2/releases/dismiss-update-notice').as('dismissUpdateNotice');
+            aliases.push(...Array($session.length).fill('@dismissUpdateNotice'));
+        }
+        // The buttons sit in the closed notification-center dropdown.
+        cy.wrap($buttons).click({ multiple: true, force: true });
+        cy.wait(aliases);
+        cy.get('#notificationCenterMenuItem .js-dismiss-notification').should('not.exist');
+    });
+});
+
+// Staff sign-in lives at /session/begin; a successful login is proved by the
+// user menu's Sign out link.
+Cypress.Commands.add('expectStaffSignedIn', (options = {}) => {
+    cy.get('a[href$="/session/end"]', options).should('exist');
+    cy.get('#UserBox, #PasswordBox').should('not.exist');
+});
+
 /**
  * Internal helper: Sets up a cached login session using cy.session()
  * Performs login and validates with CRM cookie presence
  * @param {string} sessionName - Unique identifier for this session (e.g., 'admin-session')
  * @param {string} username - The username to authenticate with
  * @param {string} password - The password to authenticate with
- * @param {{ forceLogin?: boolean }} options - Additional behaviour flags
+ * @param {{ forceLogin?: boolean }} options - Additional behavior flags
  */
 Cypress.Commands.add('setupLoginSession', (sessionName, username, password, options = {}) => {
     const { forceLogin = false, validate } = options;
@@ -32,13 +68,11 @@ Cypress.Commands.add('setupLoginSession', (sessionName, username, password, opti
     cy.session(
         effectiveSessionName,
         () => {
-            // Perform the login
-            cy.visit('/login');
+            cy.visit('/session/begin');
             cy.get('input[name=User]').type(username);
             cy.get('input[name=Password]').type(password + '{enter}');
-            // Wait for redirect away from session/login pages
-            // ChurchCRM's login page is /session/begin, not /login
-            cy.url().should('not.include', '/session/begin');
+            cy.expectStaffSignedIn();
+            cy.dismissSystemNotifications();
         },
         {
             validate: validate ?? defaultValidate
@@ -48,7 +82,7 @@ Cypress.Commands.add('setupLoginSession', (sessionName, username, password, opti
 
 /**
  * Sets up a cached admin login session for Cypress UI tests.
- * Reads credentials from the Cypress config env (cypress/configs/docker.config.ts
+ * Reads credentials with cy.env() (cypress/configs/docker.config.ts
  * for the standard CI/dev runner, cypress/configs/new-system.config.ts for
  * the new-system job). See `.agents/skills/churchcrm/cypress-testing.md`
  * for the full rationale.
@@ -58,17 +92,20 @@ Cypress.Commands.add('setupLoginSession', (sessionName, username, password, opti
  * Note: Uses cy.session() with explicit validation to cache login across test runs.
  * If validation fails, the session is cleared and login is re-attempted.
  */
+function sessionFromEnv(sessionName, usernameKey, passwordKey, options) {
+    return cy.readEnv(usernameKey).then((username) =>
+        cy.readEnv(passwordKey).then((password) => {
+            cy.setupLoginSession(sessionName, username, password, options);
+        }),
+    );
+}
+
 Cypress.Commands.add('setupAdminSession', (options = {}) => {
-    const username = Cypress.env('admin.username');
-    const password = Cypress.env('admin.password');
-    if (!username || !password) {
-        throw new Error('Admin credentials not configured in cypress/configs/docker.config.ts (or cypress/configs/new-system.config.ts) env: admin.username and admin.password required');
-    }
     // Validate against a Finance-protected endpoint so that a stale or
     // cross-contaminated session (e.g. from a non-Finance spec that ran
     // earlier in the same Cypress worker) is detected and triggers a
     // fresh login instead of proceeding with the wrong role.
-    cy.setupLoginSession('admin-session', username, password, {
+    return sessionFromEnv('admin-session', 'admin.username', 'admin.password', {
         ...options,
         validate: () => {
             cy.request({ url: '/api/deposits', failOnStatusCode: false })
@@ -87,14 +124,9 @@ Cypress.Commands.add('setupAdminSession', (options = {}) => {
  * Note: Uses cy.session() with explicit validation to cache login across test runs.
  * If validation fails, the session is cleared and login is re-attempted.
  */
-Cypress.Commands.add('setupStandardSession', (options = {}) => {
-    const username = Cypress.env('standard.username');
-    const password = Cypress.env('standard.password');
-    if (!username || !password) {
-        throw new Error('Standard user credentials not configured in cypress/configs/docker.config.ts env: standard.username and standard.password required');
-    }
-    cy.setupLoginSession('standard-session', username, password, options);
-});
+Cypress.Commands.add('setupStandardSession', (options = {}) =>
+    sessionFromEnv('standard-session', 'standard.username', 'standard.password', options),
+);
 
 /**
  * Sets up a cached session for a user WITHOUT finance permissions.
@@ -104,14 +136,9 @@ Cypress.Commands.add('setupStandardSession', (options = {}) => {
  * Usage in test files:
  *   beforeEach(() => cy.setupNoFinanceSession());
  */
-Cypress.Commands.add('setupNoFinanceSession', (options = {}) => {
-    const username = Cypress.env('nofinance.username');
-    const password = Cypress.env('nofinance.password');
-    if (!username || !password) {
-        throw new Error('No-finance user credentials not configured in cypress/configs/docker.config.ts env: nofinance.username and nofinance.password required');
-    }
-    cy.setupLoginSession('nofinance-session', username, password, options);
-});
+Cypress.Commands.add('setupNoFinanceSession', (options = {}) =>
+    sessionFromEnv('nofinance-session', 'nofinance.username', 'nofinance.password', options),
+);
 
 /**
  * Sets up a cached session for a user WITH Finance + DeleteRecords but WITHOUT
@@ -119,14 +146,34 @@ Cypress.Commands.add('setupNoFinanceSession', (options = {}) => {
  * FundRaiserDelete.php correctly denies on the ManageFundraisers gate even when
  * the caller has passed the DeleteRecords gate.
  */
-Cypress.Commands.add('setupNoManageFundraisersSession', (options = {}) => {
-    const username = Cypress.env('nofundraiser.username');
-    const password = Cypress.env('nofundraiser.password');
-    if (!username || !password) {
-        throw new Error('No-ManageFundraisers user credentials not configured in cypress/configs/docker.config.ts env: nofundraiser.username and nofundraiser.password required');
-    }
-    cy.setupLoginSession('nofundraiser-session', username, password, options);
-});
+Cypress.Commands.add('setupNoManageFundraisersSession', (options = {}) =>
+    sessionFromEnv('nofundraiser-session', 'nofundraiser.username', 'nofundraiser.password', options),
+);
+
+/**
+ * Sets up a cached session for a Finance-only user (per_ID=904: grace.financeonly).
+ * This user has Finance=1 and is NOT an admin. Used to verify that Finance-role
+ * users (not just admins) can access fund CRUD, dashboard Financial Settings panel,
+ * and the Finance nav Admin submenu (Envelope Manager, Donation Funds).
+ */
+Cypress.Commands.add('setupFinanceOnlySession', (options = {}) =>
+    sessionFromEnv('finance-only-session', 'finance.only.username', 'finance.only.password', {
+        ...options,
+        validate: () => {
+            cy.request({ url: '/api/deposits', failOnStatusCode: false })
+                .its('status').should('eq', 200);
+        }
+    }),
+);
+
+/**
+ * Sets up a cached session for a ManageGroups-only user (per_ID=905: kyle.kioskonly).
+ * This user has ManageGroups=1 and is NOT an admin. Used to verify that ManageGroups-role
+ * users (not just admins) can access the Kiosk Manager page and API.
+ */
+Cypress.Commands.add('setupManageGroupsOnlySession', (options = {}) =>
+    sessionFromEnv('managegroups-only-session', 'managegroups.only.username', 'managegroups.only.password', options),
+);
 
 /**
  * cy.loginWithCredentials(username, password, sessionName, expectSuccess = true)
@@ -136,7 +183,7 @@ Cypress.Commands.add('setupNoManageFundraisersSession', (options = {}) => {
  */
 Cypress.Commands.add('loginWithCredentials', (username, password, sessionName = 'custom-session', expectSuccess = true) => {
     cy.session(sessionName, () => {
-        cy.visit('/login');
+        cy.visit('/session/begin');
         cy.get('input[name=User]').type(username);
         cy.get('input[name=Password]').type(password + '{enter}');
     }, {
@@ -160,44 +207,120 @@ Cypress.Commands.add("getByTestId", (testId) => {
     return cy.get(`[data-cy="${testId}"], [data-testid="${testId}"]`);
 });
 
-// Birthday calendar test commands
+/**
+ * Creates a person with a birthday through the person editor and yields the
+ * new person's numeric id.
+ *
+ * Two things this used to get wrong (#9788):
+ *  - It selected the birth month and day by the bare number ("5"), but
+ *    PersonEditor emits zero-padded option values ("01".."12" for the month,
+ *    "01".."31" for the day) whose labels are the month abbreviation ("May")
+ *    and the un-padded day ("5"). cy.select() matched neither value nor text.
+ *  - It clicked #PersonSaveButton, which the editor does not render; the save
+ *    control is <button type="submit" name="PersonSubmit">.
+ *
+ * Pairs with cy.deletePersonByName for create/delete round trips.
+ */
 Cypress.Commands.add('createPersonWithBirthday', (personData) => {
+    const padded = (value) => String(value).padStart(2, '0');
+
     cy.visit('/PersonEditor.php');
-    
-    cy.get("#FirstName").type(personData.name);
-    cy.get("#LastName").type("TestUser");
-    cy.get("#Gender").select("1");
-    
-    // Set birthday fields
+
+    cy.get('#FirstName').type(personData.name);
+    cy.get('#LastName').type(personData.lastName ?? 'TestUser');
+    cy.get('#Gender').select('1');
+    if (personData.email) {
+        cy.get('#Email').type(personData.email);
+    }
+
+    if (personData.createFamily) {
+        cy.get('#familyId').select('-1', { force: true });
+        cy.get('#FamilyRole').select('1', { force: true });
+    } else if (personData.familyId) {
+        cy.get('#familyId').select(String(personData.familyId), { force: true });
+        cy.get('#FamilyRole').select(String(personData.familyRole ?? 2), { force: true });
+    }
+
     if (personData.month > 0) {
-        cy.get("#BirthMonth").select(personData.month.toString());
+        cy.get('#BirthMonth').select(padded(personData.month));
     }
     if (personData.day > 0) {
-        cy.get("#BirthDay").select(personData.day.toString());
+        cy.get('#BirthDay').select(padded(personData.day));
     }
     if (personData.year) {
-        cy.get("#BirthYear").clear().type(personData.year.toString());
+        cy.get('#BirthYear').clear().type(String(personData.year));
     }
-    
-    cy.get("#Classification").select("1");
-    cy.get("#PersonSaveButton").click();
-    
-    // Wait for save to complete
-    cy.url().should("contain", "people/view/");
+
+    cy.get('#Classification').select('1');
+    cy.get("button[name='PersonSubmit']").click();
+
+    // PersonSubmit redirects to Person::getViewURIForId(), /people/view/{id}.
+    cy.url().should('match', /people\/view\/\d+/);
+
+    return cy.url().then((url) => Number(/\/people\/view\/(\d+)/.exec(url)[1]));
 });
 
+/**
+ * Stores a family's envelope number through the Envelope Manager as the admin, then signs out.
+ */
+Cypress.Commands.add('setFamilyEnvelope', (familyId, envelope) => {
+    cy.clearCookies();
+    cy.readEnv('admin.username').then((username) =>
+        cy.readEnv('admin.password').then((password) =>
+            cy.request({ method: 'POST', url: '/session/begin', form: true, body: { User: username, Password: password } }),
+        ),
+    );
+    cy.request('/finance/envelopes').then(({ body }) => {
+        const csrfToken = body.match(/name="csrf_token" value="([^"]+)"/)[1];
+        cy.request({
+            method: 'POST',
+            url: '/finance/envelopes',
+            form: true,
+            body: { csrf_token: csrfToken, action: 'save', [`envelopes[${familyId}]`]: String(envelope) },
+        });
+    });
+    cy.clearCookies();
+});
+
+/**
+ * Deletes the first person matching a global search on `name`.
+ *
+ * Two things this used to get wrong (#9780):
+ *  - It deleted through /api/persons/{id}, which is not a route. The /persons
+ *    group only serves collection endpoints (/latest, /updated, /birthday,
+ *    /search/{query}, ...); a single person is DELETE /api/person/{id}.
+ *  - It read the person id from `children[0].id`, which is a DOM slug such as
+ *    "person-name-1". The numeric id only appears in the child's `uri`
+ *    ("/people/view/22"), and the first result group is not necessarily the
+ *    Persons group — addresses, families and groups share the response.
+ *
+ * Both failures were silent: cy.apiRequest does not fail on status, so the
+ * 404 went unnoticed and the person stayed in the database.
+ */
 Cypress.Commands.add('deletePersonByName', (name) => {
     cy.apiRequest({
         method: 'GET',
-        url: '/api/search/' + name
+        url: `/api/search/${encodeURIComponent(name)}`,
     }).then((response) => {
-        if (response.body && response.body.length > 0) {
-            const personId = response.body[0].children[0].id;
-            cy.apiRequest({
-                method: 'DELETE',
-                url: `/api/persons/${personId}`
-            });
-        }
+        expect(response.status, `GET /api/search/${name}`).to.equal(200);
+
+        const personId = (response.body || [])
+            .flatMap((group) => group.children || [])
+            .map((child) => /\/people\/view\/(\d+)/.exec(child.uri || ''))
+            .filter((match) => match !== null)
+            .map((match) => Number(match[1]))[0];
+
+        expect(personId, `person id for "${name}"`).to.be.a('number');
+
+        cy.apiRequest({
+            method: 'DELETE',
+            url: `/api/person/${personId}`,
+        }).then((deleteResponse) => {
+            expect(
+                deleteResponse.status,
+                `DELETE /api/person/${personId} for "${name}"`,
+            ).to.equal(200);
+        });
     });
 });
 
@@ -393,7 +516,9 @@ Cypress.Commands.add('select2Clear', (selector) => {
     cy.tomSelectClear(selector);
 });
 Cypress.Commands.add('select2GetSelected', (selector) => {
-    cy.tomSelectGetSelected(selector);
+    // Must `return` so the alias yields the same subject as tomSelectGetSelected;
+    // without it Cypress yields undefined and .should() asserts on nothing.
+    return cy.tomSelectGetSelected(selector);
 });
 Cypress.Commands.add('select2HasTheme', (selector) => {
     cy.tomSelectIsInitialized(selector);
@@ -480,7 +605,7 @@ Cypress.Commands.add('waitForLocales', (timeout = 10000) => {
 });
 
 /**
- * Wait for a Notyf notification with specific text
+ * Wait for a toast notification with specific text
  * Ensures locales are loaded first (for i18next translations) and verifies notification content
  * @param {string} expectedText - The text to find in the notification
  * @param {object} options - Optional config { timeout: 5000 }
@@ -493,8 +618,53 @@ Cypress.Commands.add('waitForNotification', (expectedText, options = {}) => {
     cy.waitForLocales(timeout);
     
     // Wait for notification toast to appear and contain the expected text
-    cy.get('.notyf__toast', { timeout })
+    cy.get('#crm-toasts .toast', { timeout })
         .should('be.visible')
         .should('contain', expectedText);
+});
+
+/**
+ * Sets the locale-admin user's ui.locale preference to localeValue then establishes
+ * an authenticated browser session for that user.  Uses the dedicated locale-admin
+ * API key so no other user's session is affected.
+ *
+ * Intended for use in locale smoke tests only.  The localeValue must be the
+ * locale field from src/locale/locales.json (e.g. 'ar_EG', 'zh_CN', 'de_DE').
+ *
+ * @param {string} localeValue - The locale field value from locales.json
+ * @example cy.setupLocaleAdminSession('ar_EG')
+ */
+Cypress.Commands.add('setupLocaleAdminSession', (localeValue) => {
+    return cy.rememberTestEnv([
+        'locale.admin.id',
+        'locale.admin.api.key',
+        'locale.admin.username',
+        'locale.admin.password',
+    ]).then(() => {
+        const userId = Cypress.testEnv('locale.admin.id');
+        const apiKey = Cypress.testEnv('locale.admin.api.key');
+        const username = Cypress.testEnv('locale.admin.username');
+        const password = Cypress.testEnv('locale.admin.password');
+
+        if (!userId || !apiKey || !username || !password) {
+            throw new Error(
+                'Locale-admin credentials not configured. ' +
+                'Ensure locale.admin.id, locale.admin.api.key, locale.admin.username, ' +
+                'and locale.admin.password are set in cypress/configs/locale.config.ts env.',
+            );
+        }
+
+        // Set the user's locale preference via API (withCredentials:false avoids
+        // interfering with the browser session cookie that cy.session manages).
+        cy.makePrivateAPICall(apiKey, 'POST', `/api/user/${userId}/setting/ui.locale`, { value: localeValue }, 200);
+
+        // Establish (or restore from cache) the browser session for locale-admin.
+    // Known limitation: the cy.session key is static ('locale-admin-session'),
+    // so if the locale were ever read at login time rather than per-request
+    // (e.g. persisted in the session cookie), the cache could serve a stale
+    // locale. ChurchCRM resolves locale per-request from the DB preference,
+    // so this is safe for now.
+        cy.setupLoginSession('locale-admin-session', username, password);
+    });
 });
 

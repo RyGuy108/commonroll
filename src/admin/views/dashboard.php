@@ -1,10 +1,8 @@
 <?php
 
-use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\Service\AdminService;
 use ChurchCRM\Service\AppIntegrityService;
-use ChurchCRM\Service\TelemetryService;
 use ChurchCRM\Utils\InputUtils;
 use ChurchCRM\Utils\VersionUtils;
 
@@ -28,9 +26,6 @@ $hasOrphanedFiles = count($orphanedFiles) > 0;
 // Calculate overall health status
 $healthStatus = $integrityPassed && !$hasOrphanedFiles && !$adminService->hasCriticalWarnings() && !$hasURLError;
 
-// Telemetry consent prompt: show when level is 'none' and not yet asked for this version.
-$showTelemetryPrompt = !TelemetryService::isEnabled()
-    && SystemConfig::getValue('sTelemetryAskedVersion') !== VersionUtils::getInstalledVersion();
 ?>
 
 <!-- Load admin dashboard CSS -->
@@ -51,23 +46,23 @@ $showTelemetryPrompt = !TelemetryService::isEnabled()
                 </h4>
                 
                 <div class="card border-0 mb-3">
-                    <div class="card-body bg-white">
+                    <div class="card-body bg-surface">
                         <h6 class="text-danger mb-2"><strong><?= gettext('Error') ?>:</strong></h6>
-                        <p class="mb-0 text-dark"><strong><?= $urlError['message'] ?></strong></p>
+                        <p class="mb-0 text-body"><strong><?= $urlError['message'] ?></strong></p>
                     </div>
                 </div>
 
                 <div class="mb-3">
                     <h6 class="mb-2"><?= gettext('Current $URL[0] value') ?>:</h6>
-                    <div class="p-3 bg-dark rounded" style="font-family: 'Courier New', monospace; word-break: break-all;">
-                        <code class="text-warning" style="font-size: 1.1em;"><?= InputUtils::escapeHTML($urlError['url']) ?></code>
+                    <div class="p-3 bg-dark rounded admin-url-box">
+                        <code class="text-warning admin-code-lg"><?= InputUtils::escapeHTML($urlError['url']) ?></code>
                     </div>
                 </div>
 
                 <div class="card border-0 mb-3">
-                    <div class="card-body bg-white">
-                        <h6 class="text-dark mb-3"><strong><?= gettext('How to Fix') ?>:</strong></h6>
-                        <ol class="mb-2 ps-3 text-dark">
+                    <div class="card-body bg-surface">
+                        <h6 class="text-body mb-3"><strong><?= gettext('How to Fix') ?>:</strong></h6>
+                        <ol class="mb-2 ps-3 text-body">
                             <li class="mb-2"><?= gettext('Connect to your server via SSH, FTP, or your hosting control panel') ?></li>
                         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                             <li class="mb-2"><?= gettext('Find the line') ?>: <code>$URL[0] = '...';</code></li>
@@ -87,17 +82,17 @@ $showTelemetryPrompt = !TelemetryService::isEnabled()
                     <div class="card-header">
                         <h6 class="mb-0"><i class="fa-solid fa-circle-check me-2"></i><?= gettext('Valid Examples') ?>:</h6>
                     </div>
-                    <div class="card-body bg-white">
+                    <div class="card-body bg-surface">
                         <div class="mb-2">
                             <small class="text-body-secondary"><?= gettext('Local development') ?>:</small><br>
-                            <code class="text-success" style="font-size: 1em;">$URL[0] = 'http://localhost/';</code>
+                            <code class="text-success admin-code-inherit">$URL[0] = 'http://localhost/';</code>
                         </div>
                         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-                            <code class="text-success" style="font-size: 1em;">$URL[0] = 'https://www.yourdomain.com/churchcrm/';</code>
+                            <code class="text-success admin-code-inherit">$URL[0] = 'https://www.yourdomain.com/churchcrm/';</code>
                         </div>
                         <div>
                             <small class="text-body-secondary"><?= gettext('Custom port') ?>:</small><br>
-                            <code class="text-success" style="font-size: 1em;">$URL[0] = 'https://www.yourdomain.com:8080/app/';</code>
+                            <code class="text-success admin-code-inherit">$URL[0] = 'https://www.yourdomain.com:8080/app/';</code>
                         </div>
                     </div>
                 </div>
@@ -128,34 +123,61 @@ $showTelemetryPrompt = !TelemetryService::isEnabled()
     </div>
     <?php endif; ?>
 
-    <?php if ($showTelemetryPrompt): ?>
-    <!-- Telemetry consent card -->
-    <div class="card mb-4 border-info" id="telemetry-consent-card">
-        <div class="card-status-top bg-info"></div>
-        <div class="card-body">
-            <div class="d-flex align-items-start gap-3">
-                <div class="pt-1">
-                    <i class="fa-solid fa-chart-bar fs-2 text-info"></i>
-                </div>
-                <div class="flex-grow-1">
-                    <h5 class="mb-1"><?= gettext('Help improve ChurchCRM') ?></h5>
-                    <p class="text-secondary mb-2">
-                        <?= gettext('Share anonymous usage statistics with the ChurchCRM team so we know which features and languages to prioritise. No church names, member data, or personal information is ever sent.') ?>
-                    </p>
-                    <p class="text-secondary mb-3 small">
-                        <?= gettext('What we collect') ?>: <?= gettext('page routes, active locale, CRM version, PHP version, OS family, and a random installation ID. Nothing else. Data is stored in the EU.') ?>
-                    </p>
-                    <div class="d-flex gap-2 flex-wrap">
-                        <button type="button" class="btn btn-info js-telemetry-consent" data-level="full">
-                            <i class="fa-solid fa-check me-1"></i><?= gettext('Enable (full)') ?>
-                        </button>
-                        <button type="button" class="btn btn-ghost-info js-telemetry-consent" data-level="errors">
-                            <i class="fa-solid fa-circle-exclamation me-1"></i><?= gettext('Errors only') ?>
-                        </button>
-                        <button type="button" class="btn btn-ghost-secondary js-telemetry-consent" data-level="none">
-                            <?= gettext('No thanks') ?>
-                        </button>
-                    </div>
+    <?php if (!empty($timerJobsStale)): ?>
+    <!-- Scheduled tasks (timer jobs) have not run recently — issue #9724 -->
+    <div class="alert alert-warning" role="alert" id="timer-jobs-stale-warning">
+        <div class="d-flex align-items-start">
+            <div class="me-3">
+                <i class="fa-solid fa-clock-rotate-left fa-2x"></i>
+            </div>
+            <div class="flex-grow-1">
+                <h4 class="alert-heading mb-2"><?= gettext('Scheduled tasks are not running') ?></h4>
+                <p class="mb-2">
+                    <?php if (empty($timerJobsLastRun)): ?>
+                        <?= gettext('Background jobs (birthday emails and every plugin scheduled task) have never run on this installation.') ?>
+                    <?php else: ?>
+                        <?= sprintf(gettext('Background jobs (birthday emails and every plugin scheduled task) last ran on %s.'), InputUtils::escapeHTML($timerJobsLastRun)) ?>
+                    <?php endif; ?>
+                    <?= sprintf(gettext('Expected interval between runs (hours): %d.'), (int) $timerJobsStaleHours) ?>
+                </p>
+                <p class="mb-2">
+                    <?= gettext('Without a scheduler these jobs only run when somebody loads a page, so a quiet weekday sends no scheduled mail at all. Add a cron entry that runs the task runner hourly, as the same user your web server runs as') ?>:
+                </p>
+                <pre class="mb-2"><code id="timer-jobs-cron-command">0 * * * * <?= InputUtils::escapeHTML($timerJobsCronCommand ?? '') ?></code></pre>
+                <p class="mb-0 small text-muted">
+                    <?= sprintf(gettext('The page-load fallback keeps working meanwhile. Change how long ChurchCRM waits before showing this warning with the %1$s setting, or set it to 0 to hide it.'), '<a href="' . SystemURLs::getRootPath() . '/admin/settings#scheduledTasksSettings">' . gettext('Scheduled Tasks') . '</a>') ?>
+                </p>
+            </div>
+        </div>
+    </div>
+    <?php endif; ?>
+
+
+    <?php if (!empty($formerPortalAccounts)): ?>
+    <div class="alert alert-info" role="alert" id="former-portal-accounts-notice" data-csrf-token="<?= InputUtils::escapeAttribute($csrfToken) ?>">
+        <div class="d-flex align-items-start">
+            <div class="me-3">
+                <i class="fa-solid fa-right-to-bracket fa-2x"></i>
+            </div>
+            <div class="flex-grow-1">
+                <h4 class="alert-heading mb-2"><?= gettext('Member sign-in is off') ?></h4>
+                <p class="mb-2">
+                    <?= sprintf(gettext('People who used to sign in to the Member Portal: %d'), (int) $formerPortalAccounts) ?>.
+                    <?= gettext('Their old logins were removed by the upgrade. Turn on member sign-in so they can sign in with their own email.') ?>
+                </p>
+                <p class="mb-2" id="former-portal-accounts-email">
+                    <?= gettext('Member sign-in emails each person a code, so email (SMTP) must work before you turn it on.') ?>
+                    <?php if (empty($hasEmail)): ?>
+                        <a href="<?= SystemURLs::getRootPath() ?>/admin/email" id="former-portal-accounts-email-setup"><?= gettext('Set up email first.') ?></a>
+                    <?php endif; ?>
+                </p>
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="<?= SystemURLs::getRootPath() ?>/admin/member-portal#portal-signin" class="btn btn-primary" id="former-portal-accounts-turn-on">
+                        <?= gettext('Turn on member sign-in') ?>
+                    </a>
+                    <button type="button" class="btn btn-ghost-secondary js-dismiss-former-portal-accounts">
+                        <?= gettext('Dismiss') ?>
+                    </button>
                 </div>
             </div>
         </div>
@@ -177,7 +199,7 @@ $showTelemetryPrompt = !TelemetryService::isEnabled()
                 </div>
                 <div class="card-body p-0">
                     <!-- Progress bar -->
-                    <div class="progress" style="height: 4px; border-radius: 0;">
+                    <div class="progress admin-progress-thin">
                         <div class="progress-bar bg-success" role="progressbar"
                              style="width: <?= round(($completedSteps / $totalSteps) * 100) ?>%"
                              aria-valuenow="<?= round(($completedSteps / $totalSteps) * 100) ?>"
@@ -188,7 +210,7 @@ $showTelemetryPrompt = !TelemetryService::isEnabled()
                         <?php foreach ($setupChecklist as $step): ?>
                         <li class="list-group-item px-3 py-2">
                             <div class="d-flex align-items-center">
-                                <div class="me-3" style="width: 1.5rem; text-align: center; flex-shrink: 0;">
+                                <div class="me-3 admin-step-icon-box">
                                     <?php if ($step['done']): ?>
                                         <i class="fa-solid fa-circle-check text-success"></i>
                                     <?php else: ?>
@@ -196,7 +218,7 @@ $showTelemetryPrompt = !TelemetryService::isEnabled()
                                     <?php endif; ?>
                                 </div>
                                 <div class="flex-grow-1 <?= $step['done'] ? 'text-body-secondary' : '' ?>">
-                                    <span class="fw-semibold <?= $step['done'] ? '' : 'text-dark' ?>" style="font-size: 0.875rem;">
+                                    <span class="fw-semibold <?= $step['done'] ? '' : 'text-body' ?> fs-4">
                                         <?= $step['label'] ?>
                                     </span>
                                     <?php if (!$step['done']): ?>
@@ -269,7 +291,7 @@ $showTelemetryPrompt = !TelemetryService::isEnabled()
 
                         <!-- 3. Configure Email -->
                         <div class="col-md-6 col-lg-4 mb-3">
-                            <a href="<?= SystemURLs::getRootPath() ?>/v2/email/dashboard?settings=open" class="quick-start-card">
+                            <a href="<?= SystemURLs::getRootPath() ?>/admin/email" class="quick-start-card">
                                 <div class="quick-start-icon bg-info">
                                     <i class="fa-solid fa-envelope"></i>
                                 </div>
@@ -305,9 +327,10 @@ $showTelemetryPrompt = !TelemetryService::isEnabled()
                                 </div>
                             </a>
                         </div>
+
                     </div>
 
-                    <div class="alert alert-light border mb-0 py-2">
+                    <div class="border rounded px-3 py-2 text-secondary">
                         <small><i class="fa-solid fa-lightbulb text-warning"></i> <strong><?= gettext('Tip') ?>:</strong> <?= gettext('Complete these in any order to get ChurchCRM ready for your congregation.') ?></small>
                     </div>
                 </div>
@@ -410,6 +433,7 @@ $showTelemetryPrompt = !TelemetryService::isEnabled()
             </div>
 
 
+
             <!-- System Health Card -->
             <div class="card shadow-sm border-0 mb-4">
                 <div class="card-status-top <?= $healthStatus ? 'bg-success' : 'bg-warning' ?>"></div>
@@ -457,8 +481,10 @@ $showTelemetryPrompt = !TelemetryService::isEnabled()
     </div>
 </div>
 
+
 <!-- Load admin dashboard JavaScript -->
 <script src="<?= SystemURLs::assetVersioned('/skin/v2/admin-dashboard.min.js') ?>"></script>
 <script src="<?= SystemURLs::assetVersioned('/skin/js/importDemoData.js') ?>"></script>
+
 
 <?php include SystemURLs::getDocumentRoot() . '/Include/Footer.php'; ?>

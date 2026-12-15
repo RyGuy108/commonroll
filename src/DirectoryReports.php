@@ -3,13 +3,30 @@
 require_once __DIR__ . '/Include/Config.php';
 require_once __DIR__ . '/Include/PageInit.php';
 
+use ChurchCRM\Authentication\AuthenticationManager;
 use ChurchCRM\dto\SystemConfig;
+use ChurchCRM\dto\SystemURLs;
+use ChurchCRM\model\ChurchCRM\GroupQuery;
+use ChurchCRM\model\ChurchCRM\ListOptionQuery;
+use ChurchCRM\Service\ClassificationService;
+use ChurchCRM\Service\CustomFieldService;
+use ChurchCRM\Service\DirectoryReportPreferences;
+use ChurchCRM\Utils\InputUtils;
+use ChurchCRM\Utils\RedirectUtils;
 use ChurchCRM\view\PageHeader;
+
+// Last-used Directory Report Options for this user (issue #11465).
+$currentUser = AuthenticationManager::getCurrentUser();
+$directoryPrefs = new DirectoryReportPreferences();
+if (isset($_GET['resetDirectoryOptions'])) {
+    $directoryPrefs->clear($currentUser);
+    RedirectUtils::redirect(array_key_exists('cartdir', $_GET) ? 'DirectoryReports.php?cartdir=M' : 'DirectoryReports.php');
+}
 
 $sPageTitle = gettext('Directory reports');
 $sPageSubtitle = gettext('Generate directory listings and printed materials');
 $aBreadcrumbs = PageHeader::breadcrumbs([
-    [gettext('Data & Reports'), '/QueryList.php'],
+    [gettext('People Reports'), '/people/reports'],
     [gettext('Directory Reports')],
 ]);
 require_once __DIR__ . '/Include/Header.php';
@@ -17,45 +34,55 @@ require_once __DIR__ . '/Include/Header.php';
 ?>
 <div class="card">
   <div class="card-body">
-    <form method="POST" action="Reports/DirectoryReport.php">
+    <form method="POST" action="<?= InputUtils::escapeAttribute(SystemURLs::getRootPath() . '/people/reports/directory') ?>">
 <?php
 
-// Get classifications for the selects
-$sSQL = 'SELECT * FROM list_lst WHERE lst_ID = 1 ORDER BY lst_OptionSequence';
-$rsClassifications = RunQuery($sSQL);
+$classifications = ListOptionQuery::create()->filterById(1)->orderByOptionSequence()->find();
+$familyRoles = ListOptionQuery::create()->filterById(2)->orderByOptionSequence()->find();
+$groups = GroupQuery::create()->orderByName()->find();
+// Only the person custom fields this user may see are offered.
+$customFields = (new CustomFieldService())->getVisiblePersonFields();
 
-//Get Family Roles for the drop-down
-$sSQL = 'SELECT * FROM list_lst WHERE lst_ID = 2 ORDER BY lst_OptionSequence';
-$rsFamilyRoles = RunQuery($sSQL);
-
-// Get all the Groups
-$sSQL = 'SELECT * FROM group_grp ORDER BY grp_Name';
-$rsGroups = RunQuery($sSQL);
-
-// Get the list of custom person fields
-$sSQL = 'SELECT person_custom_master.* FROM person_custom_master ORDER BY custom_Order';
-$rsCustomFields = RunQuery($sSQL);
-$numCustomFields = mysqli_num_rows($rsCustomFields);
-
-$aDefaultClasses = explode(',', SystemConfig::getValue('sDirClassifications'));
-$aDirRoleHead = explode(',', SystemConfig::getValue('sDirRoleHead'));
-$aDirRoleSpouse = explode(',', SystemConfig::getValue('sDirRoleSpouse'));
+$savedOptions = $directoryPrefs->load($currentUser);
+$aDefaultClasses = $savedOptions !== null
+    ? $savedOptions['classifications']
+    : (new ClassificationService())->getDirectoryIds();
+$aSelectedGroups = $savedOptions['groups'] ?? [];
+$bExcludeInactiveChecked = $savedOptions !== null ? $savedOptions['excludeInactive'] : true;
+$aDirRoleHead = $savedOptions !== null
+    ? $savedOptions['headRoles']
+    : explode(',', SystemConfig::getValue('sDirRoleHead'));
+$aDirRoleSpouse = $savedOptions !== null
+    ? $savedOptions['spouseRoles']
+    : explode(',', SystemConfig::getValue('sDirRoleSpouse'));
 $aDirRoleChild = explode(',', SystemConfig::getValue('sDirRoleChild'));
+$savedShow = $savedOptions['show'] ?? null;
+$savedCustomOrders = $savedOptions !== null ? $savedOptions['customFieldOrders'] : null;
 
-// Get Field Security List Matrix
-$sSQL = 'SELECT * FROM list_lst WHERE lst_ID = 5 ORDER BY lst_OptionSequence';
-$rsSecurityGrp = RunQuery($sSQL);
+$showFieldMap = [
+    'bDirAddress' => 'address',
+    'bDirMailingAddress' => 'mailing',
+    'bDirWedding' => 'wedding',
+    'bDirBirthday' => 'birthday',
+    'bDirFamilyPhone' => 'familyPhone',
+    'bDirFamilyWork' => 'familyWork',
+    'bDirFamilyCell' => 'familyCell',
+    'bDirPersonalPhone' => 'personalPhone',
+    'bDirPersonalWork' => 'personalWork',
+    'bDirPersonalCell' => 'personalCell',
+    'bDirPersonalEmail' => 'personalEmail',
+    'bDirPersonalWorkEmail' => 'personalWorkEmail',
+    'bDirPhoto' => 'photo',
+];
 
-while ($aRow = mysqli_fetch_array($rsSecurityGrp)) {
-    extract($aRow);
-    $aSecurityType[$lst_OptionID] = $lst_OptionName;
-}
+$resetOptionsHref = SystemURLs::getRootPath() . '/DirectoryReports.php?resetDirectoryOptions=1'
+    . (array_key_exists('cartdir', $_GET) ? '&cartdir=M' : '');
 
 ?>
 <?php if (!array_key_exists('cartdir', $_GET)) : ?>
       <div class="mb-3">
         <div class="form-check">
-          <input class="form-check-input" type="checkbox" name="bExcludeInactive" value="1" id="bExcludeInactive" checked>
+          <input class="form-check-input" type="checkbox" name="bExcludeInactive" value="1" id="bExcludeInactive"<?= $bExcludeInactiveChecked ? ' checked' : '' ?>>
           <label class="form-check-label" for="bExcludeInactive"><?= gettext('Exclude Inactive Families') ?></label>
         </div>
       </div>
@@ -63,16 +90,11 @@ while ($aRow = mysqli_fetch_array($rsSecurityGrp)) {
       <div class="mb-3">
         <label class="form-label"><?= gettext('Select classifications to include') ?></label>
         <small class="text-secondary d-block mb-1"><?= gettext('Use Ctrl Key to select multiple') ?></small>
-        <select class="form-select" name="sDirClassifications[]" size="5" multiple>
-          <option value="0"><?= gettext('Unassigned') ?></option>
-          <?php while ($aRow = mysqli_fetch_array($rsClassifications)) {
-              extract($aRow);
-              echo '<option value="' . $lst_OptionID . '"';
-              if (in_array($lst_OptionID, $aDefaultClasses)) {
-                  echo ' selected';
-              }
-              echo '>' . gettext($lst_OptionName) . '</option>';
-          } ?>
+        <select class="form-select" name="sDirClassifications[]" size="5" multiple required>
+          <option value="0"<?= $savedOptions !== null && in_array(0, $aDefaultClasses, false) ? ' selected' : '' ?>><?= gettext('Unassigned') ?></option>
+          <?php foreach ($classifications as $classification) : ?>
+            <option value="<?= (int) $classification->getOptionId() ?>"<?= in_array($classification->getOptionId(), $aDefaultClasses) ? ' selected' : '' ?>><?= InputUtils::escapeHTML(gettext($classification->getOptionName())) ?></option>
+          <?php endforeach; ?>
         </select>
       </div>
 
@@ -80,10 +102,9 @@ while ($aRow = mysqli_fetch_array($rsSecurityGrp)) {
         <label class="form-label"><?= gettext('Group Membership') ?>:</label>
         <small class="text-secondary d-block mb-1"><?= gettext('Use Ctrl Key to select multiple') ?></small>
         <select class="form-select" name="GroupID[]" size="5" multiple>
-          <?php while ($aRow = mysqli_fetch_array($rsGroups)) {
-              extract($aRow);
-              echo '<option value="' . $grp_ID . '">' . $grp_Name . '</option>';
-          } ?>
+          <?php foreach ($groups as $group) : ?>
+            <option value="<?= (int) $group->getId() ?>"<?= in_array($group->getId(), $aSelectedGroups) ? ' selected' : '' ?>><?= InputUtils::escapeHTML($group->getName()) ?></option>
+          <?php endforeach; ?>
         </select>
       </div>
 <?php endif; ?>
@@ -92,14 +113,9 @@ while ($aRow = mysqli_fetch_array($rsSecurityGrp)) {
         <label class="form-label"><?= gettext('Which role is the head of household?') ?></label>
         <small class="text-secondary d-block mb-1"><?= gettext('Use Ctrl Key to select multiple') ?></small>
         <select class="form-select" name="sDirRoleHead[]" size="5" multiple>
-          <?php while ($aRow = mysqli_fetch_array($rsFamilyRoles)) {
-              extract($aRow);
-              echo '<option value="' . $lst_OptionID . '"';
-              if (in_array($lst_OptionID, $aDirRoleHead)) {
-                  echo ' selected';
-              }
-              echo '>' . gettext($lst_OptionName) . '</option>';
-          } ?>
+          <?php foreach ($familyRoles as $role) : ?>
+            <option value="<?= (int) $role->getOptionId() ?>"<?= in_array($role->getOptionId(), $aDirRoleHead) ? ' selected' : '' ?>><?= InputUtils::escapeHTML(gettext($role->getOptionName())) ?></option>
+          <?php endforeach; ?>
         </select>
       </div>
 
@@ -107,16 +123,9 @@ while ($aRow = mysqli_fetch_array($rsSecurityGrp)) {
         <label class="form-label"><?= gettext('Which role is the spouse?') ?></label>
         <small class="text-secondary d-block mb-1"><?= gettext('Use Ctrl Key to select multiple') ?></small>
         <select class="form-select" name="sDirRoleSpouse[]" size="5" multiple>
-          <?php
-          mysqli_data_seek($rsFamilyRoles, 0);
-          while ($aRow = mysqli_fetch_array($rsFamilyRoles)) {
-              extract($aRow);
-              echo '<option value="' . $lst_OptionID . '"';
-              if (in_array($lst_OptionID, $aDirRoleSpouse)) {
-                  echo ' selected';
-              }
-              echo '>' . gettext($lst_OptionName) . '</option>';
-          } ?>
+          <?php foreach ($familyRoles as $role) : ?>
+            <option value="<?= (int) $role->getOptionId() ?>"<?= in_array($role->getOptionId(), $aDirRoleSpouse) ? ' selected' : '' ?>><?= InputUtils::escapeHTML(gettext($role->getOptionName())) ?></option>
+          <?php endforeach; ?>
         </select>
       </div>
 
@@ -124,16 +133,9 @@ while ($aRow = mysqli_fetch_array($rsSecurityGrp)) {
         <label class="form-label"><?= gettext('Which role is a child?') ?></label>
         <small class="text-secondary d-block mb-1"><?= gettext('Use Ctrl Key to select multiple') ?></small>
         <select class="form-select" name="sDirRoleChild[]" size="5" multiple>
-          <?php
-          mysqli_data_seek($rsFamilyRoles, 0);
-          while ($aRow = mysqli_fetch_array($rsFamilyRoles)) {
-              extract($aRow);
-              echo '<option value="' . $lst_OptionID . '"';
-              if (in_array($lst_OptionID, $aDirRoleChild)) {
-                  echo ' selected';
-              }
-              echo '>' . gettext($lst_OptionName) . '</option>';
-          } ?>
+          <?php foreach ($familyRoles as $role) : ?>
+            <option value="<?= (int) $role->getOptionId() ?>"<?= in_array($role->getOptionId(), $aDirRoleChild) ? ' selected' : '' ?>><?= InputUtils::escapeHTML(gettext($role->getOptionName())) ?></option>
+          <?php endforeach; ?>
         </select>
       </div>
 
@@ -141,48 +143,68 @@ while ($aRow = mysqli_fetch_array($rsSecurityGrp)) {
         <label class="form-label"><?= gettext('Information to Include') ?>:</label>
         <div class="row row-cols-2 row-cols-md-3 g-1">
           <?php
+          // 'checked' is the default state of the option; 'indent' marks a sub-option
+          // of the entry above it. The options flow through a 2/3-column grid, so an
+          // indented entry reads as belonging to its neighbour rather than sitting
+          // underneath it.
           $checkFields = [
-              'bDirAddress'        => gettext('Address'),
-              'bDirWedding'        => gettext('Wedding Date'),
-              'bDirBirthday'       => gettext('Birthday'),
-              'bDirFamilyPhone'    => gettext('Family Home Phone'),
-              'bDirFamilyWork'     => gettext('Family Work Phone'),
-              'bDirFamilyCell'     => gettext('Family Cell Phone'),
-              'bDirFamilyEmail'    => gettext('Family Email'),
-              'bDirPersonalPhone'  => gettext('Personal Home Phone'),
-              'bDirPersonalWork'   => gettext('Personal Work Phone'),
-              'bDirPersonalCell'   => gettext('Personal Cell Phone'),
-              'bDirPersonalEmail'  => gettext('Personal Email'),
-              'bDirPersonalWorkEmail' => gettext('Personal Work/Other Email'),
-              'bDirPhoto'          => gettext('Photos'),
+              'bDirAddress'        => ['label' => gettext('Primary Address'), 'checked' => true],
+              'bDirMailingAddress' => ['label' => gettext('Mailing Address if Different'), 'checked' => false, 'indent' => true],
+              'bDirWedding'        => ['label' => gettext('Wedding Date'), 'checked' => true],
+              'bDirBirthday'       => ['label' => gettext('Birthday'), 'checked' => true],
+              'bDirFamilyPhone'    => ['label' => gettext('Family Home Phone'), 'checked' => true],
+              'bDirFamilyWork'     => ['label' => gettext('Family Work Phone'), 'checked' => true],
+              'bDirFamilyCell'     => ['label' => gettext('Family Cell Phone'), 'checked' => true],
+              'bDirPersonalPhone'  => ['label' => gettext('Personal Home Phone'), 'checked' => true],
+              'bDirPersonalWork'   => ['label' => gettext('Personal Work Phone'), 'checked' => true],
+              'bDirPersonalCell'   => ['label' => gettext('Personal Cell Phone'), 'checked' => true],
+              'bDirPersonalEmail'  => ['label' => gettext('Personal Email'), 'checked' => true],
+              'bDirPersonalWorkEmail' => ['label' => gettext('Personal Work/Other Email'), 'checked' => true],
+              'bDirPhoto'          => ['label' => gettext('Photos'), 'checked' => true],
           ];
-          foreach ($checkFields as $name => $label) : ?>
+          foreach ($checkFields as $name => $field) :
+              $showKey = $showFieldMap[$name];
+              $isChecked = $savedShow !== null ? !empty($savedShow[$showKey]) : $field['checked'];
+              ?>
             <div class="col">
-              <div class="form-check">
-                <input class="form-check-input" type="checkbox" name="<?= $name ?>" value="1" id="<?= $name ?>" checked>
-                <label class="form-check-label" for="<?= $name ?>"><?= $label ?></label>
+              <div class="form-check<?= !empty($field['indent']) ? ' ms-4' : '' ?>">
+                <input class="form-check-input" type="checkbox" name="<?= $name ?>" value="1" id="<?= $name ?>" <?= $isChecked ? 'checked' : '' ?>>
+                <label class="form-check-label" for="<?= $name ?>"><?= $field['label'] ?></label>
               </div>
             </div>
-          <?php endforeach;
-          if ($numCustomFields > 0) {
-              while ($rowCustomField = mysqli_fetch_array($rsCustomFields, MYSQLI_ASSOC)) {
-                  if (($aSecurityType[$rowCustomField['custom_FieldSec']] == 'bAll') || ($_SESSION[$aSecurityType[$rowCustomField['custom_FieldSec']]])) {
-                      $customName = 'bCustom' . $rowCustomField['custom_Order']; ?>
-                <div class="col">
-                  <div class="form-check">
-                    <input class="form-check-input" type="checkbox" name="<?= $customName ?>" value="1" id="<?= $customName ?>" checked>
-                    <label class="form-check-label" for="<?= $customName ?>"><?= $rowCustomField['custom_Name'] ?></label>
-                  </div>
-                </div>
-              <?php }
-              }
-          } ?>
+          <?php endforeach; ?>
+          <?php foreach ($customFields as $customField) :
+              $customOrder = (int) $customField->getOrder();
+              $customName = 'bCustom' . $customOrder;
+              $customChecked = $savedCustomOrders === null || in_array($customOrder, $savedCustomOrders, true);
+              ?>
+            <div class="col">
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="<?= $customName ?>" value="1" id="<?= $customName ?>"<?= $customChecked ? ' checked' : '' ?>>
+                <label class="form-check-label" for="<?= $customName ?>"><?= InputUtils::escapeHTML($customField->getName()) ?></label>
+              </div>
+            </div>
+          <?php endforeach; ?>
+        </div>
+      </div>
+
+      <div class="mb-3">
+        <label class="form-label"><?= gettext('Page Layout') ?>:</label>
+        <div class="form-check">
+          <input class="form-check-input" type="radio" name="sDirLayout" value="pages" id="sDirLayoutPages" checked>
+          <label class="form-check-label" for="sDirLayoutPages"><?= gettext('Single Pages') ?></label>
+          <div class="form-text"><?= gettext('One directory page per sheet, portrait.') ?></div>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="radio" name="sDirLayout" value="booklet" id="sDirLayoutBooklet">
+          <label class="form-check-label" for="sDirLayoutBooklet"><?= gettext('Folded Booklet') ?></label>
+          <div class="form-text"><?= gettext('Two half-size pages side by side on each landscape sheet, in booklet order. Print double-sided with "flip on short edge", then fold the stack in half. Columns are counted per half page.') ?></div>
         </div>
       </div>
 
       <div class="row g-3 mb-3">
         <div class="col-md-4">
-          <label class="form-label"><?= gettext('Number of Columns') ?>:</label>
+          <label class="form-label"><?= gettext('Columns per Page') ?>:</label>
           <div class="d-flex gap-3">
             <?php foreach ([1 => '1 col', 2 => '2 cols', 3 => '3 cols'] as $val => $label) : ?>
               <div class="form-check">
@@ -255,10 +277,32 @@ while ($aRow = mysqli_fetch_array($rsSecurityGrp)) {
 
       <div class="d-flex gap-2 mt-3">
         <input type="submit" class="btn btn-primary" name="Submit" value="<?= gettext('Create Directory') ?>">
-        <input type="button" class="btn btn-secondary" name="Cancel" value="<?= gettext('Cancel') ?>" onclick="javascript:document.location='v2/dashboard';">
+        <a class="btn btn-outline-secondary" id="resetDirectoryOptions" href="<?= InputUtils::escapeAttribute($resetOptionsHref) ?>"><?= gettext('Reset Options') ?></a>
+        <a class="btn btn-secondary" href="<?= InputUtils::escapeAttribute(SystemURLs::getRootPath() . '/people/dashboard') ?>"><?= gettext('Cancel') ?></a>
       </div>
     </form>
   </div>
 </div>
+<script nonce="<?= SystemURLs::getCSPNonce() ?>">
+  // "Mailing Address if Different" prints beneath the primary address, so it only
+  // means something while "Primary Address" is on. Keep the two in step: turning
+  // the primary address off disables and clears the sub-option instead of
+  // silently ignoring it when the report is built.
+  (function () {
+    var primary = document.getElementById("bDirAddress");
+    var mailing = document.getElementById("bDirMailingAddress");
+    if (!primary || !mailing) {
+      return;
+    }
+    var sync = function () {
+      mailing.disabled = !primary.checked;
+      if (!primary.checked) {
+        mailing.checked = false;
+      }
+    };
+    primary.addEventListener("change", sync);
+    sync();
+  })();
+</script>
 <?php
 require_once __DIR__ . '/Include/Footer.php';

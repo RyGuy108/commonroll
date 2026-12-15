@@ -99,8 +99,12 @@ window.CRM.VerifyThenLoadAPIContent = (url) => {
   const showError = (msg) => {
     if (window.CRM && typeof window.CRM.notify === "function") {
       window.CRM.notify(msg, { type: "danger", delay: 6000 });
-    } else if (typeof alert === "function") {
-      alert(msg);
+    } else {
+      const notice = document.createElement("div");
+      notice.className = "alert alert-danger";
+      notice.setAttribute("role", "alert");
+      notice.textContent = msg;
+      (document.getElementById("main-content") || document.body).prepend(notice);
     }
   };
 
@@ -269,13 +273,6 @@ window.CRM.groups = {
     };
 
     wrapper.addEventListener("hidden.bs.modal", cleanup, { once: true });
-
-    // Fallback timeout: ensure cleanup happens if hidden.bs.modal doesn't fire
-    setTimeout(() => {
-      if (wrapper.parentNode) {
-        cleanup();
-      }
-    }, 2000);
 
     const confirmBtn = wrapper.querySelector("#crm-gs-confirm");
     const roleWrapper = wrapper.querySelector("#crm-gs-role-wrapper");
@@ -469,22 +466,9 @@ window.CRM.groups = {
       path: "groups/" + GroupID + "/removeperson/" + PersonID,
     }),
   addGroup: (callbackM) => {
-    bootbox.prompt({
-      title: i18next.t("Add A Group Name"),
-      value: i18next.t("Default Name Group"),
-      onEscape: true,
-      closeButton: true,
-      buttons: {
-        confirm: {
-          label: i18next.t("Yes"),
-          className: "btn-success",
-        },
-        cancel: {
-          label: i18next.t("No"),
-          className: "btn-danger",
-        },
-      },
-      callback: (result) => {
+    window.CRM.promptAction(
+      i18next.t("Add A Group Name"),
+      (result) => {
         if (!result) {
           return;
         }
@@ -501,7 +485,8 @@ window.CRM.groups = {
           }
         });
       },
-    });
+      { value: i18next.t("Default Name Group") },
+    );
   },
 };
 
@@ -514,8 +499,8 @@ window.CRM.system = {
     });
   },
   handlejQAJAXError: (jqXHR, textStatus, errorThrown, suppressErrorDialog) => {
-    if (jqXHR.status === 401) {
-      window.location = window.CRM.root + "/session/begin?location=" + window.location.pathname;
+    if (jqXHR.status === 401 && !window.CRM.keepPageOnSignOut) {
+      window.location = window.CRM.root + "/session/begin";
     }
     if (textStatus === "abort" || suppressErrorDialog) {
       return;
@@ -541,6 +526,8 @@ window.CRM.dashboard = {
    * Load event counters once on page load (birthdays, anniversaries, events today)
    */
   loadEventCounters: () => {
+    const birthdays = document.getElementById("BirthdateNumber");
+    if (!birthdays) return; // Calendar menu not present for this user (Events module off)
     // Pass the browser's local date so the counter matches the calendar's "today" cell.
     // FullCalendar highlights today using the browser local date, not the server timezone.
     const today = new Date().toLocaleDateString("en-CA"); // yields YYYY-MM-DD
@@ -549,7 +536,7 @@ window.CRM.dashboard = {
       path: "calendar/events-counters?date=" + today,
       suppressErrorDialog: true,
     }).done((data) => {
-      document.getElementById("BirthdateNumber").innerText = data.Birthdays;
+      birthdays.innerText = data.Birthdays;
       document.getElementById("AnniversaryNumber").innerText = data.Anniversaries;
       document.getElementById("EventsNumber").innerText = data.Events;
     });
@@ -572,248 +559,449 @@ window.CRM.dashboard = {
   },
 
   /**
+   * Show the number of self-registrations awaiting review on the People menu badge
+   * and on the home dashboard card.
+   */
+  loadSelfRegisterPendingCount: () => {
+    const badge = document.getElementById("selfRegisterPending");
+    const alert = document.getElementById("selfRegisterDashboardCard");
+    if (!badge && !alert) return;
+    window.CRM.APIRequest({
+      method: "GET",
+      path: "persons/self-register/count",
+      suppressErrorDialog: true,
+    }).done((data) => {
+      if (badge) {
+        badge.innerText = data.count;
+        badge.classList.toggle("d-none", !data.count);
+      }
+      if (alert) {
+        document.getElementById("selfRegisterDashboardCount").innerText = data.count;
+      }
+    });
+  },
+
+  /**
    * Load active fundraiser count once on page load for menu badge.
    * Replaces session-cached count, ensuring always fresh data.
    */
+  /**
+   * Topic count for the Support menu, and the topic cards on the feedback page.
+   * Any signed-in staff user. Hidden when the count is zero.
+   */
+  loadCommunityFeedback: () => {
+    const badge = document.getElementById("communityFeedbackCount");
+    const list = document.getElementById("communityFeedbackList");
+    if (!badge && !list) return;
+    window.CRM.APIRequest({
+      method: "GET",
+      path: "community-feedback",
+      suppressErrorDialog: true,
+    })
+      .done((data) => {
+        const items = Array.isArray(data.items) ? data.items : [];
+        const count = Number(data.count) || items.length;
+        if (badge) {
+          badge.innerText = String(count);
+          badge.classList.toggle("d-none", count === 0);
+        }
+        if (list) {
+          window.CRM.dashboard.renderCommunityFeedback(list, items);
+        }
+      })
+      .fail(() => {
+        if (list) {
+          window.CRM.dashboard.renderCommunityFeedback(list, []);
+        }
+      });
+  },
+
+  renderCommunityFeedback: (list, items) => {
+    list.replaceChildren();
+    if (items.length === 0) {
+      const col = document.createElement("div");
+      col.className = "col-12";
+      const card = document.createElement("div");
+      card.className = "card";
+      const body = document.createElement("div");
+      body.className = "card-body";
+      const empty = document.createElement("p");
+      empty.textContent = list.dataset.empty || "";
+      const link = document.createElement("a");
+      link.className = "btn btn-outline-primary";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.href = list.dataset.discussionsUrl || "https://github.com/ChurchCRM/CRM/discussions";
+      link.textContent = list.dataset.viewAll || "";
+      body.append(empty, link);
+      card.append(body);
+      col.append(card);
+      list.append(col);
+      return;
+    }
+
+    items.forEach((item) => {
+      const col = document.createElement("div");
+      col.className = "col-12";
+      const card = document.createElement("div");
+      card.className = "card h-100";
+      const body = document.createElement("div");
+      body.className = "card-body d-flex flex-column";
+      if (item.category) {
+        const badge = document.createElement("span");
+        badge.className = "badge bg-primary align-self-start mb-2";
+        badge.textContent = item.category;
+        body.append(badge);
+      }
+      const title = document.createElement("h3");
+      title.className = "card-title";
+      title.textContent = item.title || "";
+      const summary = document.createElement("p");
+      summary.className = "text-body-secondary flex-fill";
+      summary.textContent = item.summary || "";
+      const link = document.createElement("a");
+      link.className = "btn btn-primary mt-auto";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.href = item.discussionUrl || "#";
+      link.textContent = list.dataset.voteLabel || "";
+      body.append(title, summary, link);
+      card.append(body);
+      col.append(card);
+      list.append(col);
+    });
+  },
+
   loadFundraiserCount: () => {
+    const el = document.getElementById("activeFundraisers");
+    if (!el) return; // Fundraiser menu badge not present for this user (feature disabled or no permission)
     window.CRM.APIRequest({
       method: "GET",
       path: "fundraisers/active-count",
       suppressErrorDialog: true,
     }).done((data) => {
-      const el = document.getElementById("activeFundraisers");
-      if (el) el.innerText = data.count;
+      el.innerText = data.count;
     });
   },
 };
 
-/**
- * Render a standard person action dropdown menu.
- * Standard order: View → Edit → [divider] → Cart → [divider] → Delete
- * @param {number} personId
- * @param {string} personName - Used in delete confirmation
- * @param {Object} [options]
- * @param {boolean} [options.inCart=false] - Whether person is already in cart
- * @returns {string} HTML string
- */
-window.CRM.renderPersonActionMenu = (personId, personName, options) => {
-  options = options || {};
-  const inCart = options.inCart || false;
-  const familyId = options.familyId || null;
-  const root = window.CRM.root;
-  // GHSA-hm7v-jrhm-fmfx: use escapeAttribute (encodes quotes) for data-* attribute context
-  const escapedName = window.CRM.escapeAttribute(personName || "");
-  const familyItem = familyId
-    ? '<a class="dropdown-item" href="' +
-      root +
-      "/people/family/" +
-      familyId +
+// ─────────────────────────────────────────────────────────────────────────────
+// Row action menus.
+//
+// `buildActionMenu()` owns the dropdown scaffold and all escaping; the three
+// entity renderers below only describe their item lists. Wrapped in an IIFE so
+// the shared cart-item helper stays private to this block.
+// `.agents/skills/churchcrm/table-action-menu.md` documents the markup emitted here.
+// ─────────────────────────────────────────────────────────────────────────────
+(function setupActionMenuBuilders() {
+  /**
+   * One entry in the item list `window.CRM.buildActionMenu()` accepts.
+   *
+   * @typedef {Object} CRMActionMenuItem
+   * @property {"link"|"button"|"divider"} type
+   * @property {string} [href] - `link` only.
+   * @property {string} [icon] - Font Awesome classes, e.g. "fa-solid fa-eye"; `me-2` is appended.
+   * @property {string} [label] - Visible text.
+   * @property {string} [className] - Extra classes appended to `dropdown-item`.
+   * @property {boolean} [danger] - Prefixes `text-danger`; use for destructive items.
+   * @property {string} [labelClass] - Wraps the label in a `<span>` carrying this class.
+   * @property {Object} [data] - `data-*` attributes, keyed without the `data-` prefix.
+   * @property {boolean} [classBeforeType] - `button` only; emit `class=` before `type=`.
+   * @property {string} [disabledReason] - Greys the item out (`aria-disabled`) with this text as its title.
+   */
+
+  /**
+   * Build the canonical Tabler row-action dropdown.
+   *
+   * This is the single place the scaffold is written: the wrapper, the
+   * `btn-ghost-secondary` trigger (including `data-bs-display="static"`, which is
+   * load-bearing — without it the menu is clipped inside a scrolling table
+   * container, see #9373), the `fa-ellipsis-vertical` icon and the
+   * `dropdown-menu dropdown-menu-end` container.
+   *
+   * It is also the single place menu content is escaped: everything landing in an
+   * attribute (`href`, classes, every `data-*` value) goes through
+   * `window.CRM.escapeAttribute()`, and every label goes through
+   * `window.CRM.escapeHtml()`. Callers pass raw strings and must not pre-escape.
+   *
+   * @param {Array<CRMActionMenuItem|null|false|undefined>} items - Falsy entries are
+   *   skipped, so callers can write `condition && item` inline.
+   * @param {Object} [opts]
+   * @param {string} [opts.wrapperClass="dropdown"]
+   * @param {string} [opts.menuClass="dropdown-menu dropdown-menu-end"]
+   * @returns {string} HTML string
+   */
+  window.CRM.buildActionMenu = (items, opts) => {
+    const options = opts || {};
+    const escapeAttribute = window.CRM.escapeAttribute;
+    const escapeHtml = window.CRM.escapeHtml;
+
+    // ` data-foo="a" data-bar="b"` — the one place data-* values are escaped.
+    // GHSA-hm7v-jrhm-fmfx: escapeAttribute (encodes quotes) for data-* attribute context.
+    const dataAttributes = (data) =>
+      data
+        ? Object.keys(data)
+            .map((key) => " data-" + key + '="' + escapeAttribute(data[key]) + '"')
+            .join("")
+        : "";
+
+    const classAttribute = (item) => {
+      const extra = ((item.danger ? "text-danger " : "") + (item.className || "")).trim();
+      return 'class="dropdown-item' + (extra ? " " + escapeAttribute(extra) : "") + '"';
+    };
+
+    const disabledAttributes = (item) =>
+      item.disabledReason ? ' aria-disabled="true" title="' + escapeAttribute(item.disabledReason) + '"' : "";
+
+    const itemBody = (item) => {
+      const icon = item.icon ? '<i class="' + escapeAttribute(item.icon) + ' me-2"></i>' : "";
+      const label = escapeHtml(item.label || "");
+      return (
+        icon + (item.labelClass ? '<span class="' + escapeAttribute(item.labelClass) + '">' + label + "</span>" : label)
+      );
+    };
+
+    const renderItem = (item) => {
+      if (!item) {
+        return "";
+      }
+      if (item.type === "divider") {
+        return '<div class="dropdown-divider"></div>';
+      }
+      if (item.type === "link") {
+        return (
+          "<a " +
+          classAttribute(item) +
+          ' href="' +
+          escapeAttribute(item.href || "") +
+          '"' +
+          dataAttributes(item.data) +
+          disabledAttributes(item) +
+          ">" +
+          itemBody(item) +
+          "</a>"
+        );
+      }
+      // classBeforeType keeps the cart button's historical attribute order, so the
+      // markup is unchanged from the hand-written renderers this replaced.
+      const leading = item.classBeforeType
+        ? classAttribute(item) + ' type="button"'
+        : 'type="button" ' + classAttribute(item);
+      return (
+        "<button " + leading + dataAttributes(item.data) + disabledAttributes(item) + ">" + itemBody(item) + "</button>"
+      );
+    };
+
+    return (
+      '<div class="' +
+      escapeAttribute(options.wrapperClass || "dropdown") +
       '">' +
-      '<i class="fa-solid fa-users me-2"></i>' +
-      i18next.t("View Family") +
-      "</a>"
-    : "";
-  return (
-    '<div class="dropdown">' +
-    '<button class="btn btn-sm btn-ghost-secondary" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">' +
-    '<i class="fa-solid fa-ellipsis-vertical"></i>' +
-    "</button>" +
-    '<div class="dropdown-menu dropdown-menu-end">' +
-    '<a class="dropdown-item" href="' +
-    root +
-    "/people/view/" +
-    personId +
-    '">' +
-    '<i class="fa-solid fa-eye me-2"></i>' +
-    i18next.t("View") +
-    "</a>" +
-    (window.CRM.permissions && window.CRM.permissions.editRecords
-      ? '<a class="dropdown-item" href="' +
-        root +
-        "/PersonEditor.php?PersonID=" +
-        personId +
-        '">' +
-        '<i class="fa-solid fa-pencil me-2"></i>' +
-        i18next.t("Edit") +
-        "</a>"
-      : "") +
-    familyItem +
-    '<div class="dropdown-divider"></div>' +
-    '<button class="dropdown-item ' +
-    (inCart ? "RemoveFromCart text-danger" : "AddToCart") +
-    '" type="button"' +
-    ' data-cart-id="' +
-    personId +
-    '" data-cart-type="person"' +
-    ' data-label-add="' +
-    i18next.t("Add to Cart") +
-    '" data-label-remove="' +
-    i18next.t("Remove from Cart") +
-    '">' +
-    '<i class="' +
-    (inCart ? "fa-solid fa-box-open" : "fa-solid fa-cart-shopping") +
-    ' me-2"></i>' +
-    '<span class="cart-label">' +
-    (inCart ? i18next.t("Remove from Cart") : i18next.t("Add to Cart")) +
-    "</span>" +
-    "</button>" +
-    '<div class="dropdown-divider"></div>' +
-    '<button type="button" class="dropdown-item text-danger delete-person"' +
-    ' data-person_id="' +
-    personId +
-    '" data-person_name="' +
-    escapedName +
-    '">' +
-    '<i class="fa-solid fa-trash me-2"></i>' +
-    i18next.t("Delete") +
-    "</button>" +
-    "</div></div>"
-  );
-};
-
-/**
- * Render a standard family action dropdown menu.
- * Standard order: View → Edit → [divider] → Cart → [divider] → Delete
- * @param {number} familyId
- * @param {string} familyName - Used in delete confirmation (unused currently but kept for parity)
- * @param {Object} [options]
- * @param {boolean} [options.inCart=false] - Whether family is already in cart
- * @returns {string} HTML string
- */
-window.CRM.renderFamilyActionMenu = (familyId, _familyName, options) => {
-  options = options || {};
-  const inCart = options.inCart || false;
-  const root = window.CRM.root;
-  return (
-    '<div class="dropdown">' +
-    '<button class="btn btn-sm btn-ghost-secondary" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">' +
-    '<i class="fa-solid fa-ellipsis-vertical"></i>' +
-    "</button>" +
-    '<div class="dropdown-menu dropdown-menu-end">' +
-    '<a class="dropdown-item" href="' +
-    root +
-    "/people/family/" +
-    familyId +
-    '">' +
-    '<i class="fa-solid fa-eye me-2"></i>' +
-    i18next.t("View") +
-    "</a>" +
-    (window.CRM.permissions && window.CRM.permissions.editRecords
-      ? '<a class="dropdown-item" href="' +
-        root +
-        "/FamilyEditor.php?FamilyID=" +
-        familyId +
-        '">' +
-        '<i class="fa-solid fa-pencil me-2"></i>' +
-        i18next.t("Edit") +
-        "</a>"
-      : "") +
-    '<div class="dropdown-divider"></div>' +
-    '<button class="dropdown-item ' +
-    (inCart ? "RemoveFromCart text-danger" : "AddToCart") +
-    '" type="button"' +
-    ' data-cart-id="' +
-    familyId +
-    '" data-cart-type="family"' +
-    ' data-label-add="' +
-    i18next.t("Add to Cart") +
-    '" data-label-remove="' +
-    i18next.t("Remove from Cart") +
-    '">' +
-    '<i class="' +
-    (inCart ? "fa-solid fa-box-open" : "fa-solid fa-cart-shopping") +
-    ' me-2"></i>' +
-    '<span class="cart-label">' +
-    (inCart ? i18next.t("Remove from Cart") : i18next.t("Add to Cart")) +
-    "</span>" +
-    "</button>" +
-    '<div class="dropdown-divider"></div>' +
-    '<button type="button" class="dropdown-item text-danger delete-family"' +
-    ' data-family_id="' +
-    familyId +
-    '">' +
-    '<i class="fa-solid fa-trash me-2"></i>' +
-    i18next.t("Delete") +
-    "</button>" +
-    "</div></div>"
-  );
-};
-
-/**
- * Render a standard event action dropdown menu.
- * Standard order: View → Edit → Check-in → [divider] → Activate/Deactivate → [divider] → Delete
- *
- * @param {number} eventId
- * @param {string} eventTitle - Used in delete confirmation
- * @param {Object} [options]
- * @param {boolean} [options.inactive=false] - Current event status (controls Activate vs Deactivate)
- * @returns {string} HTML string
- */
-window.CRM.renderEventActionMenu = (eventId, eventTitle, options) => {
-  options = options || {};
-  const inactive = options.inactive || false;
-  const root = window.CRM.root;
-  const escapedTitle = window.CRM.escapeHtml(eventTitle || "");
-
-  const statusButton = inactive
-    ? '<button type="button" class="dropdown-item activate-event" data-event_id="' +
-      eventId +
+      '<button class="btn btn-sm btn-ghost-secondary" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">' +
+      '<i class="fa-solid fa-ellipsis-vertical"></i>' +
+      "</button>" +
+      '<div class="' +
+      escapeAttribute(options.menuClass || "dropdown-menu dropdown-menu-end") +
       '">' +
-      '<i class="fa-solid fa-circle-check me-2"></i>' +
-      i18next.t("Activate") +
-      "</button>"
-    : '<button type="button" class="dropdown-item deactivate-event" data-event_id="' +
-      eventId +
-      '">' +
-      '<i class="fa-solid fa-circle-xmark me-2"></i>' +
-      i18next.t("Deactivate") +
-      "</button>";
+      items.map(renderItem).join("") +
+      "</div></div>"
+    );
+  };
 
-  return (
-    '<div class="dropdown">' +
-    '<button class="btn btn-sm btn-ghost-secondary" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">' +
-    '<i class="fa-solid fa-ellipsis-vertical"></i>' +
-    "</button>" +
-    '<div class="dropdown-menu dropdown-menu-end">' +
-    '<a class="dropdown-item" href="' +
-    root +
-    "/event/view/" +
-    eventId +
-    '">' +
-    '<i class="fa-solid fa-eye me-2"></i>' +
-    i18next.t("View") +
-    "</a>" +
-    '<a class="dropdown-item" href="' +
-    root +
-    "/event/editor/" +
-    eventId +
-    '">' +
-    '<i class="fa-solid fa-pencil me-2"></i>' +
-    i18next.t("Edit") +
-    "</a>" +
-    '<a class="dropdown-item" href="' +
-    root +
-    "/event/checkin/" +
-    eventId +
-    '">' +
-    '<i class="fa-solid fa-clipboard-check me-2"></i>' +
-    i18next.t("Check-in") +
-    "</a>" +
-    '<div class="dropdown-divider"></div>' +
-    statusButton +
-    '<div class="dropdown-divider"></div>' +
-    '<button type="button" class="dropdown-item text-danger delete-event"' +
-    ' data-event_id="' +
-    eventId +
-    '" data-event_title="' +
-    escapedTitle +
-    '">' +
-    '<i class="fa-solid fa-trash me-2"></i>' +
-    i18next.t("Delete") +
-    "</button>" +
-    "</div></div>"
-  );
-};
+  /**
+   * The Add/Remove-from-Cart item the person and family menus share verbatim.
+   * cart.js's delegated `.AddToCart` / `.RemoveFromCart` handlers and its
+   * `updateButtonState()` depend on this exact class / data / `.cart-label` shape.
+   *
+   * @param {number} id
+   * @param {"person"|"family"} cartType
+   * @param {boolean} inCart
+   * @returns {CRMActionMenuItem}
+   */
+  const cartItem = (id, cartType, inCart) => ({
+    type: "button",
+    classBeforeType: true,
+    className: inCart ? "RemoveFromCart text-danger" : "AddToCart",
+    icon: inCart ? "fa-solid fa-box-open" : "fa-solid fa-cart-shopping",
+    label: inCart ? i18next.t("Remove from Cart") : i18next.t("Add to Cart"),
+    labelClass: "cart-label",
+    data: {
+      "cart-id": id,
+      "cart-type": cartType,
+      "label-add": i18next.t("Add to Cart"),
+      "label-remove": i18next.t("Remove from Cart"),
+    },
+  });
+
+  const canEditRecords = () => Boolean(window.CRM.permissions?.editRecords);
+
+  /**
+   * Render a standard person action dropdown menu.
+   * Standard order: View → Edit → [View Family] → [divider] → Cart → [divider → extra items] → [divider → Delete]
+   * @param {number} personId
+   * @param {string} personName - Used in delete confirmation
+   * @param {Object} [options]
+   * @param {boolean} [options.inCart=false] - Whether person is already in cart
+   * @param {number} [options.familyId] - When set, adds a "View Family" item after Edit
+   * @param {CRMActionMenuItem[]} [options.extraItems] - Page-specific items added after Cart
+   * @param {boolean} [options.omitDelete=false] - Leave out Delete, for lists that manage a relationship rather than the person
+   * @returns {string} HTML string
+   */
+  window.CRM.renderPersonActionMenu = (personId, personName, options) => {
+    options = options || {};
+    const root = window.CRM.root;
+    return window.CRM.buildActionMenu([
+      options.needsReview &&
+        canEditRecords() && {
+          type: "button",
+          className: "approve-review",
+          icon: "fa-solid fa-check",
+          label: i18next.t("Approve"),
+          data: { "entity-type": "person", "entity-id": personId },
+        },
+      options.needsReview && canEditRecords() && { type: "divider" },
+      {
+        type: "link",
+        href: `${root}/people/view/${personId}`,
+        icon: "fa-solid fa-eye",
+        label: i18next.t("View"),
+      },
+      canEditRecords() && {
+        type: "link",
+        href: `${root}/PersonEditor.php?PersonID=${personId}`,
+        icon: "fa-solid fa-pencil",
+        label: i18next.t("Edit"),
+      },
+      options.familyId && {
+        type: "link",
+        href: `${root}/people/family/${options.familyId}`,
+        icon: "fa-solid fa-users",
+        label: i18next.t("View Family"),
+      },
+      { type: "divider" },
+      cartItem(personId, "person", options.inCart || false),
+      ...(options.extraItems?.length ? [{ type: "divider" }, ...options.extraItems] : []),
+      !options.omitDelete && { type: "divider" },
+      !options.omitDelete && {
+        type: "button",
+        danger: true,
+        className: "delete-person",
+        icon: "fa-solid fa-trash",
+        label: i18next.t("Delete"),
+        data: { person_id: personId, person_name: personName || "" },
+        disabledReason: window.CRM.personDeleteBlocked?.[personId],
+      },
+    ]);
+  };
+
+  /**
+   * Render a standard family action dropdown menu.
+   * Standard order: View → Edit → [divider] → Cart → [divider] → Delete
+   * @param {number} familyId
+   * @param {string} familyName - Used in delete confirmation
+   * @param {Object} [options]
+   * @param {boolean} [options.inCart=false] - Whether family is already in cart
+   * @returns {string} HTML string
+   */
+  window.CRM.renderFamilyActionMenu = (familyId, familyName, options) => {
+    options = options || {};
+    const root = window.CRM.root;
+    return window.CRM.buildActionMenu([
+      options.needsReview &&
+        canEditRecords() && {
+          type: "button",
+          className: "approve-review",
+          icon: "fa-solid fa-check",
+          label: i18next.t("Approve"),
+          data: { "entity-type": "family", "entity-id": familyId },
+        },
+      options.needsReview && canEditRecords() && { type: "divider" },
+      {
+        type: "link",
+        href: `${root}/people/family/${familyId}`,
+        icon: "fa-solid fa-eye",
+        label: i18next.t("View"),
+      },
+      canEditRecords() && {
+        type: "link",
+        href: `${root}/FamilyEditor.php?FamilyID=${familyId}`,
+        icon: "fa-solid fa-pencil",
+        label: i18next.t("Edit"),
+      },
+      { type: "divider" },
+      cartItem(familyId, "family", options.inCart || false),
+      { type: "divider" },
+      {
+        type: "button",
+        danger: true,
+        className: "delete-family",
+        icon: "fa-solid fa-trash",
+        label: i18next.t("Delete"),
+        data: { family_id: familyId, family_name: familyName || "" },
+      },
+    ]);
+  };
+
+  /**
+   * Render a standard event action dropdown menu.
+   * Standard order: View → Edit → Check-in → [divider] → Activate/Deactivate → [divider] → Delete
+   *
+   * @param {number} eventId
+   * @param {string} eventTitle - Used in delete confirmation
+   * @param {Object} [options]
+   * @param {boolean} [options.inactive=false] - Current event status (controls Activate vs Deactivate)
+   * @returns {string} HTML string
+   */
+  window.CRM.renderEventActionMenu = (eventId, eventTitle, options) => {
+    options = options || {};
+    const root = window.CRM.root;
+    const inactive = options.inactive || false;
+    return window.CRM.buildActionMenu([
+      {
+        type: "link",
+        href: `${root}/event/view/${eventId}`,
+        icon: "fa-solid fa-eye",
+        label: i18next.t("View"),
+      },
+      {
+        type: "link",
+        href: `${root}/event/editor/${eventId}`,
+        icon: "fa-solid fa-pencil",
+        label: i18next.t("Edit"),
+      },
+      {
+        type: "link",
+        href: `${root}/event/checkin/${eventId}`,
+        icon: "fa-solid fa-clipboard-check",
+        label: i18next.t("Check-in"),
+      },
+      { type: "divider" },
+      inactive
+        ? {
+            type: "button",
+            className: "activate-event",
+            icon: "fa-solid fa-circle-check",
+            label: i18next.t("Activate"),
+            data: { event_id: eventId },
+          }
+        : {
+            type: "button",
+            className: "deactivate-event",
+            icon: "fa-solid fa-circle-xmark",
+            label: i18next.t("Deactivate"),
+            data: { event_id: eventId },
+          },
+      { type: "divider" },
+      {
+        type: "button",
+        danger: true,
+        className: "delete-event",
+        icon: "fa-solid fa-trash",
+        label: i18next.t("Delete"),
+        data: { event_id: eventId, event_title: eventTitle || "" },
+      },
+    ]);
+  };
+})();
 
 // Global delegated handlers for .delete-event / .activate-event / .deactivate-event
 // rendered by renderEventActionMenu in DataTables and PHP templates.
@@ -828,28 +1016,25 @@ window.CRM.renderEventActionMenu = (eventId, eventTitle, options) => {
       const $btn = $(this);
       const eventId = $btn.data("event_id");
       // jQuery's .data() returns the browser-decoded attribute value, so the
-      // escaping applied by renderEventActionMenu() is undone here. Re-escape
+      // attribute escaping buildActionMenu() applied is undone here. Re-escape
       // before embedding into the bootbox HTML message to prevent XSS.
       const eventTitle = window.CRM.escapeHtml(String($btn.data("event_title") || ""));
-      bootbox.confirm({
-        title: i18next.t("Delete this event?"),
-        message:
-          i18next.t("Deleting an event will also delete all attendance counts. This cannot be undone.") +
+      window.CRM.confirmAction(
+        i18next.t("Delete this event?"),
+        i18next.t("Deleting an event will also delete all attendance counts. This cannot be undone.") +
           " <b>" +
           eventTitle +
           "</b>",
-        buttons: {
-          cancel: { label: '<i class="fa-solid fa-xmark"></i>' + i18next.t("Cancel") },
-          confirm: { label: '<i class="fa-solid fa-trash"></i>' + i18next.t("Delete"), className: "btn-danger" },
+        () => {
+          window.CRM.APIRequest({ method: "DELETE", path: "events/" + eventId }).done(() => {
+            location.reload();
+          });
         },
-        callback: (result) => {
-          if (result) {
-            window.CRM.APIRequest({ method: "DELETE", path: "events/" + eventId }).done(() => {
-              location.reload();
-            });
-          }
+        {
+          confirmLabel: '<i class="fa-solid fa-trash"></i>' + i18next.t("Delete"),
+          cancelLabel: '<i class="fa-solid fa-xmark"></i>' + i18next.t("Cancel"),
         },
-      });
+      );
     });
 
     function setEventStatus(eventId, active) {
@@ -890,27 +1075,28 @@ window.CRM.renderEventActionMenu = (eventId, eventTitle, options) => {
       e.preventDefault();
       e.stopPropagation();
       const $btn = window.jQuery(this);
+      if ($btn.attr("aria-disabled") === "true") {
+        window.CRM.alertAction("", window.CRM.escapeHtml(String($btn.attr("title") || "")));
+        return;
+      }
       const personId = $btn.data("person_id");
       const personName = $btn.data("person_name");
-      bootbox.confirm({
-        title: i18next.t("Delete this person?"),
-        message:
-          i18next.t("Do you want to delete this person?  This cannot be undone.") +
+      window.CRM.confirmAction(
+        i18next.t("Delete this person?"),
+        i18next.t("Do you want to delete this person?  This cannot be undone.") +
           " <b>" +
           window.CRM.escapeHtml(String(personName || "")) +
           "</b>",
-        buttons: {
-          cancel: { label: '<i class="fa-solid fa-xmark"></i>' + i18next.t("Cancel") },
-          confirm: { label: '<i class="fa-solid fa-trash"></i>' + i18next.t("Delete"), className: "btn-danger" },
+        () => {
+          window.CRM.APIRequest({ method: "DELETE", path: "person/" + personId }).done(() => {
+            window.location.href = window.CRM.root + "/people/list";
+          });
         },
-        callback: (result) => {
-          if (result) {
-            window.CRM.APIRequest({ method: "DELETE", path: "person/" + personId }).done(() => {
-              window.location.href = window.CRM.root + "/people/list";
-            });
-          }
+        {
+          confirmLabel: '<i class="fa-solid fa-trash"></i>' + i18next.t("Delete"),
+          cancelLabel: '<i class="fa-solid fa-xmark"></i>' + i18next.t("Cancel"),
         },
-      });
+      );
     });
   }
   if (window.CRM && window.CRM.localesLoaded) {
@@ -930,21 +1116,28 @@ window.CRM.renderEventActionMenu = (eventId, eventTitle, options) => {
       e.stopPropagation();
       const $btn = window.jQuery(this);
       const familyId = $btn.data("family_id");
-      bootbox.confirm({
-        title: i18next.t("Delete this family?"),
-        message: i18next.t(
-          "Do you want to delete this family? You'll be taken to a page to choose what to delete. This cannot be undone.",
-        ),
-        buttons: {
-          cancel: { label: '<i class="fa-solid fa-xmark"></i>' + i18next.t("Cancel") },
-          confirm: { label: '<i class="fa-solid fa-trash"></i>' + i18next.t("Delete"), className: "btn-danger" },
+      const familyName = $btn.data("family_name");
+      window.CRM.confirmAction(
+        i18next.t("Delete this family?"),
+        "<p class='fw-bold'>" +
+          window.CRM.escapeHtml(String(familyName || "")) +
+          "</p>" +
+          i18next.t("This will permanently delete the family record and its notes. This cannot be undone.") +
+          "<br><br><label class='form-check'><input type='checkbox' class='form-check-input' id='deleteFamilyMembersToo'> " +
+          i18next.t("Also delete family members") +
+          "</label>",
+        () => {
+          const deleteMembers = document.getElementById("deleteFamilyMembersToo")?.checked === true;
+          const path = "family/" + familyId + (deleteMembers ? "?deleteMembers=true" : "");
+          window.CRM.APIRequest({ method: "DELETE", path: path }).done(() => {
+            window.location.href = window.CRM.root + "/people/family";
+          });
         },
-        callback: (result) => {
-          if (result) {
-            window.location.href = window.CRM.root + "/SelectDelete.php?FamilyID=" + familyId;
-          }
+        {
+          confirmLabel: '<i class="fa-solid fa-trash"></i>' + i18next.t("Delete"),
+          cancelLabel: '<i class="fa-solid fa-xmark"></i>' + i18next.t("Cancel"),
         },
-      });
+      );
     });
   }
   if (window.CRM && window.CRM.localesLoaded) {
@@ -954,23 +1147,7 @@ window.CRM.renderEventActionMenu = (eventId, eventTitle, options) => {
   }
 })();
 
-/**
- * Copy text to the clipboard with a success toast, falling back to a prompt dialog.
- * @param {string} text - The text to copy
- * @param {string} [successMsg] - Optional toast message on success
- */
-window.CRM.copyToClipboard = (text, successMsg) => {
-  const msg = successMsg || i18next.t("Copied to clipboard");
-  if (navigator.clipboard) {
-    return navigator.clipboard
-      .writeText(text)
-      .then(() => {
-        window.CRM.notify(msg, { type: "success", delay: 3000 });
-      })
-      .catch(() => {
-        prompt(i18next.t("Press CTRL + C to copy"), text);
-      });
-  }
-  prompt(i18next.t("Press CTRL + C to copy"), text);
-  return Promise.resolve();
-};
+// window.CRM.copyToClipboard is installed by the skin bundle
+// (webpack/skin-core.js), which loads before this file
+// (src/Include/partials/head-assets.php); its transport is the shared helper
+// in webpack/common/copy-to-clipboard.ts.

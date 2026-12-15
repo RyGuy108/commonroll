@@ -32,9 +32,9 @@ $app->get('/', function (Request $request, Response $response): Response {
     if (!empty($params['dateStart'])) {
         $dateStart = InputUtils::legacyFilterInput($params['dateStart']);
         if ($dateStart !== '') {
-            $dateStartObj = \DateTime::createFromFormat($sDateFormat, $dateStart, DateTimeUtils::getConfiguredTimezone());
-            if ($dateStartObj !== false) {
-                $fundraisersQuery->filterByDate($dateStartObj, Criteria::GREATER_EQUAL);
+            $dateStartIso = DateTimeUtils::parseDatePicker($dateStart);
+            if ($dateStartIso !== null) {
+                $fundraisersQuery->filterByDate($dateStartIso, Criteria::GREATER_EQUAL);
             }
         }
     }
@@ -42,9 +42,9 @@ $app->get('/', function (Request $request, Response $response): Response {
     if (!empty($params['dateEnd'])) {
         $dateEnd = InputUtils::legacyFilterInput($params['dateEnd']);
         if ($dateEnd !== '') {
-            $dateEndObj = \DateTime::createFromFormat($sDateFormat, $dateEnd, DateTimeUtils::getConfiguredTimezone());
-            if ($dateEndObj !== false) {
-                $fundraisersQuery->filterByDate($dateEndObj, Criteria::LESS_EQUAL);
+            $dateEndIso = DateTimeUtils::parseDatePicker($dateEnd);
+            if ($dateEndIso !== null) {
+                $fundraisersQuery->filterByDate($dateEndIso, Criteria::LESS_EQUAL);
             }
         }
     }
@@ -293,6 +293,7 @@ $app->post('/editor[/{fundraiserId}]', function (Request $request, Response $res
     $body         = (array) $request->getParsedBody();
 
     $dDate        = InputUtils::legacyFilterInput($body['Date'] ?? '');
+    $dDate        = DateTimeUtils::normalizeDate($dDate) ?: $dDate;
     $sTitle       = InputUtils::legacyFilterInput($body['Title'] ?? '');
     $sDescription = InputUtils::legacyFilterInput($body['Description'] ?? '');
     $sEndDate     = InputUtils::legacyFilterInput($body['EndDate'] ?? '');
@@ -418,16 +419,9 @@ $app->post('/editor[/{fundraiserId}]', function (Request $request, Response $res
 });
 
 // POST /fundraiser/{fundraiserId}/delete — delete a fundraiser
-// Module middleware covers ManageFundraisers; inline guard adds DeleteRecords.
-// (Migrated from FundRaiserDelete.php per PR #9078 permission model.)
+// ManageFundraisers (enforced by module middleware) is sufficient.
+// DeleteRecords is only for people and families.
 $app->post('/{fundraiserId}/delete', function (Request $request, Response $response, array $args): Response {
-    $currentUser = AuthenticationManager::getCurrentUser();
-    if (!$currentUser->isDeleteRecordsEnabled()) {
-        return $response
-            ->withHeader('Location', SystemURLs::getRootPath() . '/v2/access-denied?role=DeleteRecords')
-            ->withStatus(302);
-    }
-
     $fundraiserId = (int) $args['fundraiserId'];
     if ($fundraiserId > 0) {
         $fundraiser = FundRaiserQuery::create()->findPk($fundraiserId);

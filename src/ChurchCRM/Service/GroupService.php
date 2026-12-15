@@ -5,12 +5,16 @@ namespace ChurchCRM\Service;
 use ChurchCRM\model\ChurchCRM\GroupQuery;
 use ChurchCRM\model\ChurchCRM\ListOption;
 use ChurchCRM\model\ChurchCRM\ListOptionQuery;
+use ChurchCRM\model\ChurchCRM\Map\GroupTableMap;
 use ChurchCRM\model\ChurchCRM\Person;
 use ChurchCRM\model\ChurchCRM\Person2group2roleP2g2r;
+use ChurchCRM\model\ChurchCRM\Person2group2roleP2g2rQuery;
 use ChurchCRM\model\ChurchCRM\PersonQuery;
 use ChurchCRM\Service\AuthService;
 use ChurchCRM\Utils\FunctionsUtils;
 use ChurchCRM\Utils\InputUtils;
+use ChurchCRM\Utils\LoggerUtils;
+use Propel\Runtime\ActiveQuery\Criteria;
 use Propel\Runtime\Propel;
 
 class GroupService
@@ -22,13 +26,15 @@ class GroupService
      * @param int $personID Person ID to add to group properties
      * @return void
      */
-    private function addPersonToGroupProperties(int $groupID, int $personID): void
+    private function addPersonToGroupProperties(int $groupID, int $personID, $connection = null): void
     {
-        $connection = Propel::getConnection();
+        $connection ??= Propel::getConnection();
         $sql = 'INSERT IGNORE INTO groupprop_' . (int)$groupID . ' (per_ID) VALUES (:personId)';
         $stmt = $connection->prepare($sql);
         $stmt->bindValue(':personId', $personID, \PDO::PARAM_INT);
-        $stmt->execute();
+        if (!$stmt->execute()) {
+            throw new \RuntimeException('Failed to add person to group properties');
+        }
     }
 
     /**
@@ -54,69 +60,72 @@ class GroupService
             FunctionsUtils::runQuery($sSQL);
         }
 
-        // Reset any group specific property fields of type "Person from Group" with this person assigned
-        $sSQL = 'SELECT grp_ID, prop_Field FROM groupprop_master WHERE type_ID = 9 AND prop_Special = ' . $groupID;
-        $result = FunctionsUtils::runQuery($sSQL);
-        while ($aRow = mysqli_fetch_array($result)) {
-            $sSQL = 'UPDATE groupprop_' . $aRow['grp_ID'] . ' SET ' . $aRow['prop_Field'] . ' = NULL WHERE ' . $aRow['prop_Field'] . ' = ' . $personID;
-            FunctionsUtils::runQuery($sSQL);
-        }
-
-        // Reset any custom person fields of type "Person from Group" with this person assigned
-        $sSQL = 'SELECT custom_Field FROM person_custom_master WHERE type_ID = 9 AND custom_Special = ' . $groupID;
-        $result = FunctionsUtils::runQuery($sSQL);
-        while ($aRow = mysqli_fetch_array($result)) {
-            $sSQL = 'UPDATE person_custom SET ' . $aRow['custom_Field'] . ' = NULL WHERE ' . $aRow['custom_Field'] . ' = ' . $personID;
-            FunctionsUtils::runQuery($sSQL);
-        }
+        (new CustomFieldService())->clearGroupMemberReferences((int) $groupID, (int) $personID);
     }
 
     /**
-     *  addUserToGroup.
+     * addUserToGroup.
      *
-     * @param int $groupID  Group ID from which  to remove the user
-     * @param int $personID UserID to remove from the group
-     * @param int $roleID   Role ID to set to the person
+     * @param int $iGroupID Group ID to add the user to
+     * @param int $iPersonID User ID to add to the group
+     * @param int $iRoleID Role ID to set for the person
+     * @return array|false
      */
-    public function addUserToGroup(int $iGroupID, int $iPersonID, int $iRoleID): array
+    public function addUserToGroup(int $iGroupID, int $iPersonID, int $iRoleID): array|false
     {
         AuthService::requireUserGroupMembership('bManageGroups');
-        //
-        // Adds a person to a group with specified role.
-        // Returns false if the operation fails. (such as person already in group)
-        //
+
+        $group = GroupQuery::create()->findOneById($iGroupID);
+        if ($group === null) {
+            return false;
+        }
 
         // Was a RoleID passed in?
         if ($iRoleID === 0) {
-            // No, get the Default Role for this Group
-            $group = GroupQuery::create()->findOneById($iGroupID);
             $iRoleID = $group->getDefaultRole();
         }
 
-        $result = false;
-        try {
-            $person2group2role = new Person2group2roleP2g2r();
-            $person2group2role
-                ->setPersonId($iPersonID)
-                ->setGroupId($iGroupID)
-                ->setRoleId($iRoleID);
-            $person2group2role->save();
-            $result = true;
-        } catch (\Throwable $t) {
-            // do nothing
-        }
+        $connection = Propel::getWriteConnection(GroupTableMap::DATABASE_NAME);
+        $connection->beginTransaction();
 
-        if ($result) {
-            // Check if this group has special properties
-            $group = GroupQuery::create()->findOneById($iGroupID);
-            if ($group->getHasSpecialProps()) {
-                $this->addPersonToGroupProperties($iGroupID, $iPersonID);
+        try {
+            // Check whether the person is already a member of this group.
+            $membership = Person2group2roleP2g2rQuery::create()
+                ->filterByGroupId($iGroupID)
+                ->filterByPersonId($iPersonID)
+                ->findOne($connection);
+
+            if ($membership === null) {
+                $person2group2role = new Person2group2roleP2g2r();
+                $person2group2role
+                    ->setPersonId($iPersonID)
+                    ->setGroupId($iGroupID)
+                    ->setRoleId($iRoleID);
+                $person2group2role->save($connection);
             }
+
+            // Check if this group has special properties.
+            if ($group->getHasSpecialProps()) {
+                $this->addPersonToGroupProperties($iGroupID, $iPersonID, $connection);
+            }
+
+            $connection->commit();
+        } catch (\Throwable $t) {
+            $connection->rollBack();
+
+            $logger = LoggerUtils::getAppLogger();
+            $logger->warning('Failed to add person to group', [
+                'groupId' => $iGroupID,
+                'personId' => $iPersonID,
+                'roleId' => $iRoleID,
+                'error' => $t->getMessage(),
+            ]);
+
+            return false;
         }
 
         return $this->getGroupMembers($iGroupID, $iPersonID);
     }
-
 
     /**
      * Add a user to a group without performing Auth checks. Intended for trusted imports.
@@ -139,7 +148,13 @@ class GroupService
             $person2group2role->save();
             $result = true;
         } catch (\Throwable $t) {
-            // do nothing
+            $logger = LoggerUtils::getAppLogger();
+            $logger->warning('Failed to add person to group (internal import)', [
+                'groupId' => $iGroupID,
+                'personId' => $iPersonID,
+                'roleId' => $iRoleID,
+                'error' => $t->getMessage(),
+            ]);
         }
 
         if ($result) {
@@ -194,83 +209,64 @@ class GroupService
         FunctionsUtils::runQuery($sSQL);
     }
 
-    public function getGroupRoleOrder(string $groupID, string $groupRoleID)
-    {
-        $sSQL = 'SELECT list_lst.lst_OptionSequence FROM list_lst
-                INNER JOIN group_grp
-                    ON group_grp.grp_RoleListID = list_lst.lst_ID
-                 WHERE group_grp.grp_ID = "' . $groupID . '"
-                   AND list_lst.lst_OptionID = ' . $groupRoleID;
-
-        $rsPropList = FunctionsUtils::runQuery($sSQL);
-        $rowOrder = mysqli_fetch_array($rsPropList);
-
-        return $rowOrder[0];
-    }
-
-    public function deleteGroupRole(string $groupID, string $groupRoleID): array
+    /**
+     * Delete one of a group's roles. Role IDs are never renumbered, because memberships and
+     * the group's default role hold them; only the display order closes up (#10338).
+     * If the deleted role was the default, the first remaining role becomes the default;
+     * members who had it move to the default.
+     *
+     * @return array the remaining roles, as getGroupRoles() returns them
+     */
+    public function deleteGroupRole(int $groupID, int $groupRoleID): array
     {
         AuthService::requireUserGroupMembership('bManageGroups');
-        $sSQL = 'SELECT * FROM list_lst
-                INNER JOIN group_grp
-                    ON group_grp.grp_RoleListID = list_lst.lst_ID
-                 WHERE group_grp.grp_ID = "' . $groupID . '"';
-        $rsPropList = FunctionsUtils::runQuery($sSQL);
-        $numRows = mysqli_num_rows($rsPropList);
-        // Make sure we never delete the only option
-        if ($numRows > 1) {
-            $thisSequence = $this->getGroupRoleOrder($groupID, $groupRoleID);
-            $sSQL = 'DELETE list_lst.* FROM list_lst
-                    INNER JOIN group_grp
-                        ON group_grp.grp_RoleListID = list_lst.lst_ID
-                    WHERE group_grp.grp_ID = "' . $groupID . '"
-                    AND lst_OptionID = ' . $groupRoleID;
 
-            FunctionsUtils::runQuery($sSQL);
+        $con = Propel::getWriteConnection(GroupTableMap::DATABASE_NAME);
+        $con->beginTransaction();
+        try {
+            // Locking the group serializes deletes on its roles, so two cannot both pass the
+            // last-role check below.
+            $group = GroupQuery::create()->filterById($groupID)->lockForUpdate()->findOne($con);
+            if ($group === null) {
+                throw new \InvalidArgumentException('Group not found', 404);
+            }
+            $roleListId = $group->getRoleListId();
+            $roles = fn (): ListOptionQuery => ListOptionQuery::create()->filterById($roleListId);
+            $role = $roles()->filterByOptionId($groupRoleID)->findOne($con);
+            if ($role === null) {
+                throw new \InvalidArgumentException('Group role not found', 404);
+            }
+            if ($roles()->count($con) <= 1) {
+                throw new \InvalidArgumentException('A group must keep at least one role', 400);
+            }
 
-            //check if we've deleted the old group default role.  If so, reset default to role ID 1
-            // Next, if any group members were using the deleted role, reset their role to the group default.
-            // Reset if default role was just removed.
-            $sSQL = "UPDATE group_grp SET grp_DefaultRole = 1 WHERE grp_ID = $groupID AND grp_DefaultRole = $groupRoleID";
-            FunctionsUtils::runQuery($sSQL);
+            $deletedSequence = $role->getOptionSequence();
+            $role->delete($con);
 
-            // Get the current default role and Group ID (so we can update the p2g2r table)
-            // This seems backwards, but grp_RoleListID is unique, having a 1-1 relationship with grp_ID.
-            $sSQL = "SELECT grp_ID,grp_DefaultRole FROM group_grp WHERE grp_ID = $groupID";
-            $rsTemp = FunctionsUtils::runQuery($sSQL);
-            $aTemp = mysqli_fetch_array($rsTemp);
+            $laterRoles = $roles()
+                ->filterByOptionSequence($deletedSequence, Criteria::GREATER_THAN)
+                ->find($con);
+            foreach ($laterRoles as $laterRole) {
+                $laterRole->setOptionSequence($laterRole->getOptionSequence() - 1);
+                $laterRole->save($con);
+            }
 
-            $sSQL = "UPDATE person2group2role_p2g2r SET p2g2r_rle_ID = 1 WHERE p2g2r_grp_ID = $groupID AND p2g2r_rle_ID = $groupRoleID";
-            FunctionsUtils::runQuery($sSQL);
+            if ((int) $group->getDefaultRole() === $groupRoleID) {
+                $group->setDefaultRole($roles()->orderByOptionSequence()->findOne($con)->getOptionId());
+                $group->save($con);
+            }
+            Person2group2roleP2g2rQuery::create()
+                ->filterByGroupId($groupID)
+                ->filterByRoleId($groupRoleID)
+                ->update(['RoleId' => (int) $group->getDefaultRole()], $con);
 
-            //Shift the remaining rows IDs up by one
-
-            $sSQL = 'UPDATE list_lst
-                    INNER JOIN group_grp
-                    ON group_grp.grp_RoleListID = list_lst.lst_ID
-                    SET list_lst.lst_OptionID = list_lst.lst_OptionID -1
-                    WHERE group_grp.grp_ID = ' . $groupID . '
-                    AND list_lst.lst_OptionID >= ' . $groupRoleID;
-
-            FunctionsUtils::runQuery($sSQL);
-
-            //Shift up the remaining row Sequences by one
-
-            $sSQL = 'UPDATE list_lst
-                    INNER JOIN group_grp
-                    ON group_grp.grp_RoleListID = list_lst.lst_ID
-                    SET list_lst.lst_OptionSequence = list_lst.lst_OptionSequence -1
-                    WHERE group_grp.grp_ID =' . $groupID . '
-                    AND list_lst.lst_OptionSequence >= ' . $thisSequence;
-
-            //echo $sSQL;
-
-            FunctionsUtils::runQuery($sSQL);
-
-            return $this->getGroupRoles($groupID);
-        } else {
-            throw new \Exception('You cannot delete the only group');
+            $con->commit();
+        } catch (\Throwable $e) {
+            $con->rollBack();
+            throw $e;
         }
+
+        return $this->getGroupRoles($groupID);
     }
 
     public function addGroupRole(string $groupID, string $groupRoleName): array
@@ -346,7 +342,7 @@ class GroupService
                         per_ID mediumint(8) unsigned NOT NULL default '0',
                         PRIMARY KEY  (per_ID),
                           UNIQUE KEY per_ID (per_ID)
-                        ) ENGINE=InnoDB;";
+                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;";
         FunctionsUtils::runQuery($sSQLp);
 
         $groupMembers = $this->getGroupMembers($groupID);
@@ -373,42 +369,81 @@ class GroupService
         FunctionsUtils::runQuery($sSQL);
     }
 
+    public function getGroupMemberDetails(int $groupId): array
+    {
+        $memberships = Person2group2roleP2g2rQuery::create()
+            ->filterByGroupId($groupId)
+            ->joinWithPerson()
+            ->usePersonQuery()
+                ->leftJoinWithFamily()
+            ->endUse()
+            ->find();
+
+        $members = [];
+        foreach ($memberships as $membership) {
+            $person = $membership->getPerson();
+            $member = $membership->toArray(includeForeignObjects: true);
+            $member['Person']['Address1'] = $person->getResolvedAddress1();
+            $member['Person']['Address2'] = $person->getResolvedAddress2();
+            $member['Person']['City'] = $person->getResolvedCity();
+            $member['Person']['State'] = $person->getResolvedState();
+            $member['Person']['Zip'] = $person->getResolvedZip();
+            $member['Person']['Country'] = $person->getResolvedCountry();
+            $member['Person']['Address'] = $person->getResolvedAddress();
+            $member['Person']['HomePhone'] = $person->getResolvedHomePhone();
+            $members[] = $member;
+        }
+
+        return $members;
+    }
+
     /**
      * @return array<mixed, array<'displayName'|'groupRole', mixed>>
      */
     public function getGroupMembers(string $groupID, $personID = null): array
     {
-        global $cnInfoCentral;
-        $whereClause = '';
+        // Use ORM with eager-loading to avoid N+1: one query instead of 1 + N
+        $query = Person2group2roleP2g2rQuery::create()
+            ->filterByGroupId((int)$groupID)
+            ->joinWithPerson();
+
         if (is_numeric($personID)) {
-            $whereClause = ' AND p2g2r_per_ID = ' . $personID;
+            $query->filterByPersonId((int)$personID);
+        }
+
+        $memberships = $query->find();
+
+        // Batch-load role names using the group's RoleListId (avoids N+1 on ListOption lookups).
+        // Person2group2roleP2g2r has no FK to list_lst — the role name is resolved via
+        // group_grp.grp_RoleListID (lst_ID) + p2g2r_rle_ID (lst_OptionID).
+        $roleNameMap = [];
+        if (count($memberships) > 0) {
+            $group = GroupQuery::create()->findOneById((int)$groupID);
+            if ($group !== null) {
+                $listId = $group->getRoleListId();
+                $roleIds = [];
+                foreach ($memberships as $membership) {
+                    $roleIds[] = $membership->getRoleId();
+                }
+                $roleOptions = ListOptionQuery::create()
+                    ->filterById($listId)
+                    ->filterByOptionId(array_unique($roleIds))
+                    ->find();
+                foreach ($roleOptions as $option) {
+                    $roleNameMap[$option->getOptionId()] = $option->getOptionName();
+                }
+            }
         }
 
         $members = [];
-        // Main select query
-        $sSQL = 'SELECT p2g2r_per_ID, p2g2r_grp_ID, p2g2r_rle_ID, lst_OptionName FROM person2group2role_p2g2r
-
-        INNER JOIN group_grp ON
-        person2group2role_p2g2r.p2g2r_grp_ID = group_grp.grp_ID
-
-        INNER JOIN list_lst ON
-        group_grp.grp_RoleListID = list_lst.lst_ID AND
-        person2group2role_p2g2r.p2g2r_rle_ID =  list_lst.lst_OptionID
-
-        WHERE p2g2r_grp_ID =' . $groupID . ' ' . $whereClause;
-        $result = mysqli_query($cnInfoCentral, $sSQL);
-        while ($row = mysqli_fetch_assoc($result)) {
-            //on teste si les propriétés sont bonnes
-            if (array_key_exists('p2g2r_per_ID', $row) && array_key_exists('lst_OptionName', $row)) {
-                /** @var Person|null $dbPerson */
-                $dbPerson = PersonQuery::create()->findPk($row['p2g2r_per_ID']);
-
-                if ($dbPerson instanceof Person) {
-                    $person['per_ID'] = $row['p2g2r_per_ID'];
-                    $person['displayName'] = $dbPerson->getFullName();
-                    $person['groupRole'] = $row['lst_OptionName'];
-                    $members[] = $person;
-                }
+        foreach ($memberships as $membership) {
+            $person = $membership->getPerson();
+            if ($person !== null) {
+                $members[] = [
+                    'per_ID' => $person->getId(),
+                    'displayName' => $person->getFullName(),
+                    'groupRole' => $roleNameMap[$membership->getRoleId()] ?? '',
+                ];
             }
         }
 

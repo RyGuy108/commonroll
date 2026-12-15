@@ -11,145 +11,68 @@ describe("Financial Reports", () => {
         cy.visit("/finance/");
         cy.contains("Finance Dashboard");
 
-        // Click Reports from action buttons
-        cy.contains("a", "Reports").click();
+        cy.get('a[href$="/finance/reports"]').first().click();
         cy.url().should("contain", "/finance/reports");
         cy.contains("Financial Reports");
     });
 
     it("Navigate to Giving Report from Reports Index", () => {
         cy.visit("/finance/reports");
-        cy.contains("Giving Report (Tax Statements)").click();
-        cy.url().should("contain", "FinancialReports.php");
-        cy.contains("Financial Reports");
-    });
-
-    it("Giving Report", () => {
-        cy.visit("FinancialReports.php");
-        cy.contains("Financial Reports");
-        cy.get("#FinancialReportTypes").select("Giving Report");
-        cy.get("#FinancialReports").submit();
-        cy.contains("Financial Reports: Giving Report");
-
-        cy.get("#DateStart").clear().type("2005-11-11");
-        cy.get("#DateEnd").clear().type("2025-11-11");
-
-        cy.get('input[name="output"][value="csv"]').check();
-
-        cy.get("#createReport").click();
-        cy.verifyDownload(".csv", { contains: true });
+        cy.contains("Giving Statements").click();
+        cy.url().should("contain", "/finance/reports/giving-statements");
     });
 
     it("Pledge Family Summary", () => {
-        cy.visit("FinancialReports.php");
-        cy.contains("Financial Reports");
-        cy.get("#FinancialReportTypes").select("Pledge Family Summary");
-        cy.get("#FinancialReports").submit();
-        cy.contains("Financial Reports: Pledge Family Summary");
-        cy.window().then(function (win) {
-            win.document
-                .getElementById("createReport")
-                .addEventListener("click", () => {
-                    setTimeout(function () {
-                        win.location.reload();
-                    }, 10_000);
-                });
+        cy.visit("/finance/reports");
+        cy.get('#financeReports a[href$="/finance/reports/family-pledge-summary"]').first().click();
+        cy.location("pathname").should("match", /\/finance\/reports\/family-pledge-summary$/);
 
-            /* Make sure the file exists */
-            cy.intercept("/", (req) => {
-                req.reply((res) => {
-                    expect(res.statusCode).to.equal(200);
-                });
-            });
-
-            cy.get("#createReport").click();
+        cy.intercept("POST", "**/finance/reports/family-pledge-summary/download").as("familyPledgeSummary");
+        cy.get("#FYID").select("23");
+        cy.get("#downloadFamilyPledgeSummary").click();
+        cy.wait("@familyPledgeSummary").then(({ response }) => {
+            expect(response.statusCode).to.equal(200);
+            expect(response.headers["content-type"]).to.include("application/pdf");
         });
     });
 
     it("Pledge Reminders", () => {
-        cy.visit("FinancialReports.php");
-        cy.contains("Financial Reports");
-        cy.get("#FinancialReportTypes").select("Pledge Reminders");
-        cy.get("#FinancialReports").submit();
-        cy.contains("Financial Reports: Pledge Reminders");
-        cy.window().then(function (win) {
-            win.document
-                .getElementById("createReport")
-                .addEventListener("click", () => {
-                    setTimeout(function () {
-                        win.location.reload();
-                    }, 10_000);
-                });
+        cy.visit("/finance/reports");
+        cy.get('#financeReports a[href$="/finance/reports/pledge-reminders"]').first().click();
+        cy.location("pathname").should("match", /\/finance\/reports\/pledge-reminders$/);
 
-            /* Make sure the file exists */
-            cy.intercept("/", (req) => {
-                req.reply((res) => {
-                    expect(res.statusCode).to.equal(200);
-                });
-            });
-
-            cy.get("#createReport").click();
-        });
-    });
-
-    it("Voting Members", () => {
-        cy.visit("FinancialReports.php");
-        cy.contains("Financial Reports");
-        cy.get("#FinancialReportTypes").select("Voting Members");
-        cy.get("#FinancialReports").submit();
-        cy.contains("Financial Reports: Voting Members");
-        cy.window().then(function (win) {
-            win.document
-                .getElementById("createReport")
-                .addEventListener("click", () => {
-                    setTimeout(function () {
-                        win.location.reload();
-                    }, 10_000);
-                });
-
-            /* Make sure the file exists */
-            cy.intercept("/", (req) => {
-                req.reply((res) => {
-                    expect(res.statusCode).to.equal(200);
-                });
-            });
-
-            cy.get("#createReport").click();
+        cy.intercept("POST", "**/finance/reports/pledge-reminders/download").as("pledgeReminders");
+        cy.get("#FYID").select("23");
+        cy.get("#downloadPledgeReminders").click();
+        cy.wait("@pledgeReminders").then(({ response }) => {
+            expect(response.statusCode).to.equal(200);
+            expect(response.headers["content-type"]).to.include("application/pdf");
         });
     });
 
     it("Zero Givers", () => {
-        cy.visit("FinancialReports.php");
-        cy.contains("Financial Reports");
-        cy.get("#FinancialReportTypes").select("Zero Givers");
-        cy.get("#FinancialReports").submit();
-        cy.contains("Financial Reports: Zero Givers");
-        cy.window().then(function (win) {
-            win.document
-                .getElementById("createReport")
-                .addEventListener("click", () => {
-                    setTimeout(function () {
-                        win.location.reload();
-                    }, 10_000);
-                });
+        cy.visit("/finance/reports");
+        cy.get('#financeReports a[href$="/finance/reports/zero-givers"]').first().click();
+        cy.location("pathname").should("match", /\/finance\/reports\/zero-givers$/);
+        cy.contains("Zero Givers");
 
-            /* Make sure the file exists */
-            cy.intercept("/", (req) => {
-                req.reply((res) => {
-                    expect(res.statusCode).to.equal(200);
-                });
-            });
-
-            cy.get("#createReport").click();
+        cy.intercept("GET", "**/finance/reports/zero-givers/download*").as("zeroGivers");
+        cy.get("#DateStart").clear().type("1990-01-01");
+        cy.get("#DateEnd").clear().type("1990-12-31");
+        cy.get("#downloadZeroGiversCsv").click();
+        cy.wait("@zeroGivers").then(({ request, response }) => {
+            expect(request.url).to.include("DateStart=1990-01-01");
+            expect(response.statusCode).to.equal(200);
+            expect(response.headers["content-type"]).to.include("text/csv");
         });
     });
 
     it("Individual Deposit Report", () => {
         cy.visit("FinancialReports.php");
         cy.contains("Financial Reports");
-        cy.get("#FinancialReportTypes").select("Individual Deposit Report");
-        cy.get("#FinancialReports").submit();
-        cy.contains("Financial Reports: Individual Deposit Report");
+        cy.visit("/finance/reports/deposits");
+        cy.get("#depositAdvancedSettings > summary").click();
+        cy.contains("Deposit Reports");
         cy.window().then(function (win) {
             win.document
                 .getElementById("createReport")
@@ -173,9 +96,9 @@ describe("Financial Reports", () => {
     it("Advanced Deposit Report", () => {
         cy.visit("FinancialReports.php");
         cy.contains("Financial Reports");
-        cy.get("#FinancialReportTypes").select("Advanced Deposit Report");
-        cy.get("#FinancialReports").submit();
-        cy.contains("Financial Reports: Advanced Deposit Report");
+        cy.visit("/finance/reports/deposits");
+        cy.get("#depositAdvancedSettings > summary").click();
+        cy.contains("Deposit Reports");
         cy.window().then(function (win) {
             win.document
                 .getElementById("createReport")

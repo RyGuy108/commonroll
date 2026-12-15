@@ -3,21 +3,33 @@
 namespace ChurchCRM\model\ChurchCRM;
 
 use ChurchCRM\Authentication\AuthenticationManager;
+use ChurchCRM\data\Countries;
 use ChurchCRM\dto\Photo;
 use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\Emails\notifications\NewPersonOrFamilyEmail;
 use ChurchCRM\model\ChurchCRM\Base\Person as BasePerson;
+use ChurchCRM\model\ChurchCRM\Map\PersonTableMap;
 use ChurchCRM\PhotoInterface;
 use ChurchCRM\Plugin\Hook\HookManager;
 use ChurchCRM\Plugin\Hooks;
+use ChurchCRM\Service\CustomFieldService;
+use ChurchCRM\Service\GradeService;
 use ChurchCRM\Service\GroupService;
+use ChurchCRM\Service\PersonDeletionService;
+use ChurchCRM\Service\UserService;
 use ChurchCRM\Utils\CustomFieldUtils;
+use ChurchCRM\Utils\EmailAddress;
 use ChurchCRM\Utils\GeoUtils;
 use ChurchCRM\Utils\LoggerUtils;
+use ChurchCRM\Utils\MiscUtils;
 use DateTime;
+use InvalidArgumentException;
 use Propel\Runtime\Connection\ConnectionInterface;
 use Propel\Runtime\Map\TableMap;
+use Symfony\Component\Validator\Constraints\Callback;
+use Symfony\Component\Validator\Context\ExecutionContextInterface;
+use Symfony\Component\Validator\Mapping\ClassMetadata;
 
 /**
  * Skeleton subclass for representing a row from the 'person_per' table.
@@ -28,10 +40,29 @@ use Propel\Runtime\Map\TableMap;
  */
 class Person extends BasePerson implements PhotoInterface
 {
+    use GeocodedAddress;
+
     public const SELF_REGISTER = -1;
     public const SELF_VERIFY = -2;
+    public const SCHEDULED_TASK = -3;
+    public const UPGRADE = -4;
+
+    /** @var array<int, array<int, ListOption>> */
+    private static array $listOptionsByListId = [];
+
     private ?Photo $photo = null;
     private bool $skipPostUpdateNote = false;
+
+    /**
+     * Snapshot of the persisted row, taken in preUpdate()/preDelete() and
+     * handed to the PERSON_UPDATED / PERSON_DELETED listeners afterwards.
+     *
+     * Null means "nothing listening" — the snapshot is skipped when no plugin
+     * has registered for the hook, so installs with no plugins pay nothing.
+     *
+     * @var array<string, mixed>|null
+     */
+    private ?array $hookDataSnapshot = null;
 
     public function getFullName(): string
     {
@@ -65,6 +96,42 @@ class Person extends BasePerson implements PhotoInterface
         return $this->getFlags() === 1 || empty($this->getBirthYear());
     }
 
+    public function isDeceased(): bool
+    {
+        return !empty($this->getDateDeceased());
+    }
+
+    /**
+     * Why this person may not sign in at all, staff or portal (member sign-in
+     * design §4, blocks for everyone): one of the User::SIGN_IN_BLOCKED_*
+     * values, or null. Member sign-in adds its own blocks (`PortalSignInRules`).
+     */
+    public function getSignInBlockedReason(): ?string
+    {
+        $state = PersonSigninQuery::create()->findPk($this->getId());
+
+        return self::signInBlockedReasonFor(
+            $this->getDateDeceased(),
+            $this->getDateDeactivated(),
+            $state instanceof PersonSignin && $state->getSignInDisabled(),
+        );
+    }
+
+    public static function signInBlockedReasonFor(mixed $dateDeceased, mixed $dateDeactivated, bool $signInDisabled = false): ?string
+    {
+        if (!empty($dateDeceased)) {
+            return User::SIGN_IN_BLOCKED_DECEASED;
+        }
+        if (!empty($dateDeactivated)) {
+            return User::SIGN_IN_BLOCKED_INACTIVE;
+        }
+        if ($signInDisabled) {
+            return User::SIGN_IN_BLOCKED_DISABLED;
+        }
+
+        return null;
+    }
+
     public function getBirthDate(): ?\DateTimeImmutable
     {
         if (
@@ -76,10 +143,27 @@ class Person extends BasePerson implements PhotoInterface
                 $birthYear = 0;
             }
 
-            return \DateTimeImmutable::createFromFormat('Y-m-d', $birthYear . '-' . $this->getBirthMonth() . '-' . $this->getBirthDay());
+            // '!' keeps the current time of day out, so an age measured from
+            // midnight 'today' counts the birthday itself.
+            return \DateTimeImmutable::createFromFormat('!Y-m-d', $birthYear . '-' . $this->getBirthMonth() . '-' . $this->getBirthDay());
         }
 
         return null;
+    }
+
+    /**
+     * Same month and day rule as the Today's Birthdays counter: a 29 February
+     * birthday only matches in a leap year.
+     */
+    public function isBirthdayToday(?\DateTimeInterface $today = null): bool
+    {
+        if (empty($this->getBirthMonth()) || empty($this->getBirthDay())) {
+            return false;
+        }
+        $today ??= new \DateTimeImmutable('today');
+
+        return (int) $this->getBirthMonth() === (int) $today->format('n')
+            && (int) $this->getBirthDay() === (int) $today->format('j');
     }
 
     public function getFormattedBirthDate()
@@ -107,35 +191,50 @@ class Person extends BasePerson implements PhotoInterface
 
     public function getFamilyRole()
     {
-        $familyRole = null;
         $roleId = $this->getFmrId();
-        if ($roleId !== 0) {
-            $familyRole = ListOptionQuery::create()->filterById(2)->filterByOptionId($roleId)->findOne();
+        if ($roleId === 0) {
+            return null;
         }
 
-        return $familyRole;
+        return self::listOption(2, (int) $roleId);
     }
 
     public function getFamilyRoleName(): string
     {
-        $roleName = 'Unassigned';
         $role = $this->getFamilyRole();
-        if ($role !== null) {
-            $roleName = $this->getFamilyRole()->getOptionName();
-        }
 
-        return $roleName;
+        return $role !== null ? $role->getOptionName() : 'Unassigned';
     }
 
     public function getClassification()
     {
-        $classification = null;
         $clsId = $this->getClsId();
-        if (!empty($clsId)) {
-            $classification = ListOptionQuery::create()->filterById(1)->filterByOptionId($clsId)->findOne();
+        if (empty($clsId)) {
+            return null;
         }
 
-        return $classification;
+        return self::listOption(1, (int) $clsId);
+    }
+
+    /**
+     * Classifications and family roles are the same short lists for every person.
+     * Load each list once per request instead of once per row.
+     */
+    private static function listOption(int $listId, int $optionId): ?ListOption
+    {
+        if (!isset(self::$listOptionsByListId[$listId])) {
+            self::$listOptionsByListId[$listId] = [];
+            foreach (ListOptionQuery::create()->filterById($listId)->find() as $option) {
+                self::$listOptionsByListId[$listId][(int) $option->getOptionId()] = $option;
+            }
+        }
+
+        return self::$listOptionsByListId[$listId][$optionId] ?? null;
+    }
+
+    public function getGradeName(): ?string
+    {
+        return GradeService::nameOf($this->getGradeId());
     }
 
     public function getClassificationName()
@@ -161,13 +260,58 @@ class Person extends BasePerson implements PhotoInterface
         HookManager::doAction(Hooks::PERSON_CREATED, $this);
     }
 
+    /**
+     * Capture the pre-update state so PERSON_UPDATED can report what changed.
+     *
+     * select() is used rather than a normal find so the read bypasses object
+     * hydration and the instance pool — findPk() would just hand back $this,
+     * which already holds the new values. Runs on the save connection, inside
+     * the same transaction, before doSave() writes the new row.
+     */
+    public function preUpdate(?ConnectionInterface $con = null): bool
+    {
+        $this->hookDataSnapshot = null;
+
+        if (HookManager::hasAction(Hooks::PERSON_UPDATED)) {
+            $row = PersonQuery::create()
+                ->filterById((int) $this->getId())
+                ->select('*')
+                ->findOne($con);
+
+            $this->hookDataSnapshot = is_array($row) ? self::toPhpNameKeys($row) : [];
+        }
+
+        return parent::preUpdate($con);
+    }
+
+    /**
+     * Re-key a select('*') row from "Fully\Qualified\Model.PhpName" to just
+     * "PhpName", so PERSON_UPDATED's $oldData matches the shape of
+     * PERSON_DELETED's $personData (which comes from toArray(TYPE_PHPNAME)).
+     *
+     * @param array<string, mixed> $row
+     *
+     * @return array<string, mixed>
+     */
+    private static function toPhpNameKeys(array $row): array
+    {
+        $keyed = [];
+        foreach ($row as $column => $value) {
+            $lastDot = strrpos((string) $column, '.');
+            $keyed[$lastDot === false ? $column : substr((string) $column, $lastDot + 1)] = $value;
+        }
+
+        return $keyed;
+    }
+
     public function postUpdate(?ConnectionInterface $con = null): void
     {
         if (!empty($this->getDateLastEdited()) && !$this->skipPostUpdateNote) {
             $this->createTimeLineNote('edit');
         }
 
-        HookManager::doAction(Hooks::PERSON_UPDATED, $this);
+        HookManager::doAction(Hooks::PERSON_UPDATED, $this, $this->hookDataSnapshot ?? []);
+        $this->hookDataSnapshot = null;
     }
 
     private function createTimeLineNote(string $type): void
@@ -225,7 +369,7 @@ class Person extends BasePerson implements PhotoInterface
                 $address[] = $this->getZip();
             }
             if (!empty($this->getCountry())) {
-                $address[] = $this->getCountry();
+                $address[] = Countries::toName($this->getCountry());
             }
 
             return implode(' ', $address);
@@ -294,41 +438,88 @@ class Person extends BasePerson implements PhotoInterface
         return '';
     }
 
+    public function hasOwnAddress(): bool
+    {
+        return trim((string) $this->getAddress1()) !== '';
+    }
+
     /**
-     * Returns the latitude and longitude for this person.
-     *
-     * Priority:
-     *  1. Person has their own address → geocode it.
-     *  2. Geocoding fails or person has no address → use family's cached coords.
-     *  3. Family has no cached coords → geocode the family address and cache it.
-     *  4. Nothing available → returns ['Latitude' => 0, 'Longitude' => 0].
+     * Stored coordinates of the address the map pins for this person: their own when they have one
+     * and it was found, else their family's, else 0/0. Never geocodes; coordinates are stored on
+     * save and by Geocode all.
      */
     public function getLatLng(): array
     {
-        $family = $this->getFamily();
-
-        // Person has their own address — try geocoding it first.
-        if (!empty($this->getAddress1())) {
-            $latLng = GeoUtils::getLatLong($this->getAddress());
-            if (!empty($latLng['Latitude']) && !empty($latLng['Longitude'])) {
-                return ['Latitude' => $latLng['Latitude'], 'Longitude' => $latLng['Longitude']];
-            }
+        if ($this->hasOwnAddress() && $this->hasLatitudeAndLongitude()) {
+            return ['Latitude' => $this->getLatitude(), 'Longitude' => $this->getLongitude()];
         }
 
-        // No personal address, or geocoding failed — fall back to family coords.
-        if ($family) {
-            if ($family->hasLatitudeAndLongitude()) {
-                return ['Latitude' => $family->getLatitude(), 'Longitude' => $family->getLongitude()];
-            }
-
-            // Family has no cached coords yet — geocode family address and cache it.
-            $family->updateLanLng();
-            if ($family->hasLatitudeAndLongitude()) {
-                return ['Latitude' => $family->getLatitude(), 'Longitude' => $family->getLongitude()];
-            }
+        $family = $this->getFamily();
+        if ($family && $family->hasLatitudeAndLongitude()) {
+            return ['Latitude' => $family->getLatitude(), 'Longitude' => $family->getLongitude()];
         }
 
         return ['Latitude' => 0, 'Longitude' => 0];
+    }
+
+    /** The address the map pin of {@see self::getLatLng()} stands for. */
+    public function getMapAddress(): string
+    {
+        if ($this->hasOwnAddress() && $this->hasLatitudeAndLongitude()) {
+            return $this->getAddress();
+        }
+
+        return $this->getFamily()?->getAddress() ?? '';
+    }
+
+    public function getMapDirectionsUrl(): string
+    {
+        if ($this->hasOwnAddress() && $this->hasLatitudeAndLongitude()) {
+            return $this->getDirectionsUrl();
+        }
+
+        return $this->getFamily()?->getDirectionsUrl() ?? '';
+    }
+
+    public function preSave(?ConnectionInterface $con = null): bool
+    {
+        if ($this->invalidEmailFields() !== []) {
+            throw new InvalidArgumentException(EmailAddress::validationMessage(), 400);
+        }
+
+        $this->forgetGeocodeOnAddressChange(
+            [PersonTableMap::COL_PER_ADDRESS1, PersonTableMap::COL_PER_ADDRESS2, PersonTableMap::COL_PER_CITY, PersonTableMap::COL_PER_STATE, PersonTableMap::COL_PER_ZIP, PersonTableMap::COL_PER_COUNTRY],
+            [PersonTableMap::COL_PER_LATITUDE, PersonTableMap::COL_PER_LONGITUDE, PersonTableMap::COL_PER_GEOCODETRIEDAT],
+        );
+
+        return parent::preSave($con);
+    }
+
+    public static function loadValidatorMetadata(ClassMetadata $metadata): void
+    {
+        $metadata->addConstraint(new Callback('validateEmailAddresses'));
+    }
+
+    public function validateEmailAddresses(ExecutionContextInterface $context): void
+    {
+        foreach ($this->invalidEmailFields() as $field) {
+            $context->buildViolation(EmailAddress::validationMessage())->atPath($field)->addViolation();
+        }
+    }
+
+    /** @return string[] */
+    private function invalidEmailFields(): array
+    {
+        $invalid = [];
+        foreach ([PersonTableMap::COL_PER_EMAIL => 'Email', PersonTableMap::COL_PER_WORKEMAIL => 'WorkEmail'] as $column => $field) {
+            $email = (string) $this->{'get' . $field}();
+            // Unchanged legacy addresses must not prevent staff correcting other details.
+            if ($this->isColumnModified($column) && trim($email) !== '' && !EmailAddress::isValid($email)) {
+                $invalid[] = $field;
+            }
+        }
+
+        return $invalid;
     }
 
     /**
@@ -339,12 +530,14 @@ class Person extends BasePerson implements PhotoInterface
      * - Person has no own address, family has address only: use family address string.
      * - No address anywhere: return empty string.
      *
-     * Note: per_Latitude/per_Longitude columns do not yet exist on person_per.
-     * When added (issue #8045) this method should be updated to prefer them.
      */
     public function getDirectionsUrl(): string
     {
         if (!empty($this->getAddress1())) {
+            if ($this->hasLatitudeAndLongitude()) {
+                return GeoUtils::buildDirectionsUrl('', (float) $this->getLatitude(), (float) $this->getLongitude());
+            }
+
             return GeoUtils::buildDirectionsUrl($this->getAddress());
         }
 
@@ -410,18 +603,39 @@ class Person extends BasePerson implements PhotoInterface
         return $this->photo;
     }
 
-    public function setImageFromBase64($base64): void
+    /**
+     * Save the record without generating the automatic 'Updated' timeline note.
+     * Use when the caller creates a more specific note (e.g. status change) to
+     * avoid a duplicate generic entry. Mirrors the private pattern used by
+     * setImageFromBase64().
+     */
+    public function saveWithoutUpdateNote(?ConnectionInterface $con = null): void
     {
+        $this->skipPostUpdateNote = true;
+        try {
+            $this->save($con);
+        } finally {
+            $this->skipPostUpdateNote = false;
+        }
+    }
+
+    /**
+     * @param int|null $editorId who uploaded it; the signed-in user when null. A member
+     *                           session has no user, so the portal passes the member's person id.
+     */
+    public function setImageFromBase64($base64, ?int $editorId = null): void
+    {
+        $editorId ??= AuthenticationManager::getCurrentUser()->getId();
         $note = new Note();
         $note->setText(gettext('Profile Image uploaded'));
         $note->setType('photo');
-        $note->setEntered(AuthenticationManager::getCurrentUser()->getId());
+        $note->setEntered($editorId);
         $this->getPhoto()->setImageFromBase64($base64);
         $note->setPerId($this->getId());
         $note->save();
 
         $this->setDateLastEdited(new \DateTime());
-        $this->setEditedBy(AuthenticationManager::getCurrentUser()->getId());
+        $this->setEditedBy($editorId);
         $this->skipPostUpdateNote = true;
         try {
             $this->save();
@@ -573,13 +787,56 @@ class Person extends BasePerson implements PhotoInterface
         return $nameString;
     }
 
+    /**
+     * Why the signed-in user may not delete this person, or null when they may.
+     *
+     * Deleting a person also deletes their login, so this guards the login:
+     * only an administrator may remove a person who has one, nobody may remove
+     * themselves, and the last administrator can never be removed.
+     */
+    public function getLoginDeletionBlockedReason(): ?string
+    {
+        $targetUser = UserQuery::create()->findPk($this->getId());
+        if ($targetUser === null || !AuthenticationManager::isUserAuthenticated()) {
+            return null;
+        }
+
+        $currentUser = AuthenticationManager::getCurrentUser();
+        if ($currentUser->getId() === (int) $this->getId()) {
+            return gettext("Can't delete yourself");
+        }
+
+        if (!$currentUser->isAdmin()) {
+            return gettext('Only an administrator can delete a person who has a login.');
+        }
+
+        if ((new UserService())->isLastAdmin((int) $this->getId())) {
+            return gettext('The last administrator cannot be deleted.');
+        }
+
+        return null;
+    }
+
     public function preDelete(?ConnectionInterface $con = null): bool
     {
-        // Remove the uploaded image from disk. Call Photo::delete() directly
-        // rather than $this->deletePhoto(), which gates on the current user's
-        // delete-records permission and writes a Note that NoteQuery below
-        // would immediately delete. See GH issue #1697.
-        $this->getPhoto()->delete();
+        PersonDeletionService::assertCanDelete($this, $con);
+
+        EventQuery::create()
+            ->filterByPrimaryContactPersonId($this->getId())
+            ->update(['PrimaryContactPersonId' => null], $con);
+        EventQuery::create()
+            ->filterBySecondaryContactPersonId($this->getId())
+            ->update(['SecondaryContactPersonId' => null], $con);
+
+        // Snapshot before the cleanup below removes the rows toArray() reads
+        // (the photo behind HasPhoto), so PERSON_DELETED listeners see the
+        // person as they actually were.
+        $this->hookDataSnapshot = HookManager::hasAction(Hooks::PERSON_DELETED)
+            ? $this->toArray()
+            : null;
+
+        // Photo cleanup runs after the deleting API transaction commits.
+        // Unlinking here would not roll back with a failed family cascade.
 
         $obj = Person2group2roleP2g2rQuery::create()->filterByPerson($this)->find($con);
         if ($obj->count() > 0) {
@@ -599,7 +856,9 @@ class Person extends BasePerson implements PhotoInterface
             $user->delete($con);
         }
 
-        PersonVolunteerOpportunityQuery::create()->filterByPersonId($this->getId())->delete($con);
+        // Onboarding answers are profile data rather than protected history.
+        // The legacy whycame_why table has no physical FK on person_per.
+        \ChurchCRM\model\ChurchCRM\WhyCameQuery::create()->filterByPerId($this->getId())->delete($con);
 
         PropertyQuery::create()
             ->filterByProClass('p')
@@ -610,6 +869,22 @@ class Person extends BasePerson implements PhotoInterface
         NoteQuery::create()->filterByPerson($this)->delete($con);
 
         return parent::preDelete($con);
+    }
+
+    /**
+     * Fire PERSON_DELETED for every path that removes a person.
+     *
+     * This lives on the model rather than in the API route because people are
+     * deleted from more than one place — DELETE /api/person/{id} and the
+     * member cascade in DELETE /api/family/{id}?deleteMembers=true, which
+     * never reached the route-level dispatch at all. Propel calls postDelete()
+     * exactly once per delete(), so every path fires the hook exactly once and
+     * no future caller can forget to.
+     */
+    public function postDelete(?ConnectionInterface $con = null): void
+    {
+        HookManager::doAction(Hooks::PERSON_DELETED, (int) $this->getId(), $this->hookDataSnapshot ?? []);
+        $this->hookDataSnapshot = null;
     }
 
     public function getProperties()
@@ -665,9 +940,10 @@ class Person extends BasePerson implements PhotoInterface
         $name_func,
         array $exportCustomDefs
     ): array {
+        $customFieldService = new CustomFieldService();
         $rawQry = PersonCustomQuery::create();
         foreach ($allPersonCustomFields as $customfield) {
-            if (AuthenticationManager::getCurrentUser()->isEnabledSecurity($customfield->getFieldSecurity())) {
+            if ($customFieldService->canView($customfield->getFieldSecurity())) {
                 $rawQry->addAsColumn(
                     str_replace(['.', '(', ')'], '', $customfield->getId()),
                     $customfield->getId()
@@ -765,13 +1041,16 @@ class Person extends BasePerson implements PhotoInterface
         if (!$birthDate instanceof \DateTimeImmutable || $this->hideAge()) {
             return false;
         }
-        $now = $date === null ? new \DateTimeImmutable('today') : \DateTimeImmutable::createFromFormat('Y-m-d', $date);
+        $now = $date === null ? new \DateTimeImmutable('today') : \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
 
         if (!$now instanceof \DateTimeImmutable) {
             return false;
         }
 
-        $age = date_diff($now, $birthDate);
+        $age = MiscUtils::ageOn($birthDate, $now);
+        if ($age === null) {
+            return false;
+        }
 
         if ($age->y < 1) {
             $monthStr = ngettext('%d month old', '%d months old', $age->m);
@@ -792,22 +1071,15 @@ class Person extends BasePerson implements PhotoInterface
         }
     }
 
-    public function getNumericAge(): int
+    /** Whole years, 0 under a year, or null for a hidden age, an unknown birth date or a birth date in the future. */
+    public function getNumericAge(): ?int
     {
         $birthDate = $this->getBirthDate();
         if (!$birthDate instanceof \DateTimeImmutable || $this->hideAge()) {
-            return false;
+            return null;
         }
 
-        $now = date_create('today');
-        $age = date_diff($now, $birthDate);
-        if ($age->y < 1) {
-            $ageValue = 0;
-        } else {
-            $ageValue = $age->y;
-        }
-
-        return $ageValue;
+        return MiscUtils::ageOn($birthDate, new \DateTimeImmutable('today'))?->y;
     }
 
     public function getFullNameWithAge(): string
@@ -825,16 +1097,21 @@ class Person extends BasePerson implements PhotoInterface
         return $array;
     }
 
-    public function getEmail(): ?string
+    /**
+     * Returns true when the person has not been deactivated.
+     * An empty/null per_DateDeactivated means the person is active.
+     */
+    public function isActive(): bool
     {
-        if (parent::getEmail() === null) {
-            $family = $this->getFamily();
-            if ($family !== null) {
-                return $family->getEmail();
-            }
-        }
+        return empty($this->getDateDeactivated());
+    }
 
-        return parent::getEmail();
+    /**
+     * Return the person's status as text ('Active' or 'Inactive').
+     */
+    public function getStatusText(): string
+    {
+        return $this->isActive() ? gettext('Active') : gettext('Inactive');
     }
 
     /**
@@ -921,6 +1198,23 @@ class Person extends BasePerson implements PhotoInterface
         return $family?->getCountry() ?? '';
     }
 
+    /**
+     * Format the person's physical address with personal-field overrides and
+     * family primary-address fallback. The family's secondary/mailing address
+     * is intentionally kept separate from this physical address.
+     */
+    public function getResolvedAddress(string $separator = ' '): string
+    {
+        return Family::formatAddressBlock([
+            'Address1' => $this->getResolvedAddress1(),
+            'Address2' => $this->getResolvedAddress2(),
+            'City' => $this->getResolvedCity(),
+            'State' => $this->getResolvedState(),
+            'Zip' => $this->getResolvedZip(),
+            'Country' => $this->getResolvedCountry(),
+        ], $separator);
+    }
+
     public function getResolvedHomePhone(): string
     {
         if (!empty(parent::getHomePhone())) {
@@ -928,5 +1222,54 @@ class Person extends BasePerson implements PhotoInterface
         }
         $family = $this->getFamily();
         return $family?->getHomePhone() ?? '';
+    }
+
+    public function getVisibleCustomFieldDefinitions(): array
+    {
+        return (new CustomFieldService())->getVisiblePersonFields();
+    }
+
+    /**
+     * Returns this person's custom field values, filtered to only the fields the
+     * current user is permitted to view (GHSA-p6xx-xx98-f323).
+     *
+     * `person_custom` stores each custom field as a dynamically-added column keyed
+     * by the field's short code (PersonCustomMaster::getId()); it is not part of the
+     * generated Propel schema, so these values are never present in
+     * Person::exportTo()/toArray() output (that only surfaces the table's real
+     * Propel column, `per_ID`, under the one-to-one `singlePersonCustom` key).
+     * Callers that need per-field custom data — e.g. the JSON API — must use this
+     * method instead of relying on `singlePersonCustom` from exportTo().
+     *
+     * @return array<int, array{id: string, name: string, value: string}>
+     */
+    public function getVisibleCustomFieldValues(): array
+    {
+        $visibleFields = $this->getVisibleCustomFieldDefinitions();
+        if (empty($visibleFields)) {
+            return [];
+        }
+
+        $rawQry = PersonCustomQuery::create();
+        foreach ($visibleFields as $field) {
+            $rawQry->addAsColumn(str_replace(['.', '(', ')'], '', $field->getId()), $field->getId());
+        }
+        $personCustomData = $rawQry->findOneByPerId($this->getId());
+
+        $result = [];
+        if ($personCustomData) {
+            foreach ($visibleFields as $field) {
+                $value = trim((string) $personCustomData->getVirtualColumn(str_replace(['.', '(', ')'], '', $field->getId())));
+                if ($value !== '') {
+                    $result[] = [
+                        'id'    => $field->getId(),
+                        'name'  => $field->getName(),
+                        'value' => $value,
+                    ];
+                }
+            }
+        }
+
+        return $result;
     }
 }

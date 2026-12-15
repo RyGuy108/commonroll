@@ -1,50 +1,22 @@
 <?php
 
-use ChurchCRM\Authentication\AuthenticationManager;
-use ChurchCRM\dto\ChurchMetaData;
 use ChurchCRM\dto\SystemURLs;
+use ChurchCRM\Service\DatabaseVersionService;
+use ChurchCRM\Service\TelemetryService;
 use ChurchCRM\Utils\VersionUtils;
 use Slim\Routing\RouteCollectorProxy;
 use Slim\Views\PhpRenderer;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
-// Limited access page for users with no admin permissions (GHSA-5w59-32c8-933v)
+// The interim "limited access" landing is retired: a self-service login now
+// lands in the Member Portal (#9863, design §2.2), and MP8 (#9869) deleted the
+// template this route used to render. The route itself stays — permanently — so
+// links in old emails and bookmarks keep working.
 $app->get('/limited-access', function (Request $request, Response $response): Response {
-    $renderer = new PhpRenderer(__DIR__ . '/../templates/');
-    $userName = '';
-    $churchName = ChurchMetaData::getChurchName();
-    $verifyUrl = '';
-
-    // Try to get the user info from the active session
-    try {
-        if (AuthenticationManager::validateUserSessionIsActive(false)) {
-            $user = AuthenticationManager::getCurrentUser();
-            $person = $user->getPerson();
-            $userName = $person ? ($person->getFirstName() . ' ' . $person->getLastName()) : $user->getUserName();
-
-            // Only generate the verify link when EditSelf is explicitly enabled.
-            // Users with EditSelf=0 must not receive a family-verification token even
-            // when they belong to a family — the verify flow is a self-edit capability
-            // that requires the explicit permission flag. (Fixes #9079)
-            $familyId = $person ? $person->getFamId() : 0;
-            if ($familyId > 0 && $user->isEditSelfEnabled()) {
-                $token = new \ChurchCRM\model\ChurchCRM\Token();
-                $token->build('verifyFamily', $familyId);
-                $token->save();
-                $verifyUrl = SystemURLs::getRootPath() . '/external/verify/' . $token->getToken();
-            }
-        }
-    } catch (\Throwable $e) {
-        // Session might be invalid — that's OK, just show the page without user info
-    }
-
-    return $renderer->render($response, 'limited-access.php', [
-        'sRootPath' => SystemURLs::getRootPath(),
-        'userName' => $userName,
-        'churchName' => $churchName,
-        'verifyUrl' => $verifyUrl,
-    ]);
+    return $response
+        ->withStatus(302)
+        ->withHeader('Location', SystemURLs::getRootPath() . '/portal/');
 });
 
  $app->group('/system', function (RouteCollectorProxy $group): void {
@@ -58,16 +30,33 @@ $app->get('/limited-access', function (Request $request, Response $response): Re
         }
         if (!empty($_SESSION['dbUpgradeError'])) {
             $errorMessage = $_SESSION['dbUpgradeError'];
-            unset($_SESSION['dbUpgradeError']);
+            // Preserve the failure until an administrator repairs it; avoid automatic retry loops.
+            unset($_SESSION['dbUpgradePending']);
         }
 
         $dbVersion = VersionUtils::getDBVersion();
         $softwareVersion = VersionUtils::getInstalledVersion();
 
+        if (empty($errorMessage) && !empty($_SESSION['dbUpgradePending']) && version_compare($softwareVersion, $dbVersion, '>')) {
+            $response = $response->withHeader('Cache-Control', 'no-store')
+                ->withHeader('Refresh', '1; url=' . SystemURLs::getRootPath() . '/external/system/db-upgrade');
+            return $renderer->render($response, 'system-db-progress.php', ['sRootPath' => SystemURLs::getRootPath()]);
+        }
+        if (empty($errorMessage) && !empty($_SESSION['dbUpgradePending']) && $softwareVersion === $dbVersion) {
+            unset($_SESSION['dbUpgradePending']);
+            return $response->withHeader('Location', SystemURLs::getRootPath() . '/session/end')->withStatus(303);
+        }
+
         // Issue 3 fix: if versions match and no upgrade error, there is nothing to show here.
         // Redirect to root so a direct visit to this URL is not misleading.
         if (empty($errorMessage) && version_compare($softwareVersion, $dbVersion, '>=')) {
             return $response->withHeader('Location', SystemURLs::getRootPath() . '/')->withStatus(302);
+        }
+
+        try {
+            TelemetryService::captureVersionMismatch($dbVersion, empty($errorMessage) ? 'database_newer' : 'upgrade_failed');
+        } catch (\Throwable) {
+            // Reporting must never hide this page.
         }
 
         $pageArgs = [
@@ -76,6 +65,7 @@ $app->get('/limited-access', function (Request $request, Response $response): Re
             'dbVersion' => $dbVersion,
             'softwareVersion' => $softwareVersion,
             'errorMessage' => $errorMessage,
+            'databaseNotice' => $errorMessage ? DatabaseVersionService::getSecurityRiskMessage() : null,
         ];
         return $renderer->render($response, 'system-db-update.php', $pageArgs);
     });

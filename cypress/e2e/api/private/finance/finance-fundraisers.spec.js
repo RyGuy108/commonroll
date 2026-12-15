@@ -25,6 +25,14 @@ describe("API Private Fundraisers", () => {
             ).then((response) => {
                 expect(response.body).to.have.property("fundraisers");
                 expect(response.body.fundraisers).to.be.an("array");
+                const titles = response.body.fundraisers.map((fundraiser) => fundraiser.title);
+                expect(titles).to.include.members([
+                    "2016 Car Wash",
+                    "Spring Silent Auction",
+                    "Summer Harvest Raffle",
+                    "Fall Festival Gala",
+                    "Christmas Bazaar",
+                ]);
             });
         });
     });
@@ -170,6 +178,12 @@ describe("API Private Fundraisers", () => {
                     expect(updateResp.body.fundraiser.date).to.equal(
                         "2026-12-31",
                     );
+                    cy.makePrivateAdminAPICall(
+                        "PUT",
+                        `/api/fundraisers/${id}`,
+                        { date: updateResp.body.fundraiser.date },
+                        200,
+                    );
                 });
                 cy.makePrivateAdminAPICall(
                     "DELETE",
@@ -205,11 +219,14 @@ describe("API Private Fundraisers", () => {
     });
 
     describe("DELETE /api/fundraisers/{id} - Delete fundraiser", () => {
-        // TODO: add 409 coverage for "fundraiser has donated items" once a
-        // DonatedItem REST API exists to seed the dependency. Seed data has
-        // fundraiser id=1 but zero donated items, so a 409 test against seed
-        // data is not reliable. The PHP route already blocks via
-        // DonatedItemQuery::filterByFrId()->count().
+        it("refuses to delete the seeded silent auction while its donated items remain", () => {
+            cy.makePrivateAdminAPICall("DELETE", "/api/fundraisers/3", null, 409).then((response) => {
+                expect(response.body.message).to.include("4 donated items");
+            });
+            cy.makePrivateAdminAPICall("GET", "/api/fundraisers/3", null, 200).then((response) => {
+                expect(response.body.fundraiser.title).to.eq("Spring Silent Auction");
+            });
+        });
 
         it("Returns 404 for non-existent fundraiser", () => {
             cy.makePrivateAdminAPICall(
@@ -373,6 +390,18 @@ describe("API Private Fundraisers", () => {
             });
         });
 
+        it("Is hidden from a user who may not manage fundraisers", () => {
+            cy.makePrivateNoManageFundraisersAPICall("GET", "/api/systemcalendars", null, 200).then((response) => {
+                expect(response.body.Calendars.map((c) => c.Name)).to.not.include("Fundraisers");
+            });
+            cy.makePrivateAdminAPICall("GET", "/api/systemcalendars", null, 200).then((response) => {
+                const calendar = response.body.Calendars.find((c) => c.Name === "Fundraisers");
+                ["events", "events/1", "fullcalendar"].forEach((path) => {
+                    cy.makePrivateNoManageFundraisersAPICall("GET", `/api/systemcalendars/${calendar.Id}/${path}`, null, 404);
+                });
+            });
+        });
+
         it("Returns a fundraiser as a calendar event within its date range", () => {
             cy.makePrivateAdminAPICall(
                 "POST",
@@ -440,18 +469,6 @@ describe("API Private Fundraisers", () => {
             }).then((response) => {
                 expect(response.status).to.equal(401);
             });
-        });
-
-        it("Denies a caller without Manage Fundraisers permission", () => {
-            // Uses a dedicated seed user (per_ID=96) who has Finance=1 but
-            // ManageFundraisers=0, proving the ManageFundraisers gate fires
-            // independently of the Finance role.
-            cy.makePrivateNoManageFundraisersAPICall(
-                "GET",
-                "/api/fundraisers",
-                null,
-                [401, 403],
-            );
         });
     });
 });

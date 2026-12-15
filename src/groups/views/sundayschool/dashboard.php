@@ -4,10 +4,14 @@ use ChurchCRM\Authentication\AuthenticationManager;
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\model\ChurchCRM\Person;
 use ChurchCRM\Utils\InputUtils;
+use ChurchCRM\view\PersonDeleteGuard;
 use ChurchCRM\Utils\LoggerUtils;
 use ChurchCRM\Utils\MiscUtils;
 
 require SystemURLs::getDocumentRoot() . '/Include/Header.php';
+
+$dashboardSwitchActive = 'sundayschool';
+include SystemURLs::getDocumentRoot() . '/Include/partials/dashboard-switch.php';
 
 ?>
 
@@ -182,15 +186,26 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
         <h3 class="card-title"><i class="fa-solid fa-bolt me-2"></i><?= gettext('Quick Actions') ?></h3>
     </div>
     <div class="card-body">
-        <div class="d-flex flex-wrap" style="gap:.5rem;">
+        <div class="d-flex flex-wrap gap-2">
             <?php if ($canManageGroups) { ?>
                 <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#add-class">
                     <i class="fa-solid fa-plus me-1"></i><?= gettext('Add New Class') ?>
                 </button>
             <?php } ?>
-            <a href="<?= $sRootPath ?>/groups/sundayschool/reports" class="btn btn-outline-primary">
-                <i class="fa-solid fa-file-pdf me-1"></i><?= gettext('Reports') ?>
+            <a href="<?= $sRootPath ?>/groups/reports/photo-book" target="_blank" rel="noopener" class="btn btn-outline-primary">
+                <i class="fa-solid fa-book me-1"></i><?= gettext('PhotoBook') ?>
             </a>
+            <a href="<?= $sRootPath ?>/groups/sundayschool/reports/class-list" target="_blank" rel="noopener" class="btn btn-outline-primary">
+                <i class="fa-solid fa-list me-1"></i><?= gettext('Class List') ?>
+            </a>
+            <a href="<?= $sRootPath ?>/groups/sundayschool/reports" class="btn btn-outline-primary">
+                <i class="fa-solid fa-clipboard-check me-1"></i><?= gettext('Attendance Sheet') ?>
+            </a>
+            <?php if ($canManageGroups) { ?>
+            <a href="<?= $sRootPath ?>/groups/reports" class="btn btn-outline-primary">
+                <i class="fa-solid fa-address-book me-1"></i><?= gettext('Group Directory') ?>
+            </a>
+            <?php } ?>
             <a href="<?= $sRootPath ?>/api/groups/sundayschool/export/classlist" class="btn btn-outline-info">
                 <i class="fa-solid fa-file-csv me-1"></i><?= gettext('Class List Export') ?>
             </a>
@@ -209,7 +224,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
             <button type="button" class="btn btn-tool" data-card-widget="remove"><i class="fa-solid fa-xmark"></i></button>
         </div>
     </div>
-    <div class="card-body" style="overflow: visible;">
+    <div class="card-body overflow-visible">
         <table id="sundayschoolClasses" class="table table-bordered data-table w-100">
             <thead>
                 <tr>
@@ -264,10 +279,10 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                                         class="dropdown-item AddToCart"
                                         data-cart-id="<?= $class['id'] ?>"
                                         data-cart-type="group"
-                                        data-label-add="<?= gettext('Add all to Cart') ?>"
-                                        data-label-remove="<?= gettext('Remove all from Cart') ?>">
+                                        data-label-add="<?= gettext('Add All to Cart') ?>"
+                                        data-label-remove="<?= gettext('Remove All from Cart') ?>">
                                         <i class="fa-solid fa-cart-plus me-2"></i>
-                                        <span class="cart-label"><?= gettext('Add all to Cart') ?></span>
+                                        <span class="cart-label"><?= gettext('Add All to Cart') ?></span>
                                     </button>
                                     <?php } ?>
                                     <div class="dropdown-divider"></div>
@@ -296,7 +311,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
             <button type="button" class="btn btn-tool" data-card-widget="remove"><i class="fa-solid fa-xmark"></i></button>
         </div>
     </div>
-    <div class="card-body" style="overflow: visible;">
+    <div class="card-body overflow-visible">
         <table id="sundayschoolMissing" class="table table-bordered data-table w-100">
             <thead>
                 <tr>
@@ -371,7 +386,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                                     <button type="button"
                                         class="dropdown-item text-danger delete-person"
                                         data-person_id="<?= $kidId ?>"
-                                        data-person_name="<?= InputUtils::escapeAttribute($firstName . ' ' . $LastName) ?>">
+                                        data-person_name="<?= InputUtils::escapeAttribute($firstName . ' ' . $LastName) ?>"<?= PersonDeleteGuard::attributes((int) $kidId) ?>>
                                         <i class="fa-solid fa-trash me-2"></i><?= gettext('Delete') ?>
                                     </button>
                                 </div>
@@ -411,6 +426,6 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
 
 <?php } ?>
 
-<script src="<?= SystemURLs::getRootPath() ?>/skin/v2/groups-sundayschool-dashboard.min.js"></script>
+<script src="<?= SystemURLs::assetVersioned('/skin/v2/groups-sundayschool-dashboard.min.js') ?>"></script>
 
 <?php require SystemURLs::getDocumentRoot() . '/Include/Footer.php'; ?>

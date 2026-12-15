@@ -4,16 +4,21 @@ namespace ChurchCRM\Backup;
 
 use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
+use ChurchCRM\model\ChurchCRM\ConfigQuery;
 use ChurchCRM\Utils\FileSystemUtils;
 use ChurchCRM\Service\SystemService;
 use ChurchCRM\Utils\SQLUtils;
+use ChurchCRM\Utils\SystemIdentity;
 use ChurchCRM\Utils\LoggerUtils;
+use ChurchCRM\Utils\ImageSupportUtils;
 use Exception;
 use PharData;
 use Propel\Runtime\Propel;
 
 class RestoreJob extends JobBase
 {
+    private const array ALLOWED_IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+
     private \SplFileInfo $RestoreFile;
     public array $Messages = [];
 
@@ -132,11 +137,12 @@ class RestoreJob extends JobBase
         
         // Create a unique extraction directory for full backup restore
         $extractDir = sys_get_temp_dir() . '/churchcrm_restore_' . bin2hex(random_bytes(8));
-        mkdir($extractDir, 0750, true);
+        mkdir($extractDir, 0700, true);
         
         LoggerUtils::getAppLogger()->debug('Extracting ' . $this->RestoreFile . ' to ' . $extractDir);
         $phar->extractTo($extractDir);
         LoggerUtils::getAppLogger()->debug('Finished extraction');
+        $this->rejectSymlinksAndDotDot($extractDir);
 
         try {
             $sqlFile = $extractDir . '/ChurchCRM-Database.sql';
@@ -165,28 +171,39 @@ class RestoreJob extends JobBase
         LoggerUtils::getAppLogger()->debug('Finished restoring full archive');
     }
 
+
     /**
-     * Validate that extracted Images directory contains only image files.
-     * Prevents RCE by removing any PHP/script files that may have been
-     * embedded in a malicious backup archive.
+     * Reject symlinks and path traversal (..) entries after extraction.
+     * Aborts the restore if any are found.
+     */
+    private function rejectSymlinksAndDotDot(string $dir): void
+    {
+        $iterator = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::SELF_FIRST
+        );
+        foreach ($iterator as $file) {
+            $pathname = $file->getPathname();
+            if (is_link($pathname)) {
+                LoggerUtils::getAppLogger()->warning('Restore: rejecting symlink in archive: ' . $pathname);
+                throw new Exception('Restore aborted: archive contains a symlink which is not allowed.');
+            }
+            if (str_contains($file->getFilename(), '..') || str_contains($pathname, '/../') || str_contains($pathname, '/..')) {
+                LoggerUtils::getAppLogger()->warning('Restore: rejecting path traversal entry: ' . $pathname);
+                throw new Exception('Restore aborted: archive contains a path traversal entry which is not allowed.');
+            }
+        }
+    }
+
+    /**
+     * Keep only files with a known image extension and image MIME type;
+     * everything else is removed before the directory is copied into the webroot.
      *
      * @param string $dir Path to the extracted Images directory
-     * @throws Exception If executable PHP files are found (aborts restore)
+     * @throws Exception If a rejected file cannot be removed (aborts restore)
      */
     private function validateExtractedImages(string $dir): void
     {
-        // Aligned with Photo.php allowed types — no SVG (XSS risk) or BMP
-        $allowedMimeTypes = [
-            'image/jpeg',
-            'image/jpg',
-            'image/png',
-            'image/gif',
-            'image/webp',
-        ];
-
-        // Executable extensions that must never be copied to the webroot
-        $dangerousExtensions = ['php', 'phtml', 'php3', 'php4', 'php5', 'php7', 'phps', 'phar', 'shtml'];
-
         $iterator = new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
             \RecursiveIteratorIterator::LEAVES_ONLY
@@ -203,15 +220,17 @@ class RestoreJob extends JobBase
             $filePath = $file->getPathname();
             $extension = strtolower($file->getExtension());
 
-            // Immediately abort if any executable file is found
-            if (\in_array($extension, $dangerousExtensions, true)) {
-                LoggerUtils::getAppLogger()->error('Restore aborted: dangerous file found in backup archive: ' . $filePath);
-                throw new Exception('Restore aborted: backup archive contains a potentially dangerous file (' . $file->getFilename() . '). This may indicate a compromised backup.');
+            if (!\in_array($extension, self::ALLOWED_IMAGE_EXTENSIONS, true)) {
+                LoggerUtils::getAppLogger()->warning('Restore: removing file with non-image extension from backup: ' . $filePath);
+                if (!unlink($filePath)) {
+                    throw new Exception('Restore aborted: could not remove non-image file from backup (' . $file->getFilename() . '). Check file permissions.');
+                }
+                continue;
             }
 
-            // Check MIME type for all other files — remove non-images
+            // Check MIME type for all other files — remove non-images (see ImageSupportUtils for allowed types)
             $mimeType = $finfo->file($filePath);
-            if (!\in_array($mimeType, $allowedMimeTypes, true)) {
+            if (!ImageSupportUtils::isAllowedMimeType($mimeType)) {
                 LoggerUtils::getAppLogger()->warning('Restore: removing non-image file from backup: ' . $filePath . ' (MIME: ' . $mimeType . ')');
                 if (!unlink($filePath)) {
                     // Cannot remove non-image file — abort to prevent it reaching the webroot
@@ -226,7 +245,7 @@ class RestoreJob extends JobBase
     private function restoreGZSQL(): void
     {
         LoggerUtils::getAppLogger()->debug('Decompressing gzipped SQL file: ' . $this->RestoreFile);
-        $sqlFile = sys_get_temp_dir() . '/ChurchCRM-Database.sql';
+        $sqlFile = sys_get_temp_dir() . '/churchcrm_restore_sql_' . bin2hex(random_bytes(8)) . '.sql';
         file_put_contents($sqlFile, gzdecode(file_get_contents($this->RestoreFile)));
         $this->restoreSQLBackup($sqlFile);
         unlink($sqlFile);
@@ -237,7 +256,15 @@ class RestoreJob extends JobBase
         //When restoring a database, do NOT let the database continue to create remote backups.
         //This can be very troublesome for users in a testing environment.
         LoggerUtils::getAppLogger()->debug('Starting post-restore cleanup');
-        
+
+        // SystemConfig still caches the replaced database, so read the restored ID from the table. A dump
+        // without one (ChurchInfo 1.x, an old schema) keeps this server's identity.
+        try {
+            SystemIdentity::adopt((string) ConfigQuery::create()->findOneByName('sSystemID')?->getValue());
+        } catch (\Throwable $e) {
+            LoggerUtils::getAppLogger()->debug('Restored database has no system ID: ' . $e->getMessage());
+        }
+
         // Disable the external backup plugin if it was enabled
         try {
             SystemConfig::setValue('plugin.external-backup.enabled', '0');
@@ -246,22 +273,6 @@ class RestoreJob extends JobBase
         } catch (\Throwable $e) {
             // Config key might not exist in restored database - that's OK
             LoggerUtils::getAppLogger()->debug('Could not disable external backup plugin (config may not exist): ' . $e->getMessage());
-        }
-
-        // Rebuild views to ensure they are current after restore
-        $this->rebuildViews();
-    }
-
-    private function rebuildViews(): void
-    {
-        LoggerUtils::getAppLogger()->debug('Rebuilding database views after restore');
-        $connection = Propel::getConnection();
-        $viewsFile = SystemURLs::getDocumentRoot() . '/mysql/upgrade/rebuild_views.sql';
-        if (file_exists($viewsFile)) {
-            SQLUtils::sqlImport($viewsFile, $connection);
-            LoggerUtils::getAppLogger()->debug('Database views rebuilt successfully');
-        } else {
-            LoggerUtils::getAppLogger()->warning('Could not find rebuild_views.sql at: ' . $viewsFile);
         }
     }
 

@@ -1,9 +1,9 @@
 /// <reference types="cypress" />
 
 /**
- * API tests for the admin-only Donation Funds CRUD + reorder endpoints.
+ * API tests for the Finance-role Donation Funds CRUD + reorder endpoints.
  *
- * All write operations require Admin role:
+ * All write operations require Finance role (or Admin):
  *   POST   /finance/api/funds          → Create fund
  *   PUT    /finance/api/funds/{id}     → Update fund
  *   DELETE /finance/api/funds/{id}     → Delete fund (409 if pledges exist)
@@ -14,7 +14,7 @@
 
 const BASE = "/finance/api/funds";
 
-describe("API Admin Finance Funds - POST (create)", () => {
+describe("API Finance Funds - POST (create)", () => {
     beforeEach(() => {
         cy.setupAdminSession();
     });
@@ -50,7 +50,7 @@ describe("API Admin Finance Funds - POST (create)", () => {
     });
 });
 
-describe("API Admin Finance Funds - PUT (update)", () => {
+describe("API Finance Funds - PUT (update)", () => {
     beforeEach(() => {
         cy.setupAdminSession();
     });
@@ -114,7 +114,7 @@ describe("API Admin Finance Funds - PUT (update)", () => {
     });
 });
 
-describe("API Admin Finance Funds - DELETE", () => {
+describe("API Finance Funds - DELETE", () => {
     beforeEach(() => {
         cy.setupAdminSession();
     });
@@ -143,7 +143,7 @@ describe("API Admin Finance Funds - DELETE", () => {
     });
 });
 
-describe("API Admin Finance Funds - PATCH order (reorder)", () => {
+describe("API Finance Funds - PATCH order (reorder)", () => {
     beforeEach(() => {
         cy.setupAdminSession();
     });
@@ -182,7 +182,7 @@ describe("API Admin Finance Funds - PATCH order (reorder)", () => {
     });
 });
 
-describe("API Admin Finance Funds - Access control", () => {
+describe("API Finance Funds - Access control", () => {
     it("Returns 401 when unauthenticated", () => {
         cy.clearCookies();
         cy.request({
@@ -195,20 +195,110 @@ describe("API Admin Finance Funds - Access control", () => {
         });
     });
 
-    it("Returns 401 or 403 for a caller without Finance permission", () => {
-        cy.makePrivateNoFinanceAPICall("POST", BASE, { name: "x" }, [401, 403]);
+    it("Finance-only user (non-admin) can create, update, reorder, and delete a fund", () => {
+        // Verifies that Finance role alone is sufficient - Admin is not required.
+        const name = `CyFinanceOnly ${Date.now()}`;
+        cy.makePrivateFinanceOnlyAPICall("POST", BASE, { name, description: "Finance role test", active: true }, 201).then(
+            (createResp) => {
+                const id = createResp.body.fund.id;
+                expect(id).to.be.a("number");
+
+                cy.makePrivateFinanceOnlyAPICall("PUT", `${BASE}/${id}`, { name, description: "updated" }, 200).then(
+                    (updateResp) => {
+                        expect(updateResp.body.fund.description).to.equal("updated");
+                    },
+                );
+
+                cy.makePrivateFinanceOnlyAPICall("PATCH", `${BASE}/${id}/order`, { direction: "down" }, 200);
+
+                cy.makePrivateFinanceOnlyAPICall("DELETE", `${BASE}/${id}`, null, 200);
+            },
+        );
+    });
+});
+
+describe("API Finance Funds - categories", () => {
+    const stamp = Date.now();
+    const created = [];
+
+    beforeEach(() => {
+        cy.setupAdminSession();
     });
 
-    it("Returns 401 or 403 for a caller without Admin or Finance permission", () => {
-        // makePrivateUserAPICall uses a standard (non-admin, non-finance) key.
-        // The /finance module applies FinanceRoleAuthMiddleware at module level,
-        // so a non-finance user is blocked before AdminRoleAuthMiddleware is reached.
-        // Either 401 (unauthenticated key) or 403 (insufficient role) is acceptable.
-        cy.makePrivateUserAPICall("POST", BASE, { name: "x" }, [401, 403]);
+    after(() => {
+        cy.setupAdminSession();
+        created.forEach((id) => cy.makePrivateAdminAPICall("DELETE", `${BASE}/${id}`, null, [200, 404]));
     });
 
-    // NOTE: Testing the Finance-role-but-not-Admin boundary is not covered here
-    // because there is no seeded Finance-only API key in the test fixtures.
-    // AdminRoleAuthMiddleware rejection in that case is covered by the
-    // middleware unit tests.
+    function createFund(name, category) {
+        return cy.makePrivateAdminAPICall("POST", BASE, { name, category }, 201).then((resp) => {
+            created.push(resp.body.fund.id);
+            return resp.body.fund;
+        });
+    }
+
+    it("Creates a fund without a category (backward compatible) with category null", () => {
+        createFund(`CyNoCat ${stamp}`).then((fund) => {
+            expect(fund.category).to.equal(null);
+        });
+    });
+
+    it("Creates a fund with a category and lists it", () => {
+        const category = `CyCat ${stamp}`;
+        createFund(`CyCatFund ${stamp}`, category).then((fund) => {
+            expect(fund.category).to.equal(category);
+            cy.makePrivateAdminAPICall("GET", `${BASE}/categories`, null, 200).then((resp) => {
+                expect(resp.body.categories).to.include(category);
+            });
+        });
+    });
+
+    it("PUT sets, leaves unchanged when omitted, and clears with empty string", () => {
+        const category = `CyPut ${stamp}`;
+        createFund(`CyPutFund ${stamp}`).then((fund) => {
+            cy.makePrivateAdminAPICall("PUT", `${BASE}/${fund.id}`, { category }, 200).then((resp) => {
+                expect(resp.body.fund.category).to.equal(category);
+            });
+            cy.makePrivateAdminAPICall("PUT", `${BASE}/${fund.id}`, { description: "x" }, 200).then((resp) => {
+                expect(resp.body.fund.category).to.equal(category);
+            });
+            cy.makePrivateAdminAPICall("PUT", `${BASE}/${fund.id}`, { category: "" }, 200).then((resp) => {
+                expect(resp.body.fund.category).to.equal(null);
+            });
+        });
+    });
+
+    it("Rejects a category longer than 50 characters", () => {
+        cy.makePrivateAdminAPICall("POST", BASE, { name: `CyLong ${stamp}`, category: "x".repeat(51) }, 400);
+    });
+
+    it("Renames a category across funds and deletes it", () => {
+        const oldName = `CyOld ${stamp}`;
+        const newName = `CyNew ${stamp}`;
+        createFund(`CyRenA ${stamp}`, oldName).then((a) => {
+            createFund(`CyRenB ${stamp}`, oldName).then((b) => {
+                cy.makePrivateAdminAPICall("PUT", `${BASE}/categories`, { name: oldName, newName }, 200).then((resp) => {
+                    expect(resp.body.updated).to.equal(2);
+                });
+                cy.makePrivateAdminAPICall("GET", `${BASE}/categories`, null, 200).then((resp) => {
+                    expect(resp.body.categories).to.include(newName);
+                    expect(resp.body.categories).to.not.include(oldName);
+                });
+                cy.makePrivateAdminAPICall("DELETE", `${BASE}/categories?name=${encodeURIComponent(newName)}`, null, 200).then(
+                    (resp) => {
+                        expect(resp.body.updated).to.equal(2);
+                    },
+                );
+                cy.makePrivateAdminAPICall("PUT", `${BASE}/${a.id}`, { description: "still exists" }, 200).then((resp) => {
+                    expect(resp.body.fund.category).to.equal(null);
+                });
+                cy.makePrivateAdminAPICall("PUT", `${BASE}/${b.id}`, { description: "still exists" }, 200);
+            });
+        });
+    });
+
+    it("Rejects empty rename and delete names", () => {
+        cy.makePrivateAdminAPICall("PUT", `${BASE}/categories`, { name: "", newName: "x" }, 400);
+        cy.makePrivateAdminAPICall("DELETE", `${BASE}/categories?name=`, null, 400);
+    });
 });

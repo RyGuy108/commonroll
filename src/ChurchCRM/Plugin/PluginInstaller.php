@@ -106,9 +106,9 @@ HTACCESS;
      * @param string $pluginsPath Absolute path to src/plugins
      * @param string $downloadUrl The downloadUrl from the approved registry
      *
-     * @return array{pluginId: string, version: string, path: string, verified: bool}
+     * @return array{pluginId: string, version: string, path: string, verified: bool, upgradedFrom: ?string}
      *
-     * @throws PluginAlreadyInstalledException if community/{id} already exists
+     * @throws PluginAlreadyInstalledException if community/{id} exists and the approved version is not newer
      * @throws \RuntimeException               on any other validation or IO failure
      */
     public static function installFromUrl(string $pluginsPath, string $downloadUrl): array
@@ -147,13 +147,36 @@ HTACCESS;
             }
         }
 
-        // (3) Destination check — never overwrite.
+        // Serialize per plugin so a slower, older request cannot replace a newer install.
+        return self::withPluginLock(
+            $pluginsPath,
+            $pluginId,
+            static fn (): array => self::installApproved($pluginsPath, $downloadUrl, $pluginId, $expectedSha, $expectedVersion)
+        );
+    }
+
+    /**
+     * @return array{pluginId: string, version: string, path: string, verified: bool, upgradedFrom: ?string}
+     */
+    private static function installApproved(string $pluginsPath, string $downloadUrl, string $pluginId, string $expectedSha, string $expectedVersion): array
+    {
+        $logger = LoggerUtils::getAppLogger();
+
+        // (3) Destination check — only a newer approved release may replace an install.
         $destDir = $pluginsPath . '/community/' . $pluginId;
+        self::recoverInterruptedUpgrade($destDir);
+        $upgradedFrom = null;
         if (is_dir($destDir)) {
-            throw new PluginAlreadyInstalledException(sprintf(
-                'A plugin is already installed at %s. Uninstall it before reinstalling.',
-                'community/' . $pluginId
-            ));
+            $manifest = json_decode((string) @file_get_contents($destDir . '/plugin.json'), true);
+            $currentVersion = is_array($manifest) ? (string) ($manifest['version'] ?? '') : '';
+            if ($currentVersion === '' || version_compare($expectedVersion, $currentVersion, '<=')) {
+                throw new PluginAlreadyInstalledException(sprintf(
+                    'Version %s of %s is already installed. Uninstall it first to reinstall.',
+                    $currentVersion !== '' ? $currentVersion : 'unknown',
+                    'community/' . $pluginId
+                ));
+            }
+            $upgradedFrom = $currentVersion;
         }
 
         // (4) Download to a temporary file.
@@ -196,7 +219,11 @@ HTACCESS;
                 }
 
                 self::ensureDir(dirname($destDir));
-                self::moveStagedToDest($stagedDir, $destDir);
+                if ($upgradedFrom !== null) {
+                    self::replaceInstalled($stagedDir, $destDir);
+                } else {
+                    self::moveStagedToDest($stagedDir, $destDir);
+                }
 
                 // Ensure the community/.htaccess deny block is in place so
                 // PHP files are never directly HTTP-executable (GHSA-37mf-vq43-5qp9).
@@ -214,9 +241,10 @@ HTACCESS;
                 self::clearUnverifiedFlag($pluginId);
                 self::clearQuarantine($pluginId);
 
-                $logger->info('Community plugin installed (verified)', [
+                $logger->info($upgradedFrom !== null ? 'Community plugin upgraded (verified)' : 'Community plugin installed (verified)', [
                     'plugin' => $pluginId,
                     'version' => $expectedVersion,
+                    'previousVersion' => $upgradedFrom,
                     'path' => $destDir,
                 ]);
 
@@ -226,12 +254,27 @@ HTACCESS;
                     'version' => $expectedVersion,
                     'path' => 'community/' . $pluginId,
                     'verified' => true,
+                    'upgradedFrom' => $upgradedFrom,
                 ];
             } finally {
                 self::recursiveDelete($tmpExtractDir);
             }
         } finally {
             @unlink($tmpZip);
+        }
+    }
+
+    private static function withPluginLock(string $pluginsPath, string $pluginId, callable $operation): array
+    {
+        $lock = fopen(sys_get_temp_dir() . '/churchcrm-plugin-' . md5($pluginsPath) . '-' . $pluginId . '.lock', 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            throw new \RuntimeException('Could not lock the plugin for installation.');
+        }
+        try {
+            return $operation();
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
         }
     }
 
@@ -461,13 +504,17 @@ HTACCESS;
             ]);
         }
 
-        // Delete on-disk files.
-        if (is_dir($communityPath)) {
+        // Delete on-disk files (and any upgrade backup, so it cannot be restored later).
+        self::withPluginLock($pluginsPath, $pluginId, static function () use ($communityPath): array {
             self::recursiveDelete($communityPath);
-        }
+            self::recursiveDelete(self::backupPath($communityPath));
+
+            return [];
+        });
 
         // Clear all plugin.{id}.* config keys.
         $removedKeys = self::clearPluginConfig($pluginId);
+        self::deletePortalGrants($pluginId);
 
         $logger->info('Community plugin uninstalled', [
             'plugin' => $pluginId,
@@ -571,6 +618,24 @@ HTACCESS;
     }
 
     /**
+     * Delete the portal grants administrators gave on the plugin's capabilities
+     * (member sign-in design §8.5). Turning a plugin off keeps them.
+     */
+    private static function deletePortalGrants(string $pluginId): void
+    {
+        try {
+            \ChurchCRM\model\ChurchCRM\PortalGrantQuery::create()
+                ->filterByCapability(\ChurchCRM\Portal\Permissions\PortalCapabilityRegistry::pluginKeyPrefix($pluginId) . '%', \Propel\Runtime\ActiveQuery\Criteria::LIKE)
+                ->delete();
+        } catch (\Throwable $e) {
+            LoggerUtils::getAppLogger()->warning('Could not delete plugin portal grants', [
+                'plugin' => $pluginId,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
      * Write (or verify) the Apache `.htaccess` deny block in the community
      * plugins directory, blocking direct HTTP execution of PHP files.
      *
@@ -599,8 +664,31 @@ HTACCESS;
      */
     private static function downloadToTempFile(string $url): string
     {
+        // When CHURCHCRM_PLUGIN_FIXTURES is set, zips for this reserved host come from that directory instead of the network.
+        $fixtures = getenv('CHURCHCRM_PLUGIN_FIXTURES');
+        if ($fixtures !== false && str_starts_with($url, 'https://fixtures.invalid/')) {
+            $zip = $fixtures . '/' . basename($url);
+            $tmp = tempnam(sys_get_temp_dir(), 'ccrm_plugin_');
+            if ($tmp === false || !is_file($zip) || !copy($zip, $tmp)) {
+                throw new \RuntimeException('Plugin fixture not found.');
+            }
+
+            return $tmp;
+        }
         if (!preg_match('/^https:\/\//i', $url)) {
             throw new \RuntimeException('Plugin downloads must use HTTPS.');
+        }
+        // Block private, loopback, and link-local addresses (SSRF protection)
+        $host = parse_url($url, PHP_URL_HOST);
+        if ($host === null || $host === false) {
+            throw new \RuntimeException('Plugin download URL is invalid.');
+        }
+        $ip = gethostbyname($host);
+        if ($ip === $host && !filter_var($host, FILTER_VALIDATE_IP)) {
+            // Could not resolve; still reject obviously private hostnames
+        }
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+            throw new \RuntimeException('Plugin downloads from private or reserved addresses are not allowed.');
         }
         if (!function_exists('curl_init')) {
             throw new \RuntimeException('cURL is required to install plugins by URL.');
@@ -647,7 +735,6 @@ HTACCESS;
         $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         $errno = curl_errno($ch);
         $error = curl_error($ch);
-        curl_close($ch);
         fclose($fh);
 
         if ($tooLarge) {
@@ -656,11 +743,11 @@ HTACCESS;
         }
         if ($ok === false || $errno !== 0) {
             @unlink($tmp);
-            throw new \RuntimeException('Plugin download failed: ' . ($error ?: 'unknown cURL error'));
+            throw new \RuntimeException('Plugin download failed.');
         }
         if ($httpCode < 200 || $httpCode >= 300) {
             @unlink($tmp);
-            throw new \RuntimeException('Plugin download failed: HTTP ' . $httpCode);
+            throw new \RuntimeException('Plugin download failed.');
         }
 
         return $tmp;
@@ -755,7 +842,7 @@ HTACCESS;
         }
 
         try {
-            $manifest = json_decode((string) file_get_contents($manifestPath), true, 32, JSON_THROW_ON_ERROR);
+            $manifest = json_decode((string) file_get_contents($manifestPath), true, 32);
         } catch (\Throwable $e) {
             throw new \RuntimeException('Plugin manifest is not valid JSON: ' . $e->getMessage());
         }
@@ -915,6 +1002,60 @@ HTACCESS;
             self::recursiveDelete($destDir);
             throw $e;
         }
+    }
+
+    /**
+     * Swap a staged upgrade into place. The old copy is parked in
+     * community/.upgrade-backup/{id}: no plugin.json sits directly in the holder
+     * directory, so plugin discovery never sees it. If the swap fails the old
+     * copy is put back; if the process dies mid-swap, recoverInterruptedUpgrade()
+     * restores it on the next install.
+     */
+    private static function replaceInstalled(string $stagedDir, string $destDir): void
+    {
+        $backup = self::backupPath($destDir);
+        self::recursiveDelete($backup);
+        self::ensureDir(dirname($backup));
+        if (!@rename($destDir, $backup)) {
+            throw new \RuntimeException('Could not move the installed plugin aside for the upgrade.');
+        }
+        try {
+            self::moveStagedToDest($stagedDir, $destDir);
+        } catch (\Throwable $e) {
+            self::recursiveDelete($destDir);
+            if (!@rename($backup, $destDir)) {
+                LoggerUtils::getAppLogger()->error('Could not restore plugin after failed upgrade', ['backup' => $backup]);
+            }
+            throw $e;
+        }
+        self::recursiveDelete($backup);
+    }
+
+    private static function backupPath(string $destDir): string
+    {
+        return dirname($destDir) . '/.upgrade-backup/' . basename($destDir);
+    }
+
+    /**
+     * A backup that still exists means an upgrade never finished (a completed one
+     * deletes it), so the backup is the last known-good copy: put it back.
+     */
+    private static function recoverInterruptedUpgrade(string $destDir): void
+    {
+        $backup = self::backupPath($destDir);
+        if (!is_dir($backup)) {
+            return;
+        }
+        if (is_file($backup . '/plugin.json')) {
+            self::recursiveDelete($destDir);
+            if (@rename($backup, $destDir)) {
+                LoggerUtils::getAppLogger()->warning('Restored plugin from an interrupted upgrade', ['path' => $destDir]);
+
+                return;
+            }
+            throw new \RuntimeException('Could not restore the plugin from an interrupted upgrade.');
+        }
+        self::recursiveDelete($backup);
     }
 
     private static function recursiveCopy(string $from, string $to): void

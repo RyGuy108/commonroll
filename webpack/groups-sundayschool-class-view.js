@@ -4,7 +4,8 @@
  */
 
 import ApexCharts from "apexcharts";
-import "./groups-sundayschool-class-view.css";
+import { notifyAPIError } from "./api-utils";
+import { confirmAction } from "./common/confirm-action";
 
 document.addEventListener("DOMContentLoaded", () => {
   const dataTable = $(".data-table").DataTable(window.CRM.plugin.dataTable);
@@ -27,8 +28,11 @@ document.addEventListener("DOMContentLoaded", () => {
       },
       events: {
         click: (_event, _chartContext, opts) => {
-          if (opts.dataPointIndex !== undefined) {
-            applyBirthdayFilter(barLabels[opts.dataPointIndex]);
+          // -1 means the tap missed every bar. search(undefined) is a getter and returns a string.
+          const index = opts.dataPointIndex;
+          const month = index >= 0 ? barLabels[index] : "";
+          if (month) {
+            applyBirthdayFilter(month);
           }
         },
       },
@@ -80,6 +84,9 @@ document.addEventListener("DOMContentLoaded", () => {
   if (!birthDayFilter || !monthLabel) return;
 
   function applyBirthdayFilter(month) {
+    if (!month) {
+      return;
+    }
     dataTable.column(0).search(month).draw();
     birthDayFilter.classList.remove("d-none");
     monthLabel.textContent = month;
@@ -99,15 +106,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const personId = $btn.data("person-id");
     const personName = String($btn.data("person-name") || "");
 
-    bootbox.confirm({
-      message: i18next.t("Remove {{personName}} from this class?", { personName }),
-      buttons: {
-        confirm: { label: i18next.t("Remove"), className: "btn-warning" },
-        cancel: { label: i18next.t("Cancel"), className: "btn-secondary" },
-      },
-      callback: (result) => {
-        if (!result) return;
-
+    confirmAction(
+      "",
+      i18next.t("Remove {{personName}} from this class?", { personName }),
+      () => {
         $.ajax({
           method: "DELETE",
           url: `${window.CRM.root}/api/groups/${groupId}/removeperson/${personId}`,
@@ -116,14 +118,12 @@ document.addEventListener("DOMContentLoaded", () => {
             window.CRM.notify(i18next.t("Person removed from class."), { type: "success", delay: 3000 });
             dataTable.row($btn.closest("tr")).remove().draw();
           })
-          .fail(() => {
-            window.CRM.notify(i18next.t("Failed to remove from class. Please try again."), {
-              type: "danger",
-              delay: 5000,
-            });
+          .fail((jqXHR) => {
+            notifyAPIError(jqXHR, i18next.t("Failed to remove from class. Please try again."));
           });
       },
-    });
+      { tone: "warning", confirmLabel: i18next.t("Remove"), cancelLabel: i18next.t("Cancel") },
+    );
   });
 
   // ─── Quick Create Today's Event button ───────────────────────────────
@@ -144,6 +144,7 @@ document.addEventListener("DOMContentLoaded", () => {
       method: "POST",
       path: "events/quick-create",
       data: JSON.stringify({ groupId: groupId }),
+      suppressErrorDialog: true,
     })
       .done((resp) => {
         const eventId = resp?.eventId;
@@ -170,8 +171,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }, 600);
       })
       .fail((jqXHR) => {
-        const msg = jqXHR.responseJSON?.message || i18next.t("Failed to create event.");
-        window.CRM.notify(msg, { type: "danger", delay: 5000 });
+        notifyAPIError(jqXHR, i18next.t("Failed to create event."));
         $btn.prop("disabled", false).html(`<i class="fa-solid fa-plus me-1"></i>${i18next.t("Create Today's Event")}`);
       });
   });

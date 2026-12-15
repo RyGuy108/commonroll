@@ -59,7 +59,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
     <div class="card-header d-flex align-items-center">
         <h3 class="card-title"><i class="fa-solid fa-home"></i> <?= gettext('Families') ?></h3>
     </div>
-    <div style="overflow-x: clip; overflow-y: visible;">
+    <div class="table-clip-x">
         <table class="table table-vcenter table-hover card-table" id="families">
             <thead>
                 <tr>
@@ -96,6 +96,9 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                     
                     <td>
                         <?= $family->getLinkHtml(true, true) ?>
+                        <?php if ($family->getNeedsReview()) { ?>
+                            <span class="badge bg-warning-lt text-warning ms-1" title="<?= gettext('Pending review') ?>"><i class="fa-solid fa-user-clock"></i> <?= gettext('Pending review') ?></span>
+                        <?php } ?>
                         <?php if (!$family->isActive()) { ?>
                             <span class="badge bg-light text-dark ms-2" title="<?= gettext('Inactive') ?>">
                                 <i class="fa-solid fa-power-off"></i> <?= gettext('Inactive') ?>
@@ -121,7 +124,8 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                         <?php endif; ?>
                     </td>
                     <td><?= InputUtils::escapeHTML($family->getHomePhone()) ?></td>
-                    <td><?php if ($family->getEmail()): ?><a href="mailto:<?= InputUtils::escapeAttribute($family->getEmail()) ?>" target="_blank" rel="noopener noreferrer"><?= InputUtils::escapeHTML($family->getEmail()) ?></a><?php endif; ?></td>
+                    <td><?php $familyEmail = $family->getEmailRecipient()?->getEmail();
+                    if ($familyEmail): ?><a href="mailto:<?= InputUtils::escapeAttribute($familyEmail) ?>" target="_blank" rel="noopener noreferrer"><?= InputUtils::escapeHTML($familyEmail) ?></a><?php endif; ?></td>
                     <td><?php if ($family->getDateEntered() !== null) { echo $family->getDateEntered()->format('Y-m-d'); } ?></td>
                     <td><?php if ($family->getDateLastEdited() !== null) { echo $family->getDateLastEdited()->format('Y-m-d'); } ?></td>
                     <td class="w-1">
@@ -149,9 +153,9 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                                     <span class="cart-label"><?= $isInCart ? gettext('Remove from Cart') : gettext('Add to Cart') ?></span>
                                 </button>
                                 <div class="dropdown-divider"></div>
-                                <a class="dropdown-item text-danger" href="<?= SystemURLs::getRootPath() ?>/SelectDelete.php?FamilyID=<?= $family->getId() ?>">
+                                <button type="button" class="dropdown-item text-danger delete-family" data-family_id="<?= $family->getId() ?>" data-family_name="<?= InputUtils::escapeAttribute($family->getName()) ?>">
                                     <i class="fa-solid fa-trash me-2"></i><?= gettext('Delete') ?>
-                                </a>
+                                </button>
                             </div>
                         </div>
                     </td>
@@ -215,7 +219,7 @@ $(document).ready(function() {
 
 <?php
 // Load compiled webpack asset for family list interactions
-echo '<script src="' . SystemURLs::getRootPath() . '/skin/v2/people-family-list.min.js"></script>';
+echo '<script src="' . SystemURLs::assetVersioned('/skin/v2/people-family-list.min.js') . '"></script>';
 ?>
 <?php
 require SystemURLs::getDocumentRoot() .  '/Include/Footer.php';

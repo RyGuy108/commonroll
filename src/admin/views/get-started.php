@@ -2,10 +2,12 @@
 
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\Plugin\PluginManager;
+use ChurchCRM\Service\InstallSetupService;
 
 require SystemURLs::getDocumentRoot() . '/Include/Header.php';
 
 $isMailChimpActive = PluginManager::isPluginActive('mailchimp');
+$demoLoaded = InstallSetupService::isDemoDataLoaded();
 ?>
 
 <link rel="stylesheet" href="<?= SystemURLs::assetVersioned('/skin/v2/get-started.min.css') ?>">
@@ -21,23 +23,21 @@ $isMailChimpActive = PluginManager::isPluginActive('mailchimp');
         <!-- Explore with Demo Data -->
         <div class="col-sm-6 mb-4">
             <!-- <a> wrapping the whole card; JS intercepts the click via id -->
-            <a href="#" id="importDemoDataV2" role="button"
-               class="gs-card gs-card--green"
+            <<?= $demoLoaded ? 'div aria-disabled="true" class="gs-card gs-card--green opacity-50 pe-none"' : 'a href="#" id="importDemoDataV2" role="button" class="gs-card gs-card--green"' ?>
+               data-success-url="<?= SystemURLs::getRootPath() ?>/admin/get-started"
                data-has-existing-data="<?= !empty($hasExistingData) ? 'true' : 'false' ?>"
                data-person-count="<?= (int)($personCount ?? 0) ?>"
-               data-family-count="<?= (int)($familyCount ?? 0) ?>"
-               data-person-list-url="<?= SystemURLs::getRootPath() ?>/people/list"
-               data-family-list-url="<?= SystemURLs::getRootPath() ?>/family/">
+               data-family-count="<?= (int)($familyCount ?? 0) ?>">
                 <div class="gs-card-icon">
                     <i class="fa-solid fa-flask"></i>
                 </div>
                 <h5><?= gettext('Explore with Demo Data') ?></h5>
-                <p><?= gettext('Load sample families, people, groups, and giving records. The safest way to learn ChurchCRM before committing your real data.') ?></p>
+                <p><?= gettext('Load sample families, people, groups, events, volunteer ministries and giving records. The safest way to learn ChurchCRM before committing your real data.') ?></p>
                 <span class="gs-card-cta">
-                    <?= gettext('Load demo data') ?>
+                    <?= $demoLoaded ? gettext('Demo data loaded') : gettext('Load demo data') ?>
                     <i class="fa-solid fa-arrow-right fa-sm"></i>
                 </span>
-            </a>
+            </<?= $demoLoaded ? 'div' : 'a' ?>>
         </div>
 
         <!-- Import from CSV -->
@@ -111,7 +111,7 @@ $isMailChimpActive = PluginManager::isPluginActive('mailchimp');
                class="gs-plugin-badge"
                data-bs-toggle="tooltip"
                title="<?= gettext('Enable the MailChimp plugin to sync contacts') ?>">
-                <i class="fa-brands fa-mailchimp" style="color: #ffe01b;"></i>
+                <i class="fa-brands fa-mailchimp mailchimp-icon"></i>
                 MailChimp
                 <span class="badge bg-light text-dark border"><?= gettext('Enable') ?></span>
             </a>
@@ -121,7 +121,7 @@ $isMailChimpActive = PluginManager::isPluginActive('mailchimp');
            class="gs-plugin-badge"
            data-bs-toggle="tooltip"
            title="<?= gettext('Browse all available plugins') ?>">
-            <i class="fa-solid fa-grid-2 text-body-secondary"></i>
+            <i class="fa-solid fa-table-cells-large text-body-secondary"></i>
             <?= gettext('Browse all plugins') ?>
         </a>
     </div>

@@ -3,24 +3,36 @@
  */
 
 import "./admin-dashboard.css";
-import "./telemetry-consent";
+import "./former-portal-accounts-notice";
 
 document.addEventListener("DOMContentLoaded", () => {
-  // Initialize tooltips if jQuery is available
-  if (typeof jQuery !== "undefined") {
-    jQuery('[data-bs-toggle="tooltip"]').tooltip();
-  }
+  // Bootstrap's data API is on window.bootstrap. The page bundle's jQuery
+  // does not get $.fn.tooltip.
+  window.bootstrap?.Tooltip &&
+    document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach((el) => {
+      window.bootstrap.Tooltip.getOrCreateInstance(el);
+    });
 
-  // Add smooth scroll behavior
+  // Smooth-scroll in-page links. Header menus use href="#", which is not a selector.
   document.querySelectorAll('a[href^="#"]').forEach((anchor) => {
-    anchor.addEventListener("click", function (e) {
-      e.preventDefault();
-      const target = document.querySelector(this.getAttribute("href"));
-      if (target) {
-        target.scrollIntoView({
-          behavior: "smooth",
-        });
+    const href = anchor.getAttribute("href");
+    if (!href || href === "#") {
+      return;
+    }
+    anchor.addEventListener("click", (e) => {
+      let target;
+      try {
+        target = document.querySelector(href);
+      } catch {
+        return;
       }
+      if (!target) {
+        return;
+      }
+      e.preventDefault();
+      target.scrollIntoView({
+        behavior: "smooth",
+      });
     });
   });
 });

@@ -2,6 +2,8 @@
 
 use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
+use ChurchCRM\Slim\Middleware\InputSanitizationMiddleware;
+use ChurchCRM\Slim\SlimUtils;
 use ChurchCRM\Utils\LoggerUtils;
 use ChurchCRM\Utils\PathUtils;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -22,7 +24,7 @@ $app->group('/api/system/logs', function (RouteCollectorProxy $group): void {
         // Fall back to temp directory if application logs are there
         $tempLogPattern = sys_get_temp_dir() . '/churchcrm-*.log';
         if (!empty(glob($tempLogPattern)) || defined('UNIT_TEST')) {
-            // Temp directory has logs or we're in tests, use it
+            // Temp directory has logs or the unit-test constant is set, use it
             return sys_get_temp_dir();
         }
         
@@ -30,15 +32,10 @@ $app->group('/api/system/logs', function (RouteCollectorProxy $group): void {
         return $primaryLogsDir;
     };
     
-    // Set log level
+    // Set log level — InputSanitizationMiddleware converts 'value' to integer
     $group->post('/loglevel', function (Request $request, Response $response, array $args): Response {
         $input = $request->getParsedBody();
-        $logLevel = $input['value'] ?? null;
-
-        if (!$logLevel || !is_numeric($logLevel)) {
-            $response->getBody()->write(json_encode(['error' => 'Invalid log level']));
-            return $response->withStatus(400)->withHeader('Content-Type', 'application/json');
-        }
+        $logLevel = (int) ($input['value'] ?? 0);
 
         // Set the configuration
         SystemConfig::setValue('sLogLevel', $logLevel);
@@ -50,9 +47,8 @@ $app->group('/api/system/logs', function (RouteCollectorProxy $group): void {
             // Logger might not be initialized yet, which is fine
         }
 
-        $response->getBody()->write(json_encode(['success' => true, 'level' => $logLevel]));
-        return $response->withHeader('Content-Type', 'application/json');
-    });
+        return SlimUtils::renderJSON($response, ['success' => true, 'level' => $logLevel]);
+    })->add(new InputSanitizationMiddleware(['value' => 'int']));
 
     // Delete all log files
     $group->delete('', function (Request $request, Response $response, array $args): Response {

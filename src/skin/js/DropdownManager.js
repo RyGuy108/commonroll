@@ -3,6 +3,14 @@
  * Used across PersonEditor, CartToFamilyForm, CSVImport, FamilyEditor, and FamilyRegister
  */
 
+/**
+ * TomSelect renders at most `maxOptions` entries (default 50), so the 256-country
+ * list stopped at China and the 59-entry US state list stopped at Tennessee.
+ * These are fixed enumerations the user picks from by scrolling, not searchable
+ * datasets, so every option has to be rendered. See issue #9677.
+ */
+const FULL_LIST_TOM_SELECT_OPTIONS = Object.freeze({ maxOptions: null });
+
 class DropdownManager {
   /**
    * Initialize a country dropdown with API data
@@ -28,6 +36,7 @@ class DropdownManager {
     };
 
     const config = { ...defaults, ...options };
+    let loadedCountry = null;
 
     // Fetch and populate countries
     $.ajax({
@@ -36,6 +45,11 @@ class DropdownManager {
     }).done(function (data) {
       countrySelect.empty();
 
+      if (config.userSelected === "" && config.systemDefault === "") {
+        countrySelect.append(new Option("", "", true, true));
+      }
+
+      let userSelectedMatched = false;
       $.each(data, function (idx, country) {
         let selected = false;
 
@@ -43,10 +57,19 @@ class DropdownManager {
           selected = config.systemDefault === country.name || config.systemDefault === country.code;
         } else {
           selected = config.userSelected === country.name || config.userSelected === country.code;
+          userSelectedMatched = userSelectedMatched || selected;
         }
 
         countrySelect.append(new Option(country.name, country.code, selected, selected));
       });
+
+      // A stored country the list does not know is kept as its own option; otherwise
+      // the browser selects the first country and an unchanged save rewrites it.
+      if (config.userSelected !== "" && !userSelectedMatched) {
+        countrySelect.prepend(new Option(config.userSelected, config.userSelected, true, true));
+      }
+
+      loadedCountry = countrySelect.val();
 
       // Trigger change to cascade to state if needed
       countrySelect.change();
@@ -54,7 +77,7 @@ class DropdownManager {
       if (config.initTomSelect) {
         const el = countrySelect[0];
         if (el && !el.tomselect) {
-          new TomSelect(el);
+          new TomSelect(el, FULL_LIST_TOM_SELECT_OPTIONS);
         }
       }
     });
@@ -62,13 +85,16 @@ class DropdownManager {
     // Handle cascading to state dropdown if configured
     if (config.cascadeState) {
       countrySelect.off("change").on("change", function () {
-        DropdownManager.initializeState(stateSelectId, this.value.toLowerCase(), {
+        // Only an ISO code has a state list; a kept unknown country gets the textbox.
+        const countryCode = /^[A-Za-z]{2}$/.test(this.value) ? this.value.toLowerCase() : "";
+        DropdownManager.initializeState(stateSelectId, countryCode, {
           userSelected: $(`#${stateSelectId}`).data("user-selected") || "",
           systemDefault: $(`#${stateSelectId}`).data("system-default") || "",
           initTomSelect: true,
           stateTextboxId: config.stateTextboxId,
           stateOptionDivId: config.stateOptionDivId,
           stateInputDivId: config.stateInputDivId,
+          keepUnknownState: this.value === loadedCountry,
         });
 
         if (config.onCountryChange) {
@@ -89,6 +115,7 @@ class DropdownManager {
    * @param {string} options.stateTextboxId - Optional ID of textbox fallback for countries without states
    * @param {string} options.stateOptionDivId - Optional ID of div to show/hide for state dropdown
    * @param {string} options.stateInputDivId - Optional ID of div to show/hide for state textbox
+   * @param {boolean} options.keepUnknownState - Keep a stored state the list does not know as its own option
    */
   static initializeState(stateSelectId, countryCode, options = {}) {
     const stateSelect = $(`#${stateSelectId}`);
@@ -101,6 +128,7 @@ class DropdownManager {
       stateTextboxId: null,
       stateOptionDivId: null,
       stateInputDivId: null,
+      keepUnknownState: false,
     };
 
     const config = { ...defaults, ...options };
@@ -109,6 +137,17 @@ class DropdownManager {
     const el = stateSelect[0];
     if (el && el.tomselect) {
       el.tomselect.destroy();
+    }
+
+    if (!countryCode) {
+      stateSelect.empty();
+      if (config.stateOptionDivId) {
+        $(`#${config.stateOptionDivId}`).addClass("d-none");
+      }
+      if (config.stateInputDivId) {
+        $(`#${config.stateInputDivId}`).removeClass("d-none");
+      }
+      return;
     }
 
     // Fetch and populate states
@@ -121,6 +160,7 @@ class DropdownManager {
           // Country has states - populate dropdown
           stateSelect.empty();
 
+          let userSelectedMatched = false;
           $.each(data, function (code, name) {
             let selected = false;
 
@@ -128,17 +168,24 @@ class DropdownManager {
               selected = config.systemDefault === name || config.systemDefault === code;
             } else {
               selected = config.userSelected === name || config.userSelected === code;
+              userSelectedMatched = userSelectedMatched || selected;
             }
 
             stateSelect.append(new Option(name, code, selected, selected));
           });
+
+          // Same as the country select: a stored state the list does not know stays selected,
+          // but only for the country it was stored with, not after the user picks another country.
+          if (config.keepUnknownState && config.userSelected !== "" && !userSelectedMatched) {
+            stateSelect.prepend(new Option(config.userSelected, config.userSelected, true, true));
+          }
 
           stateSelect.change();
 
           if (config.initTomSelect) {
             const stateEl = stateSelect[0];
             if (stateEl && !stateEl.tomselect) {
-              new TomSelect(stateEl);
+              new TomSelect(stateEl, FULL_LIST_TOM_SELECT_OPTIONS);
             }
           }
 
@@ -222,6 +269,7 @@ class DropdownManager {
     }).done(function (data) {
       countrySelect.empty();
 
+      let userSelectedMatched = false;
       $.each(data, function (idx, country) {
         let selected = false;
 
@@ -229,15 +277,22 @@ class DropdownManager {
           selected = config.systemDefault === country.name || config.systemDefault === country.code;
         } else {
           selected = config.userSelected === country.name || config.userSelected === country.code;
+          userSelectedMatched = userSelectedMatched || selected;
         }
 
         countrySelect.append(new Option(country.name, country.code, selected, selected));
       });
 
+      // A stored country the list does not know is kept as its own option; otherwise
+      // the browser selects the first country and an unchanged save rewrites it.
+      if (config.userSelected !== "" && !userSelectedMatched) {
+        countrySelect.prepend(new Option(config.userSelected, config.userSelected, true, true));
+      }
+
       countrySelect.change();
       const el = countrySelect[0];
       if (el && !el.tomselect) {
-        new TomSelect(el);
+        new TomSelect(el, FULL_LIST_TOM_SELECT_OPTIONS);
       }
     });
 
@@ -264,7 +319,7 @@ class DropdownManager {
           });
 
           stateContainer.html($select);
-          new TomSelect($select[0]);
+          new TomSelect($select[0], FULL_LIST_TOM_SELECT_OPTIONS);
         } else {
           // Country has no states - show text input
           const $input = $(

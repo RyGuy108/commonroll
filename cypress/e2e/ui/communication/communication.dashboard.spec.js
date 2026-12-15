@@ -3,100 +3,47 @@
 describe("Communication Menu and Dashboards", () => {
     beforeEach(() => cy.setupAdminSession());
 
-    it("Communication menu is visible in sidebar", () => {
-        cy.visit("v2/dashboard");
-        cy.get("#sidebar-menu").contains("Communication").should("be.visible");
-    });
-
-    it("Communication menu has Email and Text sub-items", () => {
-        cy.visit("v2/dashboard");
-        // Expand the Communication menu
+    it("Communication menu opens to Email and Text", () => {
+        cy.visit("people/dashboard");
         cy.get("#sidebar-menu").contains("Communication").click();
         cy.get("#sidebar-menu").contains("Email").should("be.visible");
         cy.get("#sidebar-menu").contains("Text").should("be.visible");
     });
 
-    describe("Email Dashboard", () => {
-        it("loads email dashboard", () => {
-            cy.visit("v2/email/dashboard");
-            cy.contains("Email Dashboard");
-        });
-
-        it("shows integration status cards", () => {
-            cy.visit("v2/email/dashboard");
-            cy.contains("Email Integrations");
-            // SMTP status card
-            cy.contains("SMTP");
-            // Mailchimp status card
-            cy.contains("Mailchimp");
-        });
-
-        it("shows email tools", () => {
-            cy.visit("v2/email/dashboard");
-            cy.contains("Email Tools");
-            cy.contains("Duplicates");
-            cy.contains("People Without Emails");
-        });
-
-        it("admin can open settings panel", () => {
-            cy.visit("v2/email/dashboard");
-            cy.contains("Email Settings").click();
-            // Settings panel should appear with SMTP fields
-            cy.get("#emailSettings").should("be.visible");
-            cy.get("#emailSettings").within(() => {
-                cy.contains("Enable Email");
-                cy.contains("SMTP Host");
-            });
-        });
-
-        it("settings panel has Do Not Email property dropdown", () => {
-            cy.visit("v2/email/dashboard");
-            cy.contains("Email Settings").click();
-            cy.get("#emailSettings", { timeout: 10000 }).should("be.visible");
-            // The ajax-type dropdown for Do Not Email property
-            cy.get("#emailSettings").contains("Do Not Email Property");
-        });
+    it("Email page shows the email tools and links an administrator to Email Settings", () => {
+        cy.visit("people/email");
+        cy.contains("h2", "Email");
+        cy.contains("Email Tools");
+        cy.contains("Duplicates");
+        cy.contains("People Without Emails");
+        cy.contains("a", "Email Settings").should("have.attr", "href").and("include", "/admin/email");
     });
 
-    describe("Text Dashboard", () => {
-        it("loads text dashboard", () => {
-            cy.visit("v2/text/dashboard");
-            cy.contains("Text Dashboard");
+    it("Email Settings shows the integrations and the settings form", () => {
+        cy.visit("admin/email");
+        cy.contains("Email Integrations");
+        cy.contains("SMTP");
+        cy.contains("Mailchimp");
+        cy.get("#email-settings-form").within(() => {
+            cy.contains("Enable Email");
+            cy.contains("SMTP Host");
         });
+        cy.get("#iDoNotEmailPropertyId").should("exist");
+        cy.contains("label", "Do Not Email Property");
+    });
 
-        it("shows Vonage integration status", () => {
-            cy.visit("v2/text/dashboard");
-            cy.contains("SMS Integration");
-            // Either configured or not configured status
-            cy.get(".alert").should("exist");
-        });
-
-        it("shows text tools info", () => {
-            cy.visit("v2/text/dashboard");
-            cy.contains("Text Tools");
-        });
-
-        it("admin can open settings panel", () => {
-            cy.visit("v2/text/dashboard");
-            cy.contains("Text Settings").click();
-            cy.get("#textSettings").should("be.visible");
-            cy.get("#textSettings").contains("Do Not SMS Property");
-        });
+    it("Text page shows the SMS status and links an admin to its setting", () => {
+        cy.visit("people/text");
+        cy.contains("h2", "Text");
+        cy.contains("SMS Integration");
+        cy.get(".alert").should("exist");
+        cy.contains("Text Tools");
+        cy.get(".page-header a[href$='/admin/settings#textMessageSettings']").should("contain", "Text Settings");
     });
 });
 
 describe("Group Contact Dropdowns", () => {
     beforeEach(() => cy.setupAdminSession());
-
-    it("Group view has Email and Text buttons", () => {
-        cy.visit("/groups/view/9");
-        cy.get("#group-view-toolbar").within(() => {
-            // Email is now a composer button (no dropdown)
-            cy.get("[data-email-composer]").contains("Email").should("exist");
-            // Text is still a dropdown
-            cy.contains("Text").should("exist");
-        });
-    });
 
     it("Email composer button opens modal with Copy and Client actions", () => {
         cy.visit("/groups/view/9");
@@ -123,19 +70,45 @@ describe("Group Contact Dropdowns", () => {
 describe("Photo Gallery Action Icons", () => {
     beforeEach(() => cy.setupStandardSession());
 
-    it("shows 3 action icons per card", () => {
+    it("shows the contact icons on each card and Not Classified for unclassified people", () => {
         cy.visit("people/photos?photosOnly=0");
         cy.get("#photo-grid .card", { timeout: 10000 }).first().within(() => {
-            // All 3 icons should be present (some may be disabled)
+            // Icons stay on the card even when disabled
             cy.get(".fa-phone").should("exist");
             cy.get(".fa-envelope").should("exist");
-            cy.get(".fa-envelope").should("exist");
         });
+        cy.contains("Not Classified").should("exist");
+    });
+});
+
+describe("Text page auto-save", () => {
+    beforeEach(() => cy.setupAdminSession());
+
+    let originalProperty;
+
+    before(() => {
+        cy.getSystemConfig("iDoNotSmsPropertyId").then((value) => { originalProperty = value; });
     });
 
-    it("shows Not Classified for unclassified people", () => {
-        cy.visit("people/photos?photosOnly=0");
-        // At least one person should show "Not Classified"
-        cy.contains("Not Classified").should("exist");
+    after(() => cy.restoreSystemConfig("iDoNotSmsPropertyId", originalProperty));
+
+    it("an administrator auto-saves the Do Not SMS property", () => {
+        cy.intercept("POST", "**/admin/api/system/config/iDoNotSmsPropertyId").as("saveProperty");
+        cy.visit("/admin/settings");
+        cy.get("#textMessageSettings").contains("Do Not SMS Property");
+        cy.get("#textMessageSettings .settings-panel-save").should("not.exist");
+        cy.get("#textMessageSettings .settings-panel-fields").should("not.be.disabled");
+        cy.get("#textMessageSettings select[name='iDoNotSmsPropertyId'] option").then(($options) => {
+            const next = [...$options].find((option) => option.value !== originalProperty && option.value !== "").value;
+            cy.get("#textMessageSettings select[name='iDoNotSmsPropertyId']").select(next);
+            cy.wait("@saveProperty").then(({ request, response }) => {
+                expect(request.body.value).to.eq(next);
+                expect(response.statusCode).to.eq(200);
+            });
+            cy.request("/admin/api/system/config/iDoNotSmsPropertyId").its("body.value").should("eq", next);
+            cy.reload();
+            cy.get("#textMessageSettings .settings-panel-fields").should("not.be.disabled");
+            cy.get("#textMessageSettings select[name='iDoNotSmsPropertyId']").should("have.value", next);
+        });
     });
 });

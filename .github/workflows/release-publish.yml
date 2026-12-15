@@ -1,64 +1,70 @@
-name: Release & Start Next
+name: "Release: publish & start next"
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a release half-way: a cancelled run can leave a deleted tag
+  # or a draft without its next-version PR. A second dispatch waits instead.
+  cancel-in-progress: false
 
 
-# End-of-cycle one-click flow:
+# End-of-cycle one-click flow. Run it on the branch being released; the only
+# input is the version to start after it.
 #
-#   1. publish    — finds the latest successful master Build/Test/Package run,
-#                   downloads its ChurchCRM-<version>.zip, and creates a
-#                   GitHub Release (draft by default). The tag is auto-
-#                   detected from package.json on that build's commit, so you
-#                   don't retype the version.
+#   1. publish    — makes sure Build/Test/Package and the Nightly are green on
+#                   the tip of the selected branch (a green run is reused, a
+#                   pending run is waited for, a missing run is started, a
+#                   failed run stops the release), then downloads that
+#                   build's ChurchCRM-<version>.zip and creates a draft GitHub
+#                   Release. The tag is read from package.json on that commit.
+#                   If changelog/<tag>.md exists at that commit — the release
+#                   notes file agreed with the maintainer before this run was
+#                   dispatched (see the release-notes skill) — it becomes the
+#                   draft body; otherwise GitHub's generated notes are used.
 #
-#   2. start_next — chains into release-prepare.yml (reusable) to bump master
+#   2. notes      — writes release-notes-context-<tag>.md (every PR in the
+#                   release with its full description, bucketed by the files
+#                   it touched) as a run artifact. The release-notes skill
+#                   reads it instead of opening each PR by hand.
+#
+#   3. start_next — chains into release-prepare.yml (reusable) to bump master
 #                   to the version you typed in `next_version` and open the
 #                   "Start <next> release" PR.
 #
-# Review the draft release + the bump PR. If happy, click "Publish release"
-# on GitHub and merge the PR.
+#   4. marketing_capture — starts marketing-capture-assets.yml on master.
+#                   It never gates the release: a failed dispatch leaves the
+#                   draft, the notes context and the next-version PR as they
+#                   are. The capture workflow publishes the visuals when that
+#                   run is on master.
+#
+# Review the draft release. If happy, click "Publish release" on GitHub. The
+# marketing capture and the bump PR never block it: merge the PR once the
+# capture has finished. Bookkeeping reads the next version from the PR's
+# build/<next> branch until then, so it needs no re-run.
 #
 # For mid-cycle re-bumps (e.g. patch → minor because a feature landed) run
-# the standalone "Start New Release" workflow directly — it remains the
-# right tool for that scope change.
+# "Release: start next version" (release-prepare.yml) directly.
 
 on:
   workflow_dispatch:
     inputs:
       next_version:
-        description: 'Next version to start AFTER this release (e.g. 7.2.4 patch, 7.3.0 minor, 8.0.0 major). The current version being released is auto-detected from package.json on master.'
+        description: 'Next version to start AFTER this release (e.g. 7.2.4 patch, 7.3.0 minor, 8.0.0 major). The version being released is read from package.json on the selected branch.'
         required: true
-        type: string
-      prerelease:
-        description: 'Mark the release being published as pre-release (RCs / betas)'
-        required: false
-        type: boolean
-        default: false
-      draft:
-        description: 'Create as draft so you can review before publishing'
-        required: false
-        type: boolean
-        default: true
-      run_id:
-        description: 'Optional: specific Build/Test/Package run ID to release from. Leave blank for the latest successful master build.'
-        required: false
-        type: string
-      release_version_override:
-        description: 'Optional: override the auto-detected release tag. Leave blank to use package.json on the source build commit.'
-        required: false
         type: string
 
 jobs:
   # ───────────────────────────────────────────────────────────────────
-  # Publish the CURRENT version as a GitHub Release.
+  # Publish the CURRENT version as a draft GitHub Release.
   # ───────────────────────────────────────────────────────────────────
   publish:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
     permissions:
       contents: write
-      actions: read
+      actions: write
       pull-requests: write
     env:
       # gh CLI needs to know the repo to query since we don't check out the
@@ -69,64 +75,81 @@ jobs:
     outputs:
       release_tag: ${{ steps.tag.outputs.tag }}
       release_url: ${{ steps.release.outputs.release_url }}
+      previous_tag: ${{ steps.previous.outputs.tag }}
+      target_commit: ${{ steps.run.outputs.commit }}
     steps:
-      - name: Resolve source build run
+      - name: Require green build and nightly on the branch tip
         id: run
         env:
-          INPUT_RUN_ID: ${{ inputs.run_id }}
+          COMMIT: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if [ -n "$INPUT_RUN_ID" ]; then
-            run_id="$INPUT_RUN_ID"
-            echo "Using explicit run_id=$run_id from workflow input."
-          else
-            run_id=$(gh run list \
-              --workflow=build-test-package.yml \
-              --branch=master \
-              --event=push \
-              --status=success \
-              --limit=1 \
-              --json databaseId \
-              --jq '.[0].databaseId // empty')
-            if [ -z "$run_id" ]; then
-              echo "::error::No successful master build found. Merge to master and wait for a green build, or pass a run_id explicitly."
+
+          # Green run on the tip: reuse it. Pending run: wait for it. No run:
+          # start one. Only failed runs: stop.
+          find_run() {
+            gh run list --workflow="$1" --commit "$COMMIT" --limit 20 --json databaseId,status,conclusion --jq "$2"
+          }
+          resolve() {
+            local wf="$1" id
+            id=$(find_run "$wf" '[.[]|select(.conclusion=="success")][0].databaseId // empty')
+            if [ -z "$id" ]; then
+              id=$(find_run "$wf" '[.[]|select(.status!="completed")][0].databaseId // empty')
+            fi
+            if [ -z "$id" ]; then
+              if [ -n "$(find_run "$wf" '.[0].databaseId // empty')" ]; then
+                echo "::error::Every $wf run on ${COMMIT:0:12} failed or was cancelled. Fix it and re-run, then dispatch again."
+                return 1
+              fi
+              gh workflow run "$wf" --ref "$BRANCH" >&2
+              for _ in $(seq 1 12); do
+                sleep 5
+                id=$(find_run "$wf" '[.[]|select(.status!="completed")][0].databaseId // empty')
+                [ -n "$id" ] && break
+              done
+              if [ -z "$id" ]; then
+                echo "::error::Started $wf on $BRANCH but no run appeared for ${COMMIT:0:12}. The branch tip may have moved."
+                return 1
+              fi
+            fi
+            echo "$id"
+          }
+
+          run_id=$(resolve build-test-package.yml)
+          nightly=$(resolve build-test-nightly.yml)
+
+          for id in "$run_id" "$nightly"; do
+            gh run watch "$id" --interval 60 >/dev/null || true
+            conclusion=$(gh run view "$id" --json conclusion --jq .conclusion)
+            if [ "$conclusion" != "success" ]; then
+              echo "::error::Run #$id on ${COMMIT:0:12} finished '$conclusion'. Stopping: $(gh run view "$id" --json url --jq .url)"
               exit 1
             fi
-            echo "Auto-resolved latest successful master build: run_id=$run_id"
-          fi
+          done
 
-          commit=$(gh run view "$run_id" --json headSha --jq .headSha)
-          run_url=$(gh run view "$run_id" --json url --jq .url)
-
+          echo "Build run #$run_id and nightly run #$nightly are green on ${COMMIT:0:12}."
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
-          echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          echo "run_url=$run_url" >> "$GITHUB_OUTPUT"
-
-          echo "Releasing from run #$run_id (commit $commit)"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          echo "run_url=$(gh run view "$run_id" --json url --jq .url)" >> "$GITHUB_OUTPUT"
 
       - name: Resolve release tag
         id: tag
         env:
-          INPUT_OVERRIDE: ${{ inputs.release_version_override }}
           NEXT_VERSION: ${{ inputs.next_version }}
           COMMIT: ${{ steps.run.outputs.commit }}
         run: |
           set -euo pipefail
 
-          if [ -n "$INPUT_OVERRIDE" ]; then
-            tag="$INPUT_OVERRIDE"
-            echo "Using explicit release_version_override=$tag from workflow input."
-          else
-            # Read package.json at the source build's commit. Avoids checking
-            # out the whole tree just to inspect one file.
-            pkg_b64=$(gh api "repos/$GH_REPO/contents/package.json?ref=$COMMIT" --jq '.content')
-            tag=$(echo "$pkg_b64" | base64 -d | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).version))")
-            if [ -z "$tag" ]; then
-              echo "::error::Could not auto-detect version from package.json at $COMMIT. Pass release_version_override explicitly."
-              exit 1
-            fi
-            echo "Auto-detected tag=$tag from package.json at $COMMIT."
+          # Read package.json at the tip. Avoids checking out the whole tree
+          # just to inspect one file.
+          pkg_b64=$(gh api "repos/$GH_REPO/contents/package.json?ref=$COMMIT" --jq '.content')
+          tag=$(echo "$pkg_b64" | base64 -d | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).version))")
+          if ! [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::package.json at $COMMIT has version '$tag', not X.Y.Z."
+            exit 1
           fi
+          echo "Releasing tag=$tag from package.json at $COMMIT."
 
           # Sanity: next_version must differ from the tag we're about to release.
           if [ "$tag" = "$NEXT_VERSION" ]; then
@@ -155,6 +178,24 @@ jobs:
 
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
+      - name: Resolve previous release
+        id: previous
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # Latest published, non-prerelease release that is not the one being
+          # created. Passed to --notes-start-tag so the generated draft always
+          # compares against the last public release, not the nearest tag.
+          prev=$(gh release list --exclude-drafts --exclude-pre-releases --limit 20 --json tagName --jq '.[].tagName' \
+            | grep -vFx -- "$TAG" | head -n 1 || true)
+          if [ -z "$prev" ]; then
+            echo "::error::Could not find a previous published release to compare against."
+            exit 1
+          fi
+          echo "Previous release: $prev"
+          echo "tag=$prev" >> "$GITHUB_OUTPUT"
+
       - name: Download release artifact
         id: artifact
         env:
@@ -180,50 +221,38 @@ jobs:
           echo "zip_name=$zip_name" >> "$GITHUB_OUTPUT"
           echo "Found release asset: $zip_name"
 
-      - name: Create GitHub Release (delete and recreate if exists)
+      - name: Create GitHub Release
         id: release
         env:
           TAG: ${{ steps.tag.outputs.tag }}
+          PREVIOUS_TAG: ${{ steps.previous.outputs.tag }}
           TARGET_COMMIT: ${{ steps.run.outputs.commit }}
           ZIP_NAME: ${{ steps.artifact.outputs.zip_name }}
-          IS_DRAFT: ${{ inputs.draft }}
-          IS_PRERELEASE: ${{ inputs.prerelease }}
         run: |
           set -euo pipefail
 
-          # Check if release exists
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists — deleting it and recreating from scratch."
-            gh release delete "$TAG" --yes || {
-              echo "::warning::Failed to delete release $TAG, attempting with --force flag"
-              gh release delete "$TAG" --yes --force || true
-            }
-            echo "Waiting 2 seconds for GitHub to finalize deletion..."
-            sleep 2
+          if gh release view "$TAG" >/dev/null 2>&1 \
+            || gh api "repos/$GH_REPO/git/refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::Release or tag $TAG already exists. Edit it on GitHub; deleting it would discard its notes."
+            exit 1
           fi
 
-          # Delete the git tag if it exists (GitHub usually deletes it automatically)
-          echo "Checking for git tag $TAG..."
-          if gh api "repos/$GH_REPO/git/refs/tags/$TAG" >/dev/null 2>&1; then
-            echo "Git tag $TAG exists — deleting via API."
-            gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$TAG" || {
-              echo "::warning::Failed to delete git tag via API, it may have been auto-deleted"
-              true
-            }
-            echo "Waiting 2 seconds for tag deletion to propagate..."
-            sleep 2
-          else
-            echo "Git tag $TAG does not exist or already deleted."
+          # Agreed notes win: changelog/$TAG.md at the target commit is the
+          # notes file agreed with the maintainer before dispatch.
+          notes_args=(--generate-notes --notes-start-tag "$PREVIOUS_TAG")
+          if notes_b64=$(gh api "repos/$GH_REPO/contents/changelog/$TAG.md?ref=$TARGET_COMMIT" --jq '.content' 2>/dev/null) && [ -n "$notes_b64" ]; then
+            echo "$notes_b64" | base64 -d > "agreed-notes-$TAG.md"
+            notes_args=(--notes-file "agreed-notes-$TAG.md")
+            echo "Using agreed release notes from changelog/$TAG.md."
           fi
 
-          echo "Creating fresh release $TAG targeting $TARGET_COMMIT."
+          echo "Creating draft release $TAG targeting $TARGET_COMMIT."
           gh release create "$TAG" "$ZIP_NAME" \
             --title "$TAG" \
             --target "$TARGET_COMMIT" \
-            --generate-notes \
-            --draft="$IS_DRAFT" \
-            --prerelease="$IS_PRERELEASE" || {
-            echo "::error::Failed to create release. Check token permissions and ensure tag $TAG is fully deleted."
+            "${notes_args[@]}" \
+            --draft || {
+            echo "::error::Failed to create release. Check token permissions."
             exit 1
           }
 
@@ -234,8 +263,6 @@ jobs:
         if: always()
         env:
           TAG: ${{ steps.tag.outputs.tag }}
-          IS_DRAFT: ${{ inputs.draft }}
-          IS_PRERELEASE: ${{ inputs.prerelease }}
           RUN_ID: ${{ steps.run.outputs.run_id }}
           RUN_URL: ${{ steps.run.outputs.run_url }}
           COMMIT: ${{ steps.run.outputs.commit }}
@@ -246,8 +273,7 @@ jobs:
             echo "## Release Summary"
             echo ""
             echo "- **Tag:** \`$TAG\`"
-            echo "- **Draft:** $IS_DRAFT"
-            echo "- **Pre-release:** $IS_PRERELEASE"
+            echo "- **Draft:** true"
             echo "- **Source build:** [run #$RUN_ID]($RUN_URL)"
             echo "- **Commit:** \`$COMMIT\`"
             if [ -n "${ZIP_NAME:-}" ]; then
@@ -260,9 +286,77 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ───────────────────────────────────────────────────────────────────
+  # Gather every PR in the release for the release-notes skill.
+  # Deterministic — no model call. A failure here never blocks the release.
+  # ───────────────────────────────────────────────────────────────────
+  notes_context:
+    needs: publish
+    if: success()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.publish.outputs.release_tag }}
+      PREVIOUS_TAG: ${{ needs.publish.outputs.previous_tag }}
+      TARGET_COMMIT: ${{ needs.publish.outputs.target_commit }}
+    steps:
+      # Pinned to commit SHAs (v7); the other workflows move with #10006.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            scripts
+            .github/actions
+
+      - uses: ./.github/actions/setup-node
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Build release-notes context
+        run: node scripts/release/release-notes-context.js "$PREVIOUS_TAG" "$TARGET_COMMIT" > "release-notes-context-$TAG.md"
+
+      - name: Upload context
+        uses: ./.github/actions/upload-artifact
+        with:
+          name: release-notes-context-${{ needs.publish.outputs.release_tag }}
+          path: release-notes-context-${{ needs.publish.outputs.release_tag }}.md
+          retention-days: 30
+
+      - name: Summary
+        run: |
+          {
+            echo "## Release notes context"
+            echo ""
+            echo "Artifact \`release-notes-context-$TAG\` covers $PREVIOUS_TAG → ${TARGET_COMMIT:0:12}."
+            echo "Next: ask an agent to \"write the $TAG release notes\" (\`.agents/skills/churchcrm/release-notes.md\`)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ───────────────────────────────────────────────────────────────────
   # Bump master to the next version + open "Start <next> release" PR.
   # Reuses release-prepare.yml so the bump logic lives in one place.
   # ───────────────────────────────────────────────────────────────────
+  notify_docs:
+    needs: publish
+    if: success()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Stage or publish the docs for this release
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_RELEASE_TOKEN }}
+          VERSION: ${{ needs.publish.outputs.release_tag }}
+          NEXT_VERSION: ${{ inputs.next_version }}
+          MERGE: 'false'
+        run: node scripts/release/notify-docs-release.js
+
   start_next:
     needs: publish
     if: success()
@@ -272,3 +366,30 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+
+  # ───────────────────────────────────────────────────────────────────
+  # Start the marketing capture for the release commit. It runs on its own
+  # and never blocks the draft, the notes context or the next-version PR.
+  # ───────────────────────────────────────────────────────────────────
+  marketing_capture:
+    needs: publish
+    if: success()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Start the capture on master
+        env:
+          TARGET_COMMIT: ${{ needs.publish.outputs.target_commit }}
+        run: |
+          if gh workflow run marketing-capture-assets.yml --ref master; then
+            echo "Started marketing-capture-assets.yml on master (release commit $TARGET_COMMIT)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Could not start marketing-capture-assets.yml on master for release commit $TARGET_COMMIT. Run it from the Actions tab on master."
+            exit 1
+          fi

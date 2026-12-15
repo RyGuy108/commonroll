@@ -1,7 +1,9 @@
 <?php
 
 use ChurchCRM\dto\SystemURLs;
+use ChurchCRM\Service\ChurchLogoService;
 use ChurchCRM\Utils\InputUtils;
+use ChurchCRM\view\ChurchLogo;
 
 require SystemURLs::getDocumentRoot() . '/Include/Header.php';
 
@@ -10,6 +12,21 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
 $sGlobalMessage      = $sGlobalMessage ?? '';
 $sGlobalMessageClass = $sGlobalMessageClass ?? 'success';
 $validationError     = $validationError ?? '';
+$socialNetworks      = $socialNetworks ?? [];
+
+// Only the networks the admin has actually filled in are previewed.
+$setSocialNetworks = array_values(array_filter(
+    $socialNetworks,
+    static fn (array $network): bool => $network['url'] !== ''
+));
+
+// Per-network placeholder, so each field shows the shape of its own URL.
+$socialPlaceholders = [
+    'x'         => 'https://x.com/yourchurch',
+    'youtube'   => 'https://youtube.com/@yourchurch',
+    'facebook'  => 'https://facebook.com/yourchurch',
+    'instagram' => 'https://instagram.com/yourchurch',
+];
 ?>
 
 <form method="POST"
@@ -59,6 +76,60 @@ $validationError     = $validationError ?? '';
                             <?= gettext('Optional. URL for your church website.') ?>
                         </small>
                     </div>
+
+                    <div class="mb-3">
+                        <label for="sChurchTaxId"><?= gettext('Tax ID (EIN)') ?></label>
+                        <input type="text"
+                               class="form-control"
+                               id="sChurchTaxId"
+                               name="sChurchTaxId"
+                               value="<?= InputUtils::escapeHTML($churchInfo['sChurchTaxId']) ?>"
+                               maxlength="50">
+                        <small class="form-text text-body-secondary">
+                            <?= gettext('Optional. Printed on contribution statements.') ?>
+                        </small>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Church Logo: saved by its own API; the buttons are type="button" so they never submit this form -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card" id="church-logo-card">
+                <div class="card-header">
+                    <h3 class="card-title"><i class="fa-solid fa-image me-2"></i><?= gettext('Church Logo') ?></h3>
+                </div>
+                <div class="card-body">
+                    <p class="text-body-secondary">
+                        <?= gettext('Shown in the sidebar, on the login page and in emails. Uploading a logo replaces the ChurchCRM branding everywhere it appears.') ?>
+                    </p>
+
+                    <div class="mb-2">
+                        <?= ChurchLogo::img([
+                            'id'    => 'church-logo-preview',
+                            'class' => 'border rounded bg-light p-2',
+                            'style' => 'max-height: 120px; max-width: 100%; height: auto;',
+                        ]) ?>
+                    </div>
+
+                    <button type="button" class="btn btn-outline-primary" id="church-logo-upload-btn">
+                        <i class="fa-solid fa-upload me-1"></i><?= gettext('Upload') ?>
+                    </button>
+                    <?php if (ChurchLogoService::hasCustomLogo()): ?>
+                    <button type="button" class="btn btn-outline-danger ms-2" id="church-logo-remove-btn">
+                        <i class="fa-solid fa-trash me-1"></i><?= gettext('Remove') ?>
+                    </button>
+                    <?php else: ?>
+                    <span class="text-body-secondary small ms-2" id="church-logo-default-note">
+                        <i class="fa-solid fa-circle-info me-1"></i><?= gettext('Using default ChurchCRM logo') ?>
+                    </span>
+                    <?php endif; ?>
+
+                    <small class="form-text text-body-secondary d-block mt-2">
+                        <?= gettext('PNG, JPG, GIF or WebP. A wide banner of roughly 3.5:1 (for example 700x200) works best; transparent PNG preferred.') ?>
+                    </small>
                 </div>
             </div>
         </div>
@@ -143,7 +214,7 @@ $validationError     = $validationError ?? '';
                         </div>
                         <div class="mb-3 col-md-3">
                             <label for="sChurchState"><?= gettext('State') ?> <span class="text-danger">*</span></label>
-                            <div id="sChurchStateContainer" style="width: 100%;"
+                            <div id="sChurchStateContainer" class="w-100"
                                  data-user-selected-state="<?= InputUtils::escapeHTML($churchInfo['sChurchState']) ?>">
                             </div>
                         </div>
@@ -159,7 +230,7 @@ $validationError     = $validationError ?? '';
                         </div>
                         <div class="mb-3 col-md-3">
                             <label for="sChurchCountry"><?= gettext('Country') ?> <span class="text-danger">*</span></label>
-                            <select class="form-select" id="sChurchCountry" name="sChurchCountry" style="width: 100%;"
+                            <select class="form-select w-100" id="sChurchCountry" name="sChurchCountry"
                                     data-user-selected="<?= InputUtils::escapeHTML($churchInfo['sChurchCountry']) ?>">
                             </select>
                         </div>
@@ -215,73 +286,62 @@ $validationError     = $validationError ?? '';
                         && $lngFloat >= -180.0 && $lngFloat <= 180.0;
                     ?>
 
-                    <link rel="stylesheet" href="<?= SystemURLs::assetVersioned('/skin/external/leaflet/leaflet.css') ?>">
-                    <div id="church-location-map" class="mb-2 rounded border<?= $hasCoords ? '' : ' d-none' ?>" style="height:280px;"></div>
+
+                    <div id="church-location-map" class="mb-2 rounded border admin-map-canvas<?= $hasCoords ? '' : ' d-none' ?>"></div>
                     <div class="alert alert-info mt-3 mb-0<?= $hasCoords ? ' d-none' : '' ?>" id="no-coords-alert">
                         <i class="fa-solid fa-location-dot me-2"></i>
                         <?= gettext('A map will appear here once coordinates are saved — either auto-detected from your address or entered manually above.') ?>
                     </div>
                     <script nonce="<?= SystemURLs::getCSPNonce() ?>">
                         window.CRM = window.CRM || {};
-                        window.CRM.churchMapConfig = <?= json_encode([
+                        window.CRM.churchMapConfig = <?= InputUtils::jsonEncodeForScript([
                             'lat'       => $latFloat,
                             'lng'       => $lngFloat,
                             'name'      => $churchInfo['sChurchName'],
                             'hasCoords' => $hasCoords,
                         ]) ?>;
                     </script>
-                    <script src="<?= SystemURLs::assetVersioned('/skin/external/leaflet/leaflet.js') ?>"></script>
+
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- Address Defaults -->
+    <!-- Social Media -->
     <div class="row">
         <div class="col-12">
             <div class="card">
-                <div class="card-header d-flex align-items-center">
-                    <h3 class="card-title mb-0"><i class="fa-solid fa-copy me-2"></i><?= gettext('Address Defaults') ?></h3>
-                    <button type="button" class="btn btn-outline-primary btn-sm ms-auto" id="copy-church-address">
-                        <i class="fa-solid fa-copy me-1"></i><?= gettext('Copy from church address') ?>
-                    </button>
+                <div class="card-header">
+                    <h3 class="card-title"><i class="fa-solid fa-share-nodes me-2"></i><?= gettext('Social Media') ?></h3>
                 </div>
                 <div class="card-body">
                     <p class="text-body-secondary mb-3">
-                        <?= gettext('These values are pre-filled when creating new families. Leave blank to require manual entry.') ?>
+                        <?= gettext('Optional. Links to the church\'s own accounts, shown to members on pages such as the portal footer. Leave a field blank to hide that network.') ?>
                     </p>
                     <div class="row">
-                        <div class="mb-3 col-md-4">
-                            <label for="sDefaultCity"><?= gettext('Default City') ?></label>
-                            <input type="text"
-                                   class="form-control"
-                                   id="sDefaultCity"
-                                   name="sDefaultCity"
-                                   value="<?= InputUtils::escapeHTML($churchInfo['sDefaultCity']) ?>"
-                                   maxlength="100">
-                        </div>
-                        <div class="mb-3 col-md-3">
-                            <label for="sDefaultState"><?= gettext('Default State') ?></label>
-                            <div id="sDefaultStateContainer" style="width: 100%;"
-                                 data-user-selected-state="<?= InputUtils::escapeHTML($churchInfo['sDefaultState']) ?>">
+                        <?php foreach ($socialNetworks as $network): ?>
+                        <div class="mb-3 col-md-6">
+                            <label for="<?= InputUtils::escapeAttribute($network['config']) ?>"><?= InputUtils::escapeHTML($network['label']) ?></label>
+                            <div class="input-group">
+                                <span class="input-group-text">
+                                    <i class="<?= InputUtils::escapeAttribute($network['icon']) ?>"
+                                       id="social-icon-<?= InputUtils::escapeAttribute($network['id']) ?>"
+                                       aria-hidden="true"></i>
+                                </span>
+                                <input type="url"
+                                       class="form-control"
+                                       id="<?= InputUtils::escapeAttribute($network['config']) ?>"
+                                       name="<?= InputUtils::escapeAttribute($network['config']) ?>"
+                                       value="<?= InputUtils::escapeHTML($network['url']) ?>"
+                                       maxlength="200"
+                                       placeholder="<?= InputUtils::escapeAttribute($socialPlaceholders[$network['id']] ?? 'https://') ?>">
                             </div>
                         </div>
-                        <div class="mb-3 col-md-2">
-                            <label for="sDefaultZip"><?= gettext('Default Zip') ?></label>
-                            <input type="text"
-                                   class="form-control"
-                                   id="sDefaultZip"
-                                   name="sDefaultZip"
-                                   value="<?= InputUtils::escapeHTML($churchInfo['sDefaultZip']) ?>"
-                                   maxlength="20">
-                        </div>
-                        <div class="mb-3 col-md-3">
-                            <label for="sDefaultCountry"><?= gettext('Default Country') ?></label>
-                            <select class="form-select" id="sDefaultCountry" name="sDefaultCountry" style="width: 100%;"
-                                    data-user-selected="<?= InputUtils::escapeHTML($churchInfo['sDefaultCountry']) ?>">
-                            </select>
-                        </div>
+                        <?php endforeach; ?>
                     </div>
+                    <small class="form-text text-body-secondary">
+                        <?= gettext('Each address must start with https://') ?>
+                    </small>
                 </div>
             </div>
         </div>
@@ -300,7 +360,7 @@ $validationError     = $validationError ?? '';
                     </p>
 
                     <h5 class="mb-2"><i class="fa-solid fa-eye me-2"></i><?= gettext('Preview') ?></h5>
-                    <div class="card-body bg-light rounded">
+                    <div class="card-body bg-surface-secondary rounded">
                         <address class="mb-0">
                             <div id="preview-name-line" class="<?= empty($churchInfo['sChurchName']) ? 'd-none' : '' ?>">
                             <strong id="preview-name"><?= InputUtils::escapeHTML($churchInfo['sChurchName']) ?></strong><br>
@@ -328,6 +388,17 @@ $validationError     = $validationError ?? '';
                             </div>
                             <div id="preview-website-line" class="<?= empty($churchInfo['sChurchWebSite']) ? 'd-none' : '' ?>">
                             <i class="fa-solid fa-globe me-1"></i><a id="preview-website" href="<?= InputUtils::escapeAttribute($churchInfo['sChurchWebSite']) ?>" target="_blank" rel="noopener noreferrer"><?= InputUtils::escapeHTML($churchInfo['sChurchWebSite']) ?></a>
+                            </div>
+                            <div id="preview-social-line" class="mt-2<?= $setSocialNetworks === [] ? ' d-none' : '' ?>">
+                                <?php foreach ($setSocialNetworks as $network): ?>
+                                <a id="preview-social-<?= InputUtils::escapeAttribute($network['id']) ?>"
+                                   class="me-2 fs-4"
+                                   href="<?= InputUtils::escapeAttribute($network['url']) ?>"
+                                   target="_blank"
+                                   rel="noopener noreferrer"
+                                   aria-label="<?= InputUtils::escapeAttribute($network['label']) ?>"
+                                   title="<?= InputUtils::escapeAttribute($network['label']) ?>"><i class="<?= InputUtils::escapeAttribute($network['icon']) ?>" aria-hidden="true"></i></a>
+                                <?php endforeach; ?>
                             </div>
                         </address>
                     </div>
@@ -428,6 +499,9 @@ $validationError     = $validationError ?? '';
     });
 })();
 </script>
+
+<link rel="stylesheet" href="<?= SystemURLs::assetVersioned('/skin/v2/photo-uploader.min.css') ?>">
+<script src="<?= SystemURLs::assetVersioned('/skin/v2/photo-uploader.min.js') ?>"></script>
 
 <!-- Church Info page JavaScript -->
 <script src="<?= SystemURLs::assetVersioned('/skin/v2/church-info.min.js') ?>"></script>

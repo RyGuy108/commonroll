@@ -1,13 +1,17 @@
 <?php
 
 use ChurchCRM\Authentication\AuthenticationManager;
+use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\model\ChurchCRM\Family;
 use ChurchCRM\model\ChurchCRM\GroupQuery;
 use ChurchCRM\model\ChurchCRM\ListOptionQuery;
 use ChurchCRM\model\ChurchCRM\PersonCustomMasterQuery;
 use ChurchCRM\model\ChurchCRM\PropertyQuery;
+use ChurchCRM\Service\CustomFieldService;
+use ChurchCRM\Service\GradeService;
 use ChurchCRM\Utils\InputUtils;
+use ChurchCRM\view\PersonDeleteGuard;
 
 /**
  * This will avoid to call the db twice one to check if empty the other one to return the value
@@ -27,14 +31,19 @@ function emptyOrUnassigned($stuff)
  */
 function emptyOrUnassignedJSON($stuff): string
 {
-    return empty($stuff) ? 'Unassigned' : InputUtils::escapeHTML(json_encode($stuff, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+    return empty($stuff) ? 'Unassigned' : InputUtils::escapeHTML(json_encode($stuff, JSON_UNESCAPED_UNICODE));
 }
 
 $sPageTitle = gettext(ucfirst($sMode)) . ' ' . gettext('Listing');
 require SystemURLs::getDocumentRoot() . '/Include/Header.php';
 // Load compiled webpack assets for people list
-echo '<link rel="stylesheet" href="' . SystemURLs::getRootPath() . '/skin/v2/people-list.min.css">';
-echo '<script src="' . SystemURLs::getRootPath() . '/skin/v2/people-list.min.js"></script>';
+echo '<link rel="stylesheet" href="' . SystemURLs::assetVersioned('/skin/v2/people-list.min.css') . '">';
+echo '<script src="' . SystemURLs::assetVersioned('/skin/v2/people-list.min.js') . '"></script>';
+// Server-side "Send email" needs the Email permission and a working, enabled SMTP setup.
+$canSendEmail = AuthenticationManager::getCurrentUser()->isEmailEnabled() && SystemConfig::isEmailEnabled();
+if ($canSendEmail) {
+    echo '<script src="' . SystemURLs::assetVersioned('/skin/v2/email-composer.min.js') . '" defer nonce="' . SystemURLs::getCSPNonce() . '"></script>';
+}
 // Classification list — each entry is {id, name} so the JS can set option values to
 // the real DB OptionId (not a positional index). This fixes mismatched Classification
 // filter links when OptionId and insertion-sequence diverge (issue #9182).
@@ -70,9 +79,10 @@ $allPersonCustomFields = PersonCustomMasterQuery::create()->find();
 // an extra DB round-trip.
 $exportCustomFields = iterator_to_array($allPersonCustomFields, false);
 usort($exportCustomFields, fn($a, $b) => $a->getOrder() <=> $b->getOrder());
+$customFieldService = new CustomFieldService();
 $exportCustomFields = array_values(array_filter(
     $exportCustomFields,
-    fn($cf) => AuthenticationManager::getCurrentUser()->isEnabledSecurity($cf->getFieldSecurity())
+    fn($cf) => $customFieldService->canView($cf->getFieldSecurity())
 ));
 
 // Person custom list
@@ -86,7 +96,7 @@ $CustomMapping = [];
 $CustomList = [];
 
 foreach ($ListItem as $element) {
-    if (AuthenticationManager::getCurrentUser()->isEnabledSecurity($element["FieldSecurity"])) {
+    if ($customFieldService->canView($element["FieldSecurity"])) {
         $CustomList[$element["Name"]] = 0;
         $CustomMapping[$element["Id"]] = ["Name" => $element["Name"],"Elements" => []];
         if (in_array($element["TypeId"], [12])) {
@@ -100,6 +110,10 @@ foreach ($ListItem as $element) {
 }
 
 // Get person group list
+$GradeList = [['id' => 0, 'name' => gettext('Unassigned')]];
+foreach (GradeService::names() as $gradeId => $gradeName) {
+    $GradeList[] = ['id' => $gradeId, 'name' => $gradeName];
+}
 $ListItem = GroupQuery::create()->find();
 $GroupList = [];
 $GroupList[] ="Unassigned";
@@ -121,11 +135,13 @@ $personListColumns = [
     (object) ['name' => 'Classification', 'displayFunction' => 'getClassificationName', 'visible' => 'true', 'emptyOrUnassigned' => 'true'],
     (object) ['name' => 'Gender', 'displayFunction' => 'getGenderName', 'visible' => 'false', 'emptyOrUnassigned' => 'true'],
     (object) ['name' => 'Role', 'displayFunction' => 'getFamilyRoleName', 'visible' => 'false', 'emptyOrUnassigned' => 'true'],
+    (object) ['name' => 'Grade', 'displayFunction' => 'getGradeName', 'visible' => 'false', 'emptyOrUnassigned' => 'true'],
     (object) ['name' => 'Birth Date', 'displayFunction' => 'getFormattedBirthDate', 'visible' => 'false', 'emptyOrUnassigned' => 'false'],
     (object) ['name' => 'Address', 'displayFunction' => 'getAddress', 'visible' => 'false', 'emptyOrUnassigned' => 'false'],
     (object) ['name' => 'Properties', 'displayFunction' => 'getPropertiesString', 'visible' => 'false', 'emptyOrUnassigned' => 'true'],
     (object) ['name' => 'Custom', 'displayFunction' => 'getCustomFields', 'visible' => 'false', 'emptyOrUnassigned' => 'true'],
     (object) ['name' => 'Group', 'displayFunction' => 'getGroups', 'visible' => 'true', 'emptyOrUnassigned' => 'true'],
+    (object) ['name' => 'Deceased Status', 'displayFunction' => '', 'visible' => 'false', 'emptyOrUnassigned' => 'false', 'isDeceasedStatus' => true],
 ];
 
 ?>
@@ -164,6 +180,25 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
         </div>
     </div>
     <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+</div>
+<?php endif; ?>
+
+<?php if ($personActiveStatus !== 'all'): ?>
+<div class="alert alert-info d-flex align-items-center mb-3 py-2">
+    <i class="fa-solid fa-info-circle me-2"></i>
+    <div>
+        <?php if ($personActiveStatus === 'active'): ?>
+            <?= gettext('Showing active persons only.') ?>
+            <a href="<?= SystemURLs::getRootPath() ?>/people/list?personActiveStatus=all" class="alert-link ms-1"><?= gettext('View all (including inactive)') ?></a>
+            &middot;
+            <a href="<?= SystemURLs::getRootPath() ?>/people/list?personActiveStatus=inactive" class="alert-link"><?= gettext('View inactive only') ?></a>
+        <?php else: ?>
+            <?= gettext('Showing inactive persons only.') ?>
+            <a href="<?= SystemURLs::getRootPath() ?>/people/list" class="alert-link ms-1"><?= gettext('View active only') ?></a>
+            &middot;
+            <a href="<?= SystemURLs::getRootPath() ?>/people/list?personActiveStatus=all" class="alert-link"><?= gettext('View all (including inactive)') ?></a>
+        <?php endif; ?>
+    </div>
 </div>
 <?php endif; ?>
 
@@ -217,6 +252,21 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                     <select class="form-select filter-Group" multiple="multiple"></select>
                 </div>
             </div>
+            <div class="col-12 col-sm-6 col-lg-4">
+                <div class="mb-0">
+                    <label class="form-label"><?= gettext('Deceased') ?></label>
+                    <select class="form-select filter-DeceasedStatus" multiple="multiple">
+                        <option value="<?= gettext('Living') ?>"><?= gettext('Living') ?></option>
+                        <option value="<?= gettext('Deceased') ?>"><?= gettext('Deceased') ?></option>
+                    </select>
+                </div>
+            </div>
+            <div class="col-12 col-sm-6 col-lg-4">
+                <div class="mb-0">
+                    <label class="form-label"><?= gettext('Grade') ?></label>
+                    <select class="form-select filter-Grade" multiple="multiple"></select>
+                </div>
+            </div>
         </div>
         <div class="mt-3">
             <button id="ClearFilter" type="button" class="btn btn-secondary w-100">
@@ -229,6 +279,14 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
 <div class="card">
     <div class="card-header">
         <h3 class="card-title"><i class="fa-solid fa-users me-1"></i> <span id="people-title"></span></h3>
+        <div class="card-actions btn-list">
+            <button id="AddAllToCart" type="button" class="btn btn-sm btn-primary">
+                <i class="fa-solid fa-cart-plus me-1"></i> <span id="add-all-cart-text"></span>
+            </button>
+            <button id="RemoveAllFromCart" type="button" class="btn btn-sm btn-outline-danger">
+                <i class="fa-solid fa-trash me-1"></i> <span id="remove-all-cart-text"></span>
+            </button>
+        </div>
     </div>
     <div class="card-body">
         <table id="members" class="table table-vcenter table-hover data-table mb-0">
@@ -246,11 +304,13 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                         'Classification' => gettext('Classification'),
                         'Gender' => gettext('Gender'),
                         'Role' => gettext('Role'),
+                        'Grade' => gettext('Grade'),
                         'Birth Date' => gettext('Birth Date'),
                         'Address' => gettext('Address'),
                         'Properties' => gettext('Properties'),
                         'Custom' => gettext('Custom'),
                         'Group' => gettext('Group'),
+                        'Deceased Status' => gettext('Deceased'),
                     ];
                     foreach ($personListColumns as $column) {
                         // Output all columns - DataTables JS config controls visibility
@@ -318,9 +378,11 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                     }
                     // Handle other columns
                     else {
-                        // Skip method call for Family Status column (handled separately below)
+                        // Skip method call for Family Status or Deceased Status columns (handled separately below)
                         if (!isset($column->isFamilyStatus) || $column->isFamilyStatus !== true) {
-                            if ($column->displayFunction === 'getCustomFields') {
+                            if (isset($column->isDeceasedStatus) && $column->isDeceasedStatus === true) {
+                                $columnData = '';
+                            } elseif ($column->displayFunction === 'getCustomFields') {
                                 // Use pre-fetched result from getCustomFieldsAll (no extra DB query)
                                 $columnData = $customFilterNames;
                             } else {
@@ -351,6 +413,14 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                         elseif ($column->displayFunction === 'getEmail') {
                             if (!empty($columnData)) {
                                 echo '<a href="mailto:' . InputUtils::escapeAttribute($columnData) . '" target="_blank" rel="noopener noreferrer">' . InputUtils::escapeHTML($columnData) . '</a>';
+                                if ($canSendEmail) {
+                                    echo ' <button type="button" class="btn btn-sm btn-ghost-primary py-0 px-1" data-email-composer'
+                                        . ' data-email-person-id="' . (int) $person->getId() . '"'
+                                        . ' data-email-address="' . InputUtils::escapeAttribute($columnData) . '"'
+                                        . ' data-email-name="' . InputUtils::escapeAttribute($person->getFullName()) . '"'
+                                        . ' data-email-title="' . InputUtils::escapeAttribute(sprintf(gettext('Email %s'), $person->getFullName())) . '"'
+                                        . ' title="' . gettext('Send email from ChurchCRM') . '"><i class="fa-solid fa-paper-plane"></i></button>';
+                                }
                             } else {
                                 echo '<span class="text-body-secondary">—</span>';
                             }
@@ -358,6 +428,13 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                         // Make person name clickable and add gender icon, role, and photo icon
                         elseif (in_array($column->displayFunction, ['getFullName', 'getFirstName', 'getLastName'], true)) {
                             echo '<a href="' . $person->getViewURI() . '" class="fw-bold">' . InputUtils::escapeHTML($columnData) . '</a>';
+                            // Add deceased badge
+                            if ($person->isDeceased()) {
+                                echo ' <span class="badge bg-secondary-lt text-secondary" title="' . gettext('Deceased') . '"><i class="fa-solid fa-cross"></i></span>';
+                            }
+                            if ($person->getNeedsReview()) {
+                                echo ' <span class="badge bg-warning-lt text-warning ms-1" title="' . gettext('Pending review') . '"><i class="fa-solid fa-user-clock"></i> ' . gettext('Pending review') . '</span>';
+                            }
                             // Add role in parentheses
                             $role = $person->getFamilyRoleName();
                             if (!empty($role) && $role !== 'Unassigned') {
@@ -376,6 +453,12 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                                 echo '<i class="fa-solid fa-camera"></i>';
                                 echo '</button>';
                             }
+                            // Add inactive badge if person is deactivated
+                            if ($column->displayFunction === 'getFullName' && !$person->isActive()) {
+                                echo ' <span class="badge bg-light text-dark ms-1" title="' . gettext('Inactive') . '">';
+                                echo '<i class="fa-solid fa-power-off"></i> ' . gettext('Inactive');
+                                echo '</span>';
+                            }
                         }
                         // Format groups nicely as badges - include hidden JSON for filtering
                         elseif ($column->displayFunction === 'getGroups') {
@@ -385,7 +468,7 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                                     echo '<span class="badge bg-info-lt text-info me-1">' . InputUtils::escapeHTML($group) . '</span>';
                                 }
                                 // Add hidden span with JSON for DataTables filtering
-                                echo '<span style="display:none;">' . InputUtils::escapeHTML(json_encode($columnData, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)) . '</span>';
+                                echo '<span class="d-none">' . InputUtils::escapeHTML(json_encode($columnData, JSON_UNESCAPED_UNICODE)) . '</span>';
                             } else {
                                 echo '<span class="text-body-secondary">—</span>';
                             }
@@ -394,6 +477,10 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                         elseif (isset($column->isFamilyStatus) && $column->isFamilyStatus === true) {
                             $family = $person->getFamily();
                             echo ($family) ? InputUtils::escapeHTML($family->getStatusText()) : InputUtils::escapeHTML(gettext('Active'));
+                        }
+                        // Handle Deceased Status column (hidden for filter)
+                        elseif (isset($column->isDeceasedStatus) && $column->isDeceasedStatus === true) {
+                            echo $person->isDeceased() ? InputUtils::escapeHTML(gettext('Deceased')) : InputUtils::escapeHTML(gettext('Living'));
                         }
                         // Handle Gender column (hidden for filter) 
                         elseif ($column->displayFunction === 'getGenderName') {
@@ -408,13 +495,13 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                         }
                         // Handle Role column (hidden for filter)
                         elseif ($column->displayFunction === 'getFamilyRoleName') {
-                            echo emptyOrUnassigned($columnData);
+                            echo InputUtils::escapeHTML((string) emptyOrUnassigned($columnData));
                         }
                         // Handle Properties column (hidden for filter)
                         elseif ($column->displayFunction === 'getPropertiesString') {
                             if (is_array($columnData) && !empty($columnData)) {
                                 // Output as JSON for quote-based filter matching (HTML-escaped to prevent XSS)
-                                echo InputUtils::escapeHTML(json_encode($columnData, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+                                echo InputUtils::escapeHTML(json_encode($columnData, JSON_UNESCAPED_UNICODE));
                             } else {
                                 echo 'Unassigned';
                             }
@@ -423,7 +510,7 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                         elseif ($column->displayFunction === 'getCustomFields') {
                             if (is_array($columnData) && !empty($columnData)) {
                                 // Output as JSON for quote-based filter matching (HTML-escaped to prevent XSS)
-                                echo InputUtils::escapeHTML(json_encode($columnData, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+                                echo InputUtils::escapeHTML(json_encode($columnData, JSON_UNESCAPED_UNICODE));
                             } else {
                                 echo 'Unassigned';
                             }
@@ -433,10 +520,10 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                             if (is_array($columnData)) {
                                 echo emptyOrUnassignedJSON($columnData);
                             } else {
-                                echo emptyOrUnassigned($columnData);
+                                echo InputUtils::escapeHTML((string) emptyOrUnassigned($columnData));
                             }
                         } else {
-                            echo $columnData;
+                            echo InputUtils::escapeHTML((string) $columnData);
                         }
                     }
                     echo '</td>';
@@ -485,7 +572,7 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                             <button type="button"
                                 class="dropdown-item text-danger delete-person"
                                 data-person_id="<?= $person->getId() ?>"
-                                data-person_name="<?= InputUtils::escapeAttribute($person->getFullName()) ?>">
+                                data-person_name="<?= InputUtils::escapeAttribute($person->getFullName()) ?>"<?= PersonDeleteGuard::attributes((int) $person->getId()) ?>>
                                 <i class="fa-solid fa-trash me-2"></i><?= gettext('Delete') ?>
                             </button>
                             <?php endif; ?>
@@ -577,11 +664,13 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                     'Classification' => gettext('Classification'),
                     'Gender' => gettext('Gender'),
                     'Role' => gettext('Role'),
+                    'Grade' => gettext('Grade'),
                     'Birth Date' => gettext('Birth Date'),
                     'Address' => gettext('Address'),
                     'Properties' => gettext('Properties'),
                     'Custom' => gettext('Custom'),
                     'Group' => gettext('Group'),
+                    'Deceased Status' => gettext('Deceased'),
                 ];
                 foreach ($columns as $column) {
                     // Include ALL columns - DataTables needs config for each <th>
@@ -601,7 +690,7 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                 // These columns are hidden on-screen (see columnDefs above) but exported.
                 foreach ($exportCustomFields as $cf) {
                     $columnId++;
-                    echo json_encode(['title' => $cf->getName()], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR) . ",\n";
+                    echo json_encode(['title' => $cf->getName()]) . ",\n";
                 }
                 ?>
                 {
@@ -624,22 +713,39 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
             { sel: '.filter-Gender', colName: 'Gender', regex: true },
             { sel: '.filter-Classification', colName: 'Classification', regex: true },
             { sel: '.filter-Role', colName: 'Role', regex: true },
+            { sel: '.filter-Grade', colName: 'Grade', regex: true },
             { sel: '.filter-Properties', colName: 'Properties', regex: false },
             { sel: '.filter-Custom', colName: 'Custom', regex: false },
             { sel: '.filter-FamilyStatus', colName: 'Family Status', regex: true },
-            { sel: '.filter-Group', colName: 'Group', regex: false }
+            { sel: '.filter-Group', colName: 'Group', regex: false },
+            { sel: '.filter-DeceasedStatus', colName: 'Deceased Status', regex: true }
         ];
+
+        // Puts an "Exclude" switch beside the filter's label; when on, the filter hides the selected values.
+        function addExcludeToggle(cfg, select) {
+            var $label = $(select).siblings('.form-label').first();
+            var $input = $('<input type="checkbox" class="form-check-input">')
+                .attr('id', 'filter-exclude-' + cfg.colName.replace(/\s+/g, ''))
+                .attr('aria-label', i18next.t('Exclude') + ': ' + $label.text().trim());
+            var $toggle = $('<label class="form-check form-switch mb-0 small">')
+                .append($input, $('<span class="form-check-label">').text(i18next.t('Exclude')));
+            $('<div class="d-flex align-items-center justify-content-between gap-2 mb-2">')
+                .insertBefore($label)
+                .append($label.addClass('mb-0'), $toggle);
+            return $input[0];
+        }
 
         // Function to initialize TomSelect instances (will be called after options are populated)
         function initializeTomSelectFilters() {
             filterConfigs.forEach(function(cfg) {
                 $(cfg.sel).each(function () {
                     if (!this.tomselect) {
+                        var exclude = addExcludeToggle(cfg, this);
                         var ts = new TomSelect(this, {
                             plugins: ['remove_button', 'input_autogrow'],
                             hideSelected: true
                         });
-                        tomSelectInstances[cfg.colName] = { ts: ts, el: this, regex: cfg.regex };
+                        tomSelectInstances[cfg.colName] = { ts: ts, el: this, regex: cfg.regex, exclude: exclude };
                     }
                 });
             });
@@ -675,18 +781,20 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
             'Gender': <?php echo $columnIdMap['Gender'] ?>,
             'Classification': <?php echo $columnIdMap['Classification'] ?>,
             'Role': <?php echo $columnIdMap['Role'] ?>,
+            'Grade': <?php echo $columnIdMap['Grade'] ?>,
             'Properties': <?php echo $columnIdMap['Properties'] ?>,
             'Custom': <?php echo $columnIdMap['Custom'] ?>,
             'Family Status': <?php echo $columnIdMap['Family Status'] ?>,
-            'Group': <?php echo $columnIdMap['Group'] ?>
+            'Group': <?php echo $columnIdMap['Group'] ?>,
+            'Deceased Status': <?php echo $columnIdMap['Deceased Status'] ?>
         };
 
         function escapeRegExp(string) {
             return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // $& means the whole matched string
         }
 
-        // apply filters
-        function filterColumn(col, search, regEx) {
+        // apply filters; exclude keeps only the rows that match none of the selected values
+        function filterColumn(col, search, regEx, exclude) {
             if (!search || search.length === 0) {
                 oTable.column(col).search('', 1, 0, 1).draw();
                 return;
@@ -704,6 +812,9 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
 
             // join array into string with regex or (|)
             var val = searchTerms.join('|');
+            if (exclude) {
+                val = '^(?![\\s\\S]*(?:' + val + '))[\\s\\S]*$';
+            }
             // apply search
             oTable.column(col).search(val, 1, 0, 1).draw();
         }
@@ -718,16 +829,19 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
 
         // Call webpack initializer to populate other filter lists
         var serverVars = {
-            RoleList: <?= json_encode($RoleList, JSON_THROW_ON_ERROR) ?>,
-            PropertyList: <?= json_encode($PropertyList, JSON_THROW_ON_ERROR) ?>,
-            CustomList: <?= json_encode($CustomList, JSON_THROW_ON_ERROR) ?>,
-            GroupList: <?= json_encode($GroupList, JSON_THROW_ON_ERROR) ?>,
-            ClassificationList: <?= json_encode($ClassificationList, JSON_THROW_ON_ERROR) ?>,
-            FamilyStatusList: <?= json_encode([gettext('Active'), gettext('Inactive')], JSON_THROW_ON_ERROR) ?>,
-            filterByGender: <?= json_encode($filterByGender, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR) ?>,
-            filterByClsId: <?= json_encode($filterByClsOptionId, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR) ?>,
-            filterByFmrId: <?= json_encode($filterByFmrOptionId, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR) ?>,
-            familyActiveStatus: <?= json_encode($familyActiveStatus, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR) ?>
+            RoleList: <?= InputUtils::jsonEncodeForScript($RoleList) ?>,
+            PropertyList: <?= InputUtils::jsonEncodeForScript($PropertyList) ?>,
+            CustomList: <?= InputUtils::jsonEncodeForScript($CustomList) ?>,
+            GroupList: <?= InputUtils::jsonEncodeForScript($GroupList) ?>,
+            ClassificationList: <?= InputUtils::jsonEncodeForScript($ClassificationList) ?>,
+            GradeList: <?= InputUtils::jsonEncodeForScript($GradeList) ?>,
+            FamilyStatusList: <?= InputUtils::jsonEncodeForScript([gettext('Active'), gettext('Inactive')]) ?>,
+            DeceasedStatusList: <?= InputUtils::jsonEncodeForScript([gettext('Living'), gettext('Deceased')]) ?>,
+            filterByGender: <?= InputUtils::jsonEncodeForScript($filterByGender) ?>,
+            filterByGradeId: <?= InputUtils::jsonEncodeForScript($filterByGradeId) ?>,
+            filterByClsId: <?= InputUtils::jsonEncodeForScript($filterByClsOptionId) ?>,
+            filterByFmrId: <?= InputUtils::jsonEncodeForScript($filterByFmrOptionId) ?>,
+            familyActiveStatus: <?= InputUtils::jsonEncodeForScript($familyActiveStatus) ?>
         };
         if (window.initializePeopleListFromServer) {
             window.initializePeopleListFromServer(serverVars);
@@ -740,11 +854,11 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
         filterConfigs.forEach(function(cfg) {
             var instance = tomSelectInstances[cfg.colName];
             if (instance && instance.ts) {
-                instance.ts.on('change', function(value) {
-                    var searchData = getTomSelectData(cfg.colName);
-                    var colId = filterMap[cfg.colName];
-                    filterColumn(colId, searchData, cfg.regex);
-                });
+                var applyFilter = function() {
+                    filterColumn(filterMap[cfg.colName], getTomSelectData(cfg.colName), cfg.regex, instance.exclude.checked);
+                };
+                instance.ts.on('change', applyFilter);
+                instance.exclude.addEventListener('change', applyFilter);
             }
         });
 
@@ -763,6 +877,7 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
             Object.keys(tomSelectInstances).forEach(function(colName) {
                 var instance = tomSelectInstances[colName];
                 if (instance && instance.ts) {
+                    instance.exclude.checked = false;
                     instance.ts.clear(); // default silent=false: onChange fires and filterColumn() resets the DataTable
                 }
             });
@@ -828,34 +943,24 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
             var listPeople = collectFilteredPeople();
             var filteredCount = listPeople.length;
             
-            bootbox.confirm({
-                title: i18next.t("Remove from Cart"),
-                message: i18next.t("Remove") +"" + filteredCount +"" + i18next.t("people from cart?"),
-                buttons: {
-                    cancel: {
-                        label: i18next.t("Cancel")
-                    },
-                    confirm: {
-                        label: i18next.t("Yes, Remove"),
-                        className:"btn-danger"
-                    }
-                },
-                callback: function (result) {
-                    if (result) {
-                        if (listPeople.length > 0) {
-                            // Don't pass confirm: true since we already showed bootbox confirmation above
-                            window.CRM.cartManager.removePerson(listPeople, {
-                                showNotification: true,
-                                reloadPage: false,
-                                confirm: false,
-                                callback: function() {
-                                    updateCartButtonStates();
-                                }
-                            });
+            window.CRM.confirmAction(
+              i18next.t("Remove from Cart"),
+              i18next.t("Remove") +"" + filteredCount +"" + i18next.t("people from cart?"),
+              () => {
+                if (listPeople.length > 0) {
+                    // Don't pass confirm: true since we already showed bootbox confirmation above
+                    window.CRM.cartManager.removePerson(listPeople, {
+                        showNotification: true,
+                        reloadPage: false,
+                        confirm: false,
+                        callback: function() {
+                            updateCartButtonStates();
                         }
-                    }
+                    });
                 }
-            });
+              },
+              { confirmLabel: i18next.t("Yes, Remove"), cancelLabel: i18next.t("Cancel") },
+            );
         });
 
         // Update button cart states after DataTable draws (page change, filter change, etc)
@@ -906,6 +1011,10 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                 tomSelectInstances['Classification'].ts.setValue(String(serverVars.filterByClsId), false);
             }
 
+            if (serverVars.filterByGradeId !== '' && tomSelectInstances['Grade']) {
+                tomSelectInstances['Grade'].ts.setValue(String(serverVars.filterByGradeId), false);
+            }
+
             // Set Role filter if specified
             if (shouldTriggerRoleFilter && tomSelectInstances['Role']) {
                 // filterByFmrOptionId comes from the route and is an integer
@@ -919,6 +1028,11 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                 } else if (serverVars.familyActiveStatus === 'inactive') {
                     tomSelectInstances['Family Status'].ts.setValue(serverVars.FamilyStatusList[1], false);
                 }
+            }
+
+            // Default: hide deceased — only show Living persons unless filter is cleared
+            if (tomSelectInstances['Deceased Status']) {
+                tomSelectInstances['Deceased Status'].ts.setValue(serverVars.DeceasedStatusList[0], false);
             }
         }, 100);
     } // end initializePeopleList

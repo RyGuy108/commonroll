@@ -1,12 +1,14 @@
 <?php
 
+use ChurchCRM\Authentication\AuthenticationManager;
 use ChurchCRM\dto\Photo;
 use ChurchCRM\dto\SystemConfig;
+use ChurchCRM\Exceptions\EventDeleteRefusedException;
 use ChurchCRM\model\ChurchCRM\Base\EventQuery;
 use ChurchCRM\model\ChurchCRM\Base\EventTypeQuery;
+use ChurchCRM\model\ChurchCRM\Calendar;
 use ChurchCRM\model\ChurchCRM\CalendarQuery;
 use ChurchCRM\model\ChurchCRM\Event;
-use ChurchCRM\model\ChurchCRM\KioskAssignmentQuery;
 use ChurchCRM\model\ChurchCRM\EventAudience;
 use ChurchCRM\model\ChurchCRM\EventAudienceQuery;
 use ChurchCRM\model\ChurchCRM\EventAttendQuery;
@@ -15,13 +17,19 @@ use ChurchCRM\model\ChurchCRM\EventCountsQuery;
 use ChurchCRM\model\ChurchCRM\GroupQuery;
 use ChurchCRM\model\ChurchCRM\Map\ListOptionTableMap;
 use ChurchCRM\model\ChurchCRM\PersonQuery;
+use ChurchCRM\model\ChurchCRM\User;
+use ChurchCRM\model\ChurchCRM\VolunteerMinistryQuery;
 use ChurchCRM\Plugin\Hook\HookManager;
 use ChurchCRM\Plugin\Hooks;
 use ChurchCRM\Service\EventService;
+use ChurchCRM\Volunteer\Service\VolunteerAuthorizationService;
+use ChurchCRM\Volunteer\Service\VolunteerCalendarService;
 use ChurchCRM\Slim\Middleware\EventsMiddleware;
 use ChurchCRM\Slim\Middleware\InputSanitizationMiddleware;
+use ChurchCRM\Slim\Middleware\Request\Auth\AddEventsOrMinistryRoleAuthMiddleware;
 use ChurchCRM\Slim\Middleware\Request\Auth\AddEventsRoleAuthMiddleware;
 use ChurchCRM\Slim\SlimUtils;
+use ChurchCRM\Utils\DateTimeUtils;
 use ChurchCRM\Utils\InputUtils;
 use Propel\Runtime\ActiveQuery\Criteria;
 use Propel\Runtime\ActiveQuery\Join;
@@ -43,23 +51,32 @@ $app->group('/events', function (RouteCollectorProxy $group): void {
     $group->get('/{id}/audience', 'getEventAudience')->add(new EventsMiddleware());
     $group->get('/{id}/roster', 'getEventRoster')->add(new EventsMiddleware());
 
-    $group->post('/quick-create', 'quickCreateEvent')->add(new AddEventsRoleAuthMiddleware());
+    $group->post('/quick-create', 'quickCreateEvent')->add(new InputSanitizationMiddleware(['date' => 'date?']))->add(new AddEventsRoleAuthMiddleware());
     $group->post('/generate-recurring', 'generateRecurringEvents')->add(new AddEventsRoleAuthMiddleware());
-    $group->post('/', 'newEvent')->add(new InputSanitizationMiddleware(['Title' => 'text', 'Desc' => 'html', 'Text' => 'html']))->add(new AddEventsRoleAuthMiddleware());
-    $group->post('', 'newEvent')->add(new InputSanitizationMiddleware(['Title' => 'text', 'Desc' => 'html', 'Text' => 'html']))->add(new AddEventsRoleAuthMiddleware());
-    $group->post('/repeat', 'createRepeatEvents')->add(new InputSanitizationMiddleware(['Title' => 'text', 'Desc' => 'html', 'Text' => 'html']))->add(new AddEventsRoleAuthMiddleware());
-    $group->post('/{id}', 'updateEvent')->add(new InputSanitizationMiddleware(['Title' => 'text', 'Desc' => 'html', 'Text' => 'html']))->add(new AddEventsRoleAuthMiddleware())->add(new EventsMiddleware());
-    $group->post('/{id}/time', 'setEventTime')->add(new AddEventsRoleAuthMiddleware())->add(new EventsMiddleware());
+    $group->post('/', 'newEvent')->add(new InputSanitizationMiddleware(['Title' => 'text', 'Desc' => 'html', 'Text' => 'html']))->add(new AddEventsOrMinistryRoleAuthMiddleware());
+    $group->post('', 'newEvent')->add(new InputSanitizationMiddleware(['Title' => 'text', 'Desc' => 'html', 'Text' => 'html']))->add(new AddEventsOrMinistryRoleAuthMiddleware());
+    $group->post('/repeat', 'createRepeatEvents')->add(new InputSanitizationMiddleware([
+        'Title'      => 'text',
+        'Desc'       => 'html',
+        'Text'       => 'html',
+        // Declared optional so an absent field still reaches the handler's own
+        // "Missing required field" check with its existing message (#9821).
+        'RecurType'  => 'enum?:weekly,monthly,monthly-weekday,yearly',
+        'RangeStart' => 'date?',
+        'RangeEnd'   => 'date?',
+    ]))->add(new AddEventsRoleAuthMiddleware());
+    $group->post('/{id}', 'updateEvent')->add(new InputSanitizationMiddleware(['Title' => 'text', 'Desc' => 'html', 'Text' => 'html']))->add(new AddEventsOrMinistryRoleAuthMiddleware())->add(new EventsMiddleware());
+    $group->post('/{id}/time', 'setEventTime')->add(new AddEventsOrMinistryRoleAuthMiddleware())->add(new EventsMiddleware());
     $group->post('/{id}/checkin', 'checkinPerson')->add(new AddEventsRoleAuthMiddleware())->add(new EventsMiddleware());
     $group->post('/{id}/checkout', 'checkoutPerson')->add(new AddEventsRoleAuthMiddleware())->add(new EventsMiddleware());
     $group->post('/{id}/checkin-all', 'checkinAll')->add(new AddEventsRoleAuthMiddleware())->add(new EventsMiddleware());
     $group->post('/{id}/checkout-all', 'checkoutAll')->add(new AddEventsRoleAuthMiddleware())->add(new EventsMiddleware());
     $group->post('/{id}/checkin-people', 'checkinPeople')->add(new AddEventsRoleAuthMiddleware())->add(new EventsMiddleware());
 
-    $group->delete('/{id}', 'deleteEvent')->add(new AddEventsRoleAuthMiddleware())->add(new EventsMiddleware());
+    $group->delete('/{id}', 'deleteEvent')->add(new AddEventsOrMinistryRoleAuthMiddleware())->add(new EventsMiddleware());
     $group->delete('/{id}/attendance/{personId}', 'deleteAttendance')->add(new AddEventsRoleAuthMiddleware())->add(new EventsMiddleware());
 
-    $group->post('/{id}/status', 'setEventStatus')->add(new AddEventsRoleAuthMiddleware())->add(new EventsMiddleware());
+    $group->post('/{id}/status', 'setEventStatus')->add(new AddEventsOrMinistryRoleAuthMiddleware())->add(new EventsMiddleware());
 
     // Audit endpoints — find and clean up "stuck" events
     $group->get('/audit/stuck', 'getStuckEvents');
@@ -172,7 +189,9 @@ function getEventTypes(Request $request, Response $response, array $args): Respo
  *         @OA\Property(property="Id", type="integer"),
  *         @OA\Property(property="Title", type="string"),
  *         @OA\Property(property="Start", type="string", format="date-time"),
- *         @OA\Property(property="End", type="string", format="date-time")
+ *         @OA\Property(property="End", type="string", format="date-time"),
+ *         @OA\Property(property="MinistryId", type="integer", nullable=true, description="Owning volunteer ministry (Volunteer v2), or null"),
+ *         @OA\Property(property="MinistryName", type="string", nullable=true, description="Name of the owning volunteer ministry, or null")
  *     )),
  *     @OA\Response(response=401, description="Unauthorized"),
  *     @OA\Response(response=404, description="Event not found")
@@ -195,6 +214,18 @@ function getEvent(Request $request, Response $response, $args): Response
 
     $audience = EventAudienceQuery::create()->filterByEventId($eventId)->findOne();
     $data['LinkedGroupId'] = $audience ? (int) $audience->getGroupId() : 0;
+
+    // Volunteer v2 (#9713, §2.16 item 8). `MinistryId` is already in the Event JSON as a
+    // raw column; the name is resolved here so the editor and the event view do not each
+    // have to fetch the ministry list to render one label. Both stay null when the event
+    // has no ministry owner — never 0, because 0 is not a ministry.
+    $ministryId = $Event->getMinistryId() === null ? null : (int) $Event->getMinistryId();
+    $data['MinistryId'] = $ministryId;
+    $data['MinistryName'] = null;
+    if ($ministryId !== null) {
+        $ministry = VolunteerMinistryQuery::create()->findPk($ministryId);
+        $data['MinistryName'] = $ministry === null ? null : $ministry->getName();
+    }
 
     $counts = [];
     foreach (EventCountsQuery::create()->filterByEvtcntEventid($eventId)->orderByEvtcntCountid()->find() as $ec) {
@@ -226,10 +257,285 @@ function getEvent(Request $request, Response $response, $args): Response
     return SlimUtils::renderJSON($response, $data);
 }
 
+// ─── Volunteer v2: per-row event authorization (#9713, design §4.6, §2.16) ───────────
+//
+// There is no per-row event authorization in ChurchCRM. D9 adds exactly one rule, and these
+// three functions are its entire implementation — nothing else may re-derive it.
+//
+//     allowed = canManageEvents()                                  // the global right, unchanged
+//            || (event.MinistryId !== null
+//                           && canManageMinistry(user, event.MinistryId))
+//
+// `AddEventsOrMinistryRoleAuthMiddleware` has already let the caller in the door (§4.5 layer
+// one); these decide the row (§4.5 layer three). They run BEFORE the event is saved, so a
+// refused create leaves no row behind.
+
+/**
+ * Per-request memo. `VolunteerAuthorizationService` caches the caller's scope rows, so the
+ * five handlers must share one instance rather than each triggering the same query.
+ */
+function eventVolunteerAuthz(): VolunteerAuthorizationService
+{
+    static $authz = null;
+
+    if ($authz === null) {
+        $authz = new VolunteerAuthorizationService();
+    }
+
+    return $authz;
+}
+
+/**
+ * The ministry id a write payload asks for.
+ *
+ * `''`, `0` and `null` all mean "no ministry" — the editor's select uses `0` for its
+ * "No ministry" option, the API accepts an explicit `null`, and neither may be confused
+ * with "the key was absent", which means "leave the current value alone".
+ *
+ * @return array{0: bool, 1: ?int} [the key was present, the requested ministry id]
+ */
+function eventMinistryFromInput(array $input): array
+{
+    if (!array_key_exists('MinistryId', $input)) {
+        return [false, null];
+    }
+
+    $raw = $input['MinistryId'];
+    if ($raw === null || $raw === '' || (int) $raw === 0) {
+        return [true, null];
+    }
+
+    return [true, (int) $raw];
+}
+
+/**
+ * May this caller write an event row whose ministry is `$eventMinistryId`?
+ *
+ * `null` (no ministry owner) means the event behaves exactly as it always has: only the
+ * global AddEvent right opens it.
+ */
+function eventWriteAllowed(User $user, ?int $eventMinistryId): bool
+{
+    return eventVolunteerAuthz()->canWriteEvent($user, $eventMinistryId);
+}
+
+/** Per-request memo, for the same reason as `eventVolunteerAuthz()`. */
+function eventVolunteerCalendars(): VolunteerCalendarService
+{
+    static $calendars = null;
+
+    if ($calendars === null) {
+        $calendars = new VolunteerCalendarService(eventVolunteerAuthz());
+    }
+
+    return $calendars;
+}
+
+/**
+ * Guard for the pins a create or an update writes. Returns a 403 naming the first calendar
+ * refused, or null. Whether one calendar may take one event is
+ * `VolunteerCalendarService::mayPin()` (D25); this decides which pins it is asked about.
+ *
+ * Only pins that CHANGE are judged, so a pin somebody with Add Events made survives a
+ * coordinator's edit and cannot be removed by it. An added pin must be allowed for the event's
+ * resolved ministry, a removed one for its current or its resolved ministry. When the ministry
+ * itself changes, every pin that stays is judged again against the new one: otherwise moving an
+ * event between two ministries one coordinator runs would carry it onto a calendar opened only
+ * to the first.
+ *
+ * Runs BEFORE the event is saved, like `eventWriteGuard()`, so a refused pin leaves no row and
+ * no half-pinned event behind.
+ *
+ * @param int[]              $currentCalendarIds the event's pins before this write
+ * @param iterable<Calendar> $calendars          the pins this write asks for
+ */
+function eventCalendarPinGuard(
+    Response $response,
+    ?int $currentMinistryId,
+    ?int $ministryId,
+    array $currentCalendarIds,
+    iterable $calendars
+): ?Response {
+    $user = AuthenticationManager::getCurrentUser();
+    $rule = eventVolunteerCalendars();
+
+    $requestedIds = [];
+    foreach ($calendars as $calendar) {
+        $calendarId = (int) $calendar->getId();
+        $requestedIds[] = $calendarId;
+
+        if (in_array($calendarId, $currentCalendarIds, true) && $ministryId === $currentMinistryId) {
+            continue;
+        }
+        if (!$rule->mayPin($user, $ministryId, $calendar)) {
+            return SlimUtils::renderErrorJSON(
+                $response,
+                sprintf(
+                    /* Translators: %s is the name of a calendar the user may not write to. */
+                    gettext('Not authorized to pin events to the calendar "%s"'),
+                    (string) $calendar->getName()
+                ),
+                [],
+                403
+            );
+        }
+    }
+
+    $removedIds = array_values(array_diff($currentCalendarIds, $requestedIds));
+    if ($removedIds === []) {
+        return null;
+    }
+
+    foreach (CalendarQuery::create()->filterById($removedIds, Criteria::IN)->find() as $calendar) {
+        if (!$rule->mayPin($user, $currentMinistryId, $calendar) && !$rule->mayPin($user, $ministryId, $calendar)) {
+            return SlimUtils::renderErrorJSON(
+                $response,
+                sprintf(
+                    /* Translators: %s is the name of a calendar the user may not write to. */
+                    gettext('Not authorized to remove events from the calendar "%s"'),
+                    (string) $calendar->getName()
+                ),
+                [],
+                403
+            );
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Guard for the four handlers that write an EXISTING event (update, time, status, delete).
+ * Returns a 403 response when the caller may not touch this row, null when they may.
+ */
+function eventWriteGuard(Request $request, Response $response, Event $event): ?Response
+{
+    $ministryId = $event->getMinistryId() === null ? null : (int) $event->getMinistryId();
+
+    if (eventWriteAllowed(AuthenticationManager::getCurrentUser(), $ministryId)) {
+        return null;
+    }
+
+    return SlimUtils::renderErrorJSON(
+        $response,
+        gettext('Not authorized to modify this event'),
+        [],
+        403
+    );
+}
+
+/**
+ * Decide what `event_ministry_id` a write should end up with, and whether the caller is
+ * allowed to put it there (§2.16 item 9).
+ *
+ * Setting a ministry requires authority over the NEW value; replacing or clearing one
+ * requires authority over the CURRENT value as well. Clearing to "no ministry" additionally
+ * requires the global AddEvent right, because nobody has ministry authority over an event
+ * that has no ministry — a coordinator clearing the field would put the event permanently
+ * out of their own reach, and §4.6 asks for authority over the value being set.
+ *
+ * Returns the id to store, or a Response to return instead (400 unknown ministry, 403 not
+ * authorized for it).
+ */
+function resolveEventMinistryId(Response $response, array $input, ?int $currentMinistryId): int|Response|null
+{
+    [$present, $requested] = eventMinistryFromInput($input);
+
+    if (!$present || $requested === $currentMinistryId) {
+        return $currentMinistryId;
+    }
+
+    $user = AuthenticationManager::getCurrentUser();
+    $authz = eventVolunteerAuthz();
+
+    if ($requested !== null) {
+        if (VolunteerMinistryQuery::create()->findPk($requested) === null) {
+            return SlimUtils::renderErrorJSON($response, gettext('Unknown volunteer ministry'), [], 400);
+        }
+        if (!$authz->canManageMinistry($user, $requested)) {
+            return SlimUtils::renderErrorJSON(
+                $response,
+                gettext('Not authorized to assign events to that volunteer ministry'),
+                [],
+                403
+            );
+        }
+    } elseif (!$user->canManageEvents()) {
+        return SlimUtils::renderErrorJSON(
+            $response,
+            gettext('Not authorized to remove the volunteer ministry from this event'),
+            [],
+            403
+        );
+    }
+
+    if ($currentMinistryId !== null && !$authz->canManageMinistry($user, $currentMinistryId)) {
+        return SlimUtils::renderErrorJSON(
+            $response,
+            gettext('Not authorized to change the volunteer ministry of this event'),
+            [],
+            403
+        );
+    }
+
+    return $requested;
+}
+
+/**
+ * Guard for the audience group a create or an update writes. Returns a 403, or null.
+ *
+ * The audience decides whose names `/event/view` lists as non-attendees, and group pages need
+ * Manage Groups, so a caller without the global AddEvent right may only add or remove a group
+ * the event's own ministry owns (`VolunteerAuthorizationService::canLinkEventAudience()`). Only
+ * a CHANGE is judged: an absent key leaves the audience alone, and re-sending what is already
+ * there changes nothing.
+ *
+ * Runs BEFORE the event is saved, like `eventWriteGuard()`, so a refused audience leaves no row.
+ *
+ * @param array<int, int> $currentGroupIds the groups now linked (empty for a new event)
+ */
+function eventAudienceGuard(Response $response, array $input, array $currentGroupIds, ?int $ministryId): ?Response
+{
+    if (!array_key_exists('LinkedGroupId', $input)) {
+        return null;
+    }
+
+    $requested = (int) $input['LinkedGroupId'];
+    $requestedIds = $requested > 0 ? [$requested] : [];
+    if ($requestedIds === array_values($currentGroupIds)) {
+        return null;
+    }
+
+    $user = AuthenticationManager::getCurrentUser();
+    $changed = array_unique(array_merge(
+        array_diff($requestedIds, $currentGroupIds),
+        array_diff($currentGroupIds, $requestedIds)
+    ));
+    foreach ($changed as $groupId) {
+        if (!eventVolunteerAuthz()->canLinkEventAudience($user, $ministryId, (int) $groupId)) {
+            return SlimUtils::renderErrorJSON(
+                $response,
+                gettext("Not authorized to change this event's audience group"),
+                [],
+                403
+            );
+        }
+    }
+
+    return null;
+}
+
 /**
  * Shared helper: apply LinkedGroupId + AttendanceCounts[] from the unified
  * editor payload to an existing Event row. Idempotent — call after each
  * newEvent / updateEvent save.
+ *
+ * `MinistryId` is deliberately NOT handled here even though it arrives in the same payload:
+ * it is a column on `events_event` and it carries an authorization decision, so it is
+ * resolved by `resolveEventMinistryId()` and written BEFORE the row is saved. A refused
+ * ministry must leave no event behind, which a post-save hook could not guarantee. See the
+ * explicit `setMinistryId()` calls in newEvent/updateEvent — and note that `updateEvent` copies
+ * only an explicit field list, so `MinistryId` never reaches the row from the payload.
  */
 function applyEventExtendedFields(Event $event, array $input): void
 {
@@ -388,25 +694,47 @@ function getEventAudience(Request $request, Response $response, array $args): Re
  *         @OA\Property(property="Start", type="string", format="date-time", example="2026-04-05T09:00:00"),
  *         @OA\Property(property="End", type="string", format="date-time", example="2026-04-05T11:00:00"),
  *         @OA\Property(property="Text", type="string", nullable=true, description="Rich text body (HTML allowed)"),
- *         @OA\Property(property="PinnedCalendars", type="array", @OA\Items(type="integer"), example={1})
+ *         @OA\Property(property="PinnedCalendars", type="array", @OA\Items(type="integer"), example={1}, description="Without the global AddEvent right: only the event ministry's own calendar and the church calendars opened to that ministry (GET /calendars/pinnable)"),
+ *         @OA\Property(property="MinistryId", type="integer", nullable=true, description="Volunteer v2: owning volunteer ministry. Only an administrator, a global volunteer manager or a coordinator of that ministry may set it. A volunteer coordinator without the global AddEvent right MUST supply one they manage."),
+ *         @OA\Property(property="LinkedGroupId", type="integer", nullable=true, description="Audience group (the event's non-attendee list is built from it). Without the global AddEvent right: only the event ministry's own pool group or a class linked to one of its teams. Omit the key to leave it unchanged; 0 clears it.")
  *     )),
  *     @OA\Response(response=200, description="Event created",
- *         @OA\JsonContent(@OA\Property(property="success", type="boolean", example=true))
+ *         @OA\JsonContent(
+ *             @OA\Property(property="success", type="boolean", example=true),
+ *             @OA\Property(property="eventId", type="integer", example=42, description="ID of the new event")
+ *         )
  *     ),
- *     @OA\Response(response=400, description="Invalid event type or calendar ID"),
+ *     @OA\Response(response=400, description="Invalid event type, calendar ID or volunteer ministry"),
  *     @OA\Response(response=401, description="Unauthorized"),
- *     @OA\Response(response=403, description="AddEvents role required")
+ *     @OA\Response(response=403, description="AddEvents role required, or the caller may not assign the event to that volunteer ministry, pin it to one of those calendars or link that audience group")
  * )
  */
 function newEvent(Request $request, Response $response, array $args): Response
 {
     $input = $request->getParsedBody();
 
+    // Volunteer v2 (#9713, §4.6): the role middleware let this caller in either because they
+    // hold the global AddEvent right or because they coordinate a ministry. A coordinator may
+    // only create events that carry one of THEIR ministries, so the ownership decision is made
+    // — and refused — before any row is written.
+    $ministryId = resolveEventMinistryId($response, $input, null);
+    if ($ministryId instanceof Response) {
+        return $ministryId;
+    }
+    if (!eventWriteAllowed(AuthenticationManager::getCurrentUser(), $ministryId)) {
+        return SlimUtils::renderErrorJSON(
+            $response,
+            gettext('Not authorized to create an event without a volunteer ministry you manage'),
+            [],
+            403
+        );
+    }
+
     //fetch all related event objects before committing this event.
     $type = EventTypeQuery::create()
         ->findOneById($input['Type']);
     if (empty($type)) {
-        return SlimUtils::renderErrorJSON($response, gettext('invalid event type id'), [], 400);
+        return SlimUtils::renderErrorJSON($response, gettext('Invalid event type ID'), [], 400);
     }
 
     $calendars = CalendarQuery::create()
@@ -416,27 +744,34 @@ function newEvent(Request $request, Response $response, array $args): Response
         return SlimUtils::renderErrorJSON($response, gettext('invalid calendar pinning'), [], 400);
     }
 
-    // we have event type and pined calendars.  now create the event.
-    $event = new Event();
-    $event->setTitle($input['Title']);
-    $event->setEventType($type);
-    // InputSanitizationMiddleware already sanitizes these HTML fields; just ensure they're set
-    $desc = isset($input['Desc']) ? $input['Desc'] : '';
-    $text = isset($input['Text']) ? $input['Text'] : '';
-    $event->setDesc($desc);
-    $event->setText($text);
-    $event->setStart(str_replace('T', ' ', $input['Start']));
-    $event->setEnd(str_replace('T', ' ', $input['End']));
-    if (array_key_exists('InActive', $input)) {
-        $event->setInActive((int) $input['InActive']);
+    // A coordinator without Add Events may pin to their ministry's own calendar and to the
+    // church calendars opened to that ministry (D25).
+    $pinRefusal = eventCalendarPinGuard($response, null, $ministryId, [], $calendars);
+    if ($pinRefusal !== null) {
+        return $pinRefusal;
     }
-    $event->setCalendars($calendars);
-    $event->save();
+
+    $audienceRefusal = eventAudienceGuard($response, $input, [], $ministryId);
+    if ($audienceRefusal !== null) {
+        return $audienceRefusal;
+    }
+
+    // InputSanitizationMiddleware already sanitizes the HTML fields.
+    $event = (new EventService())->createEvent($type, [
+        'title' => $input['Title'],
+        'desc' => $input['Desc'] ?? '',
+        'text' => $input['Text'] ?? '',
+        'start' => str_replace('T', ' ', $input['Start']),
+        'end' => str_replace('T', ' ', $input['End']),
+        'inactive' => array_key_exists('InActive', $input) ? (int) $input['InActive'] : null,
+        'ministryId' => $ministryId,
+        'calendars' => $calendars,
+    ]);
     HookManager::doAction(Hooks::EVENT_CREATED, $event);
 
     applyEventExtendedFields($event, $input);
 
-    return SlimUtils::renderSuccessJSON($response);
+    return SlimUtils::renderJSON($response, ['success' => true, 'eventId' => (int) $event->getId()]);
 }
 
 /**
@@ -444,7 +779,7 @@ function newEvent(Request $request, Response $response, array $args): Response
  *     path="/events/repeat",
  *     operationId="createRepeatEvents",
  *     summary="Create a series of repeat events",
- *     description="Generates individual event records for each occurrence of a recurring event within a date range. Each created event is independently editable.",
+ *     description="Generates individual event records for each occurrence of a recurring event within a date range. RecurType monthly-weekday repeats on the Nth weekday of the month (RecurWOM + RecurDOW, e.g. the 2nd Tuesday); months without a 5th such weekday are skipped. Each created event is independently editable. Shares one recurrence engine with POST /events/generate-recurring: the same recurrence and date range produce the same occurrence dates on both endpoints, and a single call creates at most 366 events.",
  *     tags={"Calendar"},
  *     security={{"ApiKeyAuth":{}}},
  *     @OA\RequestBody(required=true, @OA\JsonContent(
@@ -455,24 +790,27 @@ function newEvent(Request $request, Response $response, array $args): Response
  *         @OA\Property(property="Text", type="string", nullable=true, description="Rich text body (HTML allowed)"),
  *         @OA\Property(property="StartTime", type="string", example="09:00", description="Event start time in HH:MM format"),
  *         @OA\Property(property="EndTime", type="string", example="10:30", description="Event end time in HH:MM format"),
- *         @OA\Property(property="RecurType", type="string", enum={"weekly","monthly","yearly"}, example="weekly"),
- *         @OA\Property(property="RecurDOW", type="string", example="Sunday", description="Day of week for weekly recurrence (e.g. Sunday)"),
+ *         @OA\Property(property="RecurType", type="string", enum={"weekly","monthly","monthly-weekday","yearly"}, example="weekly"),
+ *         @OA\Property(property="RecurDOW", type="string", example="Sunday", description="Day of week for weekly and monthly-weekday recurrence (e.g. Sunday)"),
  *         @OA\Property(property="RecurDOM", type="integer", example=1, description="Day of month (1-31) for monthly recurrence"),
  *         @OA\Property(property="RecurDOY", type="string", example="04-12", description="Month-day in MM-DD format for yearly recurrence"),
+ *         @OA\Property(property="RecurWOM", type="integer", minimum=1, maximum=5, example=2, description="Week of the month (1-5) for monthly-weekday recurrence: 2 with RecurDOW Tuesday is the 2nd Tuesday"),
  *         @OA\Property(property="RangeStart", type="string", format="date", example="2026-01-01", description="First date of the repetition range (inclusive)"),
  *         @OA\Property(property="RangeEnd", type="string", format="date", example="2026-12-31", description="Last date of the repetition range (inclusive)"),
  *         @OA\Property(property="PinnedCalendars", type="array", @OA\Items(type="integer"), nullable=true),
  *         @OA\Property(property="LinkedGroupId", type="integer", nullable=true),
- *         @OA\Property(property="Inactive", type="integer", enum={0,1}, nullable=true)
+ *         @OA\Property(property="Inactive", type="integer", enum={0,1}, nullable=true),
+ *         @OA\Property(property="SkipExisting", type="boolean", default=false, description="Skip occurrence dates that already have an active event of this type, making the call idempotent. Same semantics as POST /events/generate-recurring.")
  *     )),
  *     @OA\Response(response=200, description="Repeat events created",
  *         @OA\JsonContent(
  *             @OA\Property(property="success", type="boolean", example=true),
  *             @OA\Property(property="count", type="integer", example=52),
+ *             @OA\Property(property="skipped", type="integer", example=0, description="Occurrences skipped because an event of this type already existed on that date (only non-zero when SkipExisting is true)"),
  *             @OA\Property(property="eventIds", type="array", @OA\Items(type="integer"))
  *         )
  *     ),
- *     @OA\Response(response=400, description="Invalid input (bad event type, invalid dates, unknown recurrence type)"),
+ *     @OA\Response(response=400, description="Invalid input (bad event type, invalid dates, unknown recurrence type, or more than 366 occurrences)"),
  *     @OA\Response(response=401, description="Unauthorized"),
  *     @OA\Response(response=403, description="AddEvents role required")
  * )
@@ -491,28 +829,26 @@ function createRepeatEvents(Request $request, Response $response, array $args): 
         }
     }
 
-    $validRecurTypes = ['weekly', 'monthly', 'yearly'];
+    // RecurType (enum) and RangeStart / RangeEnd (strict YYYY-MM-DD, no silent
+    // roll-over to "now") are validated and normalised declaratively by the
+    // InputSanitizationMiddleware on this route — see the route table above.
     $recurType = $input['RecurType'];
-    if (!in_array($recurType, $validRecurTypes, true)) {
-        return SlimUtils::renderErrorJSON($response, gettext('invalid recurrence type'), [], 400);
-    }
 
-    // Strict YYYY-MM-DD date validation — passing an empty/garbage string to
-    // DateTime defaults to "now", which would silently produce events outside
-    // the caller's intended range.
-    foreach (['RangeStart', 'RangeEnd'] as $dateField) {
-        $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $input[$dateField]);
-        if ($parsed === false || $parsed->format('Y-m-d') !== $input[$dateField]) {
-            return SlimUtils::renderErrorJSON($response, sprintf(gettext('Invalid date for %s — expected YYYY-MM-DD'), $dateField), [], 400);
-        }
-    }
     if ($input['RangeEnd'] < $input['RangeStart']) {
         return SlimUtils::renderErrorJSON($response, gettext('RangeEnd must be on or after RangeStart'), [], 400);
     }
 
+    $recurWom = null;
+    if (isset($input['RecurWOM']) && $input['RecurWOM'] !== '') {
+        $recurWom = filter_var($input['RecurWOM'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 5]]);
+        if ($recurWom === false) {
+            return SlimUtils::renderErrorJSON($response, gettext('RecurWOM must be a whole number from 1 to 5'), [], 400);
+        }
+    }
+
     try {
         $service = new EventService();
-        $createdIds = $service->createRepeatEvents([
+        $result = $service->createRecurringEvents([
             'title'          => $input['Title'],
             'typeId'         => (int) $input['Type'],
             'desc'           => $input['Desc'] ?? '',
@@ -523,19 +859,26 @@ function createRepeatEvents(Request $request, Response $response, array $args): 
             'recurDOW'       => $input['RecurDOW'] ?? null,
             'recurDOM'       => isset($input['RecurDOM']) ? (int) $input['RecurDOM'] : null,
             'recurDOY'       => $input['RecurDOY'] ?? null,
+            'recurWOM'       => $recurWom,
             'rangeStart'     => $input['RangeStart'],
             'rangeEnd'       => $input['RangeEnd'],
             'pinnedCalendars' => array_map('intval', is_array($input['PinnedCalendars'] ?? null) ? $input['PinnedCalendars'] : []),
             'linkedGroupId'  => (int) ($input['LinkedGroupId'] ?? 0),
             'inactive'       => (int) ($input['Inactive'] ?? 0),
+            // Off by default so the historical "create them all again" behaviour
+            // is unchanged; opt in for an idempotent re-run (#9735).
+            'skipExisting'   => filter_var($input['SkipExisting'] ?? false, FILTER_VALIDATE_BOOLEAN),
         ]);
     } catch (\InvalidArgumentException $e) {
         return SlimUtils::renderErrorJSON($response, $e->getMessage(), [], 400);
     }
 
+    $createdIds = array_column($result['events'], 'id');
+
     return SlimUtils::renderJSON($response, [
         'success'  => true,
         'count'    => count($createdIds),
+        'skipped'  => $result['skipped'],
         'eventIds' => $createdIds,
     ]);
 }
@@ -554,13 +897,16 @@ function createRepeatEvents(Request $request, Response $response, array $args): 
  *         @OA\Property(property="Start", type="string", format="date-time"),
  *         @OA\Property(property="End", type="string", format="date-time"),
  *         @OA\Property(property="Text", type="string", nullable=true),
- *         @OA\Property(property="PinnedCalendars", type="array", @OA\Items(type="integer"))
+ *         @OA\Property(property="PinnedCalendars", type="array", @OA\Items(type="integer"), description="Replaces the pins. Omit the key to leave them unchanged. Without the global AddEvent right, only pins that change are checked, against the same calendars POST /events allows"),
+ *         @OA\Property(property="MinistryId", type="integer", nullable=true, description="Volunteer v2: owning volunteer ministry. Omit the key to leave it unchanged; null or 0 clears it (global AddEvent right required to clear)."),
+ *         @OA\Property(property="LinkedGroupId", type="integer", nullable=true, description="Audience group (the event's non-attendee list is built from it). Without the global AddEvent right: only the event ministry's own pool group or a class linked to one of its teams. Omit the key to leave it unchanged; 0 clears it.")
  *     )),
  *     @OA\Response(response=200, description="Event updated",
  *         @OA\JsonContent(@OA\Property(property="success", type="boolean", example=true))
  *     ),
+ *     @OA\Response(response=400, description="Unknown volunteer ministry"),
  *     @OA\Response(response=401, description="Unauthorized"),
- *     @OA\Response(response=403, description="AddEvents role required"),
+ *     @OA\Response(response=403, description="AddEvents role required, the event belongs to a volunteer ministry the caller does not manage, a pin it adds or removes is not the caller's to change, or an audience group it adds or removes is not the caller's to change"),
  *     @OA\Response(response=404, description="Event not found")
  * )
  */
@@ -571,15 +917,60 @@ function updateEvent(Request $request, Response $response, array $args): Respons
     $Event = $request->getAttribute('event');
     $id = $Event->getId();
 
-    // fromArray copies matching property names (Title, Desc, Start, End,
-    // Text, InActive) onto the Event. LinkedGroupId + AttendanceCounts
-    // aren't Event columns; applyEventExtendedFields handles those.
-    $Event->fromArray($input);
-    $Event->setId($id);
-    $PinnedCalendars = CalendarQuery::create()
-        ->filterById($input['PinnedCalendars'], Criteria::IN)
-        ->find();
-    $Event->setCalendars($PinnedCalendars);
+    $guard = eventWriteGuard($request, $response, $Event);
+    if ($guard !== null) {
+        return $guard;
+    }
+
+    $currentMinistryId = $Event->getMinistryId() === null ? null : (int) $Event->getMinistryId();
+    $ministryId = resolveEventMinistryId($response, $input, $currentMinistryId);
+    if ($ministryId instanceof Response) {
+        return $ministryId;
+    }
+
+    $fields = [
+        'Title' => 'setTitle', 'Desc' => 'setDesc', 'Text' => 'setText', 'Start' => 'setStart',
+        'End' => 'setEnd', 'InActive' => 'setInActive', 'Type' => 'setType',
+    ];
+    foreach ($fields as $key => $setter) {
+        if (array_key_exists($key, $input)) {
+            $Event->$setter($input[$key]);
+        }
+    }
+    if (array_key_exists('URL', $input)) {
+        $url = trim((string) $input['URL']);
+        $Event->setURL(preg_match('#^https?://\S+$#i', $url) ? $url : null);
+    }
+    $Event->setMinistryId($ministryId);
+
+    $currentCalendarIds = [];
+    foreach ($Event->getCalendars() as $calendar) {
+        $currentCalendarIds[] = (int) $calendar->getId();
+    }
+
+    // An absent key leaves the pins alone, as an absent MinistryId leaves the ministry alone.
+    $pinsRequested = array_key_exists('PinnedCalendars', $input);
+    $PinnedCalendars = $pinsRequested
+        ? CalendarQuery::create()->filterById((array) $input['PinnedCalendars'], Criteria::IN)->find()
+        : $Event->getCalendars();
+
+    $pinRefusal = eventCalendarPinGuard($response, $currentMinistryId, $ministryId, $currentCalendarIds, $PinnedCalendars);
+    if ($pinRefusal !== null) {
+        return $pinRefusal;
+    }
+
+    $currentGroupIds = [];
+    foreach (EventAudienceQuery::create()->filterByEventId((int) $id)->orderByGroupId()->find() as $audience) {
+        $currentGroupIds[] = (int) $audience->getGroupId();
+    }
+    $audienceRefusal = eventAudienceGuard($response, $input, $currentGroupIds, $ministryId);
+    if ($audienceRefusal !== null) {
+        return $audienceRefusal;
+    }
+
+    if ($pinsRequested) {
+        $Event->setCalendars($PinnedCalendars);
+    }
 
     $Event->save();
 
@@ -613,6 +1004,12 @@ function setEventTime(Request $request, Response $response, array $args): Respon
 {
     $input = $request->getParsedBody();
     $event = $request->getAttribute('event');
+
+    $guard = eventWriteGuard($request, $response, $event);
+    if ($guard !== null) {
+        return $guard;
+    }
+
     $event->setStart($input['startTime']);
     $event->setEnd($input['endTime']);
     $event->save();
@@ -639,36 +1036,17 @@ function setEventTime(Request $request, Response $response, array $args): Respon
 function deleteEvent(Request $request, Response $response, array $args): Response
 {
     $event = $request->getAttribute('event');
-    $eventId = (int) $event->getId();
 
-    // Block if event is still open and people are currently checked in.
-    if (!$event->getInActive()) {
-        $checkedInCount = EventAttendQuery::create()
-            ->filterByEventId($eventId)
-            ->filterByCheckinDate(null, Criteria::NOT_EQUAL)
-            ->filterByCheckoutDate(null, Criteria::EQUAL)
-            ->count();
-        if ($checkedInCount > 0) {
-            return SlimUtils::renderErrorJSON(
-                $response,
-                sprintf(gettext('Cannot delete event: %d people are currently checked in.'), $checkedInCount),
-                [],
-                409
-            );
-        }
+    $guard = eventWriteGuard($request, $response, $event);
+    if ($guard !== null) {
+        return $guard;
     }
 
-    // Block if the event is currently assigned to a kiosk.
-    if (KioskAssignmentQuery::create()->filterByEventId($eventId)->exists()) {
-        return SlimUtils::renderErrorJSON(
-            $response,
-            gettext('Cannot delete event: event is currently assigned to a kiosk.'),
-            [],
-            409
-        );
+    try {
+        (new EventService())->deleteEvent($event);
+    } catch (EventDeleteRefusedException $e) {
+        return SlimUtils::renderErrorJSON($response, $e->getMessage(), [], 409);
     }
-
-    $event->delete();
 
     return SlimUtils::renderSuccessJSON($response);
 }
@@ -698,6 +1076,12 @@ function setEventStatus(Request $request, Response $response, array $args): Resp
 
     /** @var Event $event */
     $event = $request->getAttribute('event');
+
+    $guard = eventWriteGuard($request, $response, $event);
+    if ($guard !== null) {
+        return $guard;
+    }
+
     $event->setInActive($active ? 0 : 1);
     $event->save();
 
@@ -724,7 +1108,7 @@ function setEventStatus(Request $request, Response $response, array $args): Resp
  *             @OA\Property(property="title", type="string", example="Youth Sunday School — Apr 5, 2026")
  *         )
  *     ),
- *     @OA\Response(response=400, description="Invalid event type ID"),
+ *     @OA\Response(response=400, description="Invalid event type ID, or a date that is not a valid YYYY-MM-DD"),
  *     @OA\Response(response=401, description="Unauthorized"),
  *     @OA\Response(response=403, description="AddEvents role required")
  * )
@@ -735,14 +1119,12 @@ function quickCreateEvent(Request $request, Response $response, array $args): Re
     $eventTypeId = InputUtils::filterInt($input['eventTypeId'] ?? 0);
     $groupId = InputUtils::filterInt($input['groupId'] ?? 0);
 
-    // Validate date input (defaults to today)
-    $date = date('Y-m-d');
-    if (!empty($input['date'])) {
-        $parsedDate = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) $input['date']);
-        if ($parsedDate === false || $parsedDate->format('Y-m-d') !== (string) $input['date']) {
-            return SlimUtils::renderErrorJSON($response, gettext('Invalid date; expected format YYYY-MM-DD'), [], 400);
-        }
-        $date = $parsedDate->format('Y-m-d');
+    // 'date' is an optional, strictly validated YYYY-MM-DD field: the
+    // InputSanitizationMiddleware on this route rejects anything else and
+    // leaves an unsupplied value untouched, so it only has to default here.
+    $date = (string) ($input['date'] ?? '');
+    if ($date === '') {
+        $date = date('Y-m-d');
     }
 
     $eventType = null;
@@ -822,7 +1204,7 @@ function quickCreateEvent(Request $request, Response $response, array $args): Re
     }
 
     // Build title
-    $formattedDate = date('M j, Y', strtotime($date));
+    $formattedDate = date('M j, Y', strtotime(DateTimeUtils::parseIsoDate($date, 1)));
     if ($eventType !== null) {
         $title = $eventType->getName() . ' — ' . $formattedDate;
     } else {
@@ -1001,6 +1383,9 @@ function getEventRoster(Request $request, Response $response, array $args): Resp
         ->addAsColumn('CheckinDate', 'event_attend.checkin_date')
         ->addAsColumn('CheckoutDate', 'event_attend.checkout_date')
         ->addAsColumn('AttendStatus', '(CASE WHEN event_attend.event_id IS NOT NULL AND event_attend.checkout_date IS NULL AND event_attend.checkin_date IS NOT NULL THEN \'checked_in\' WHEN event_attend.checkout_date IS NOT NULL THEN \'checked_out\' ELSE \'not_checked_in\' END)')
+        ->filterByLiving()
+        ->orderByLastName()
+        ->orderByFirstName()
         ->find();
 
     $membersArray = [];
@@ -1173,7 +1558,22 @@ function checkinAll(Request $request, Response $response, array $args): Response
     }
 
     $checkedInCount = 0;
+    // Filter out deceased persons in one batch query — they cannot be checked in
+    if (!empty($uniquePersonIds)) {
+        $livingIds = PersonQuery::create()
+            ->filterById(array_keys($uniquePersonIds), Criteria::IN)
+            ->filterByLiving()
+            ->select(['Id'])
+            ->find()
+            ->toArray();
+        $livingIdSet = array_flip(array_map('intval', $livingIds));
+    } else {
+        $livingIdSet = [];
+    }
     foreach (array_keys($uniquePersonIds) as $personId) {
+        if (!isset($livingIdSet[$personId])) {
+            continue;
+        }
         $event->checkInPerson($personId);
         $checkedInCount++;
     }
@@ -1325,7 +1725,7 @@ function deleteAttendance(Request $request, Response $response, array $args): Re
  *     path="/events/generate-recurring",
  *     operationId="generateRecurringEvents",
  *     summary="Generate recurring events from an EventType's recurrence settings",
- *     description="Creates multiple events between startDate and endDate based on the EventType's recurrence pattern (weekly, monthly, or yearly). Optionally skips dates where an event of the same type already exists.",
+ *     description="Creates multiple events between startDate and endDate based on the EventType's recurrence pattern (weekly, monthly, or yearly). Optionally skips dates where an event of the same type already exists. Shares one recurrence engine with POST /events/repeat: the same recurrence and date range produce the same occurrence dates on both endpoints, and a single call creates at most 366 events.",
  *     tags={"Calendar"},
  *     security={{"ApiKeyAuth":{}}},
  *     @OA\RequestBody(required=true, @OA\JsonContent(
@@ -1347,7 +1747,7 @@ function deleteAttendance(Request $request, Response $response, array $args): Re
  *             ))
  *         )
  *     ),
- *     @OA\Response(response=400, description="Invalid input"),
+ *     @OA\Response(response=400, description="Invalid input (bad event type, invalid dates, event type with no recurrence configured, or more than 366 occurrences)"),
  *     @OA\Response(response=401, description="Unauthorized"),
  *     @OA\Response(response=403, description="AddEvents role required")
  * )
@@ -1370,168 +1770,39 @@ function generateRecurringEvents(Request $request, Response $response, array $ar
         return SlimUtils::renderErrorJSON($response, gettext('Invalid event type ID'), [], 400);
     }
 
-    if (empty($startDate) || empty($endDate) || strtotime($startDate) === false || strtotime($endDate) === false) {
+    $startDate = DateTimeUtils::parseIsoDate($startDate);
+    $endDate = DateTimeUtils::parseIsoDate($endDate);
+    if ($startDate === '' || $endDate === '') {
         return SlimUtils::renderErrorJSON($response, gettext('Valid startDate and endDate are required'), [], 400);
     }
 
-    if (strtotime($endDate) < strtotime($startDate)) {
+    if ($endDate < $startDate) {
         return SlimUtils::renderErrorJSON($response, gettext('endDate must be after startDate'), [], 400);
     }
 
-    // Limit range to 1 year max to prevent accidental mass-creation
-    $maxEnd = (new \DateTime($startDate))->modify('+1 year')->format('Y-m-d');
-    if ($endDate > $maxEnd) {
-        return SlimUtils::renderErrorJSON($response, gettext('Date range cannot exceed 1 year'), [], 400);
-    }
-
-    $recurType = $eventType->getDefRecurType() ?: 'none';
-    if ($recurType === 'none') {
-        return SlimUtils::renderErrorJSON($response, gettext('Event type has no recurrence pattern configured'), [], 400);
-    }
-
-    // Calculate occurrence dates
-    $dates = [];
-    $start = new \DateTime($startDate);
-    $end = new \DateTime($endDate);
-
-    switch ($recurType) {
-        case 'weekly':
-            $dow = $eventType->getDefRecurDow();
-            if (empty($dow)) {
-                return SlimUtils::renderErrorJSON($response, gettext('Event type has no day-of-week configured for weekly recurrence'), [], 400);
-            }
-            // Move to the first occurrence of the target day on or after startDate
-            $current = clone $start;
-            $targetDay = ucfirst(strtolower(trim($dow)));
-            if ($current->format('l') !== $targetDay) {
-                $current->modify("next {$targetDay}");
-            }
-            while ($current <= $end) {
-                $dates[] = $current->format('Y-m-d');
-                $current->modify('+1 week');
-            }
-            break;
-
-        case 'monthly':
-            $dom = (int) $eventType->getDefRecurDom();
-            if ($dom < 1 || $dom > 31) {
-                return SlimUtils::renderErrorJSON($response, gettext('Event type has no valid day-of-month configured for monthly recurrence'), [], 400);
-            }
-            $current = clone $start;
-            // Move to the target DOM in the current month
-            $current->setDate((int) $current->format('Y'), (int) $current->format('m'), min($dom, (int) $current->format('t')));
-            if ($current < $start) {
-                $current->modify('+1 month');
-                $current->setDate((int) $current->format('Y'), (int) $current->format('m'), min($dom, (int) $current->format('t')));
-            }
-            while ($current <= $end) {
-                $dates[] = $current->format('Y-m-d');
-                $current->modify('+1 month');
-                // Handle months with fewer days (e.g., DOM=31 in a 30-day month)
-                $current->setDate((int) $current->format('Y'), (int) $current->format('m'), min($dom, (int) $current->format('t')));
-            }
-            break;
-
-        case 'yearly':
-            $doy = $eventType->getDefRecurDoy();
-            if ($doy === null) {
-                return SlimUtils::renderErrorJSON($response, gettext('Event type has no date configured for yearly recurrence'), [], 400);
-            }
-            $doyDate = $doy instanceof \DateTime ? $doy : new \DateTime($doy);
-            $month = (int) $doyDate->format('m');
-            $day = (int) $doyDate->format('d');
-            $currentYear = (int) $start->format('Y');
-            $endYear = (int) $end->format('Y');
-            for ($y = $currentYear; $y <= $endYear; $y++) {
-                $candidate = new \DateTime("{$y}-{$month}-{$day}");
-                if ($candidate >= $start && $candidate <= $end) {
-                    $dates[] = $candidate->format('Y-m-d');
-                }
-            }
-            break;
-    }
-
-    if (empty($dates)) {
-        return SlimUtils::renderJSON($response, ['created' => 0, 'skipped' => 0, 'events' => []]);
-    }
-
-    $groupId = (int) $eventType->getGroupId();
-    // getDefStartTime() can return either a DateTime or a raw string
-    // depending on the Propel codegen path — handle both safely.
-    $startTimeStr = '09:00:00';
-    $defStartTime = $eventType->getDefStartTime();
-    if ($defStartTime instanceof \DateTimeInterface) {
-        $startTimeStr = $defStartTime->format('H:i:s');
-    } elseif (is_string($defStartTime) && $defStartTime !== '') {
-        $parsed = \DateTimeImmutable::createFromFormat('H:i:s', $defStartTime)
-            ?: \DateTimeImmutable::createFromFormat('H:i', $defStartTime);
-        if ($parsed !== false) {
-            $startTimeStr = $parsed->format('H:i:s');
-        }
-    }
-
-    // Resolve pinned calendars if provided
-    $calendars = null;
-    if (!empty($pinnedCalendarIds) && is_array($pinnedCalendarIds)) {
-        $calendars = CalendarQuery::create()
-            ->filterById($pinnedCalendarIds, Criteria::IN)
-            ->find();
-    }
-
-    $createdEvents = [];
-    $skippedCount = 0;
-
-    foreach ($dates as $date) {
-        // Check for existing event on this date
-        if ($skipExisting) {
-            $existing = EventQuery::create()
-                ->filterByType($eventTypeId)
-                ->filterByStart($date . ' 00:00:00', Criteria::GREATER_EQUAL)
-                ->filterByStart($date . ' 23:59:59', Criteria::LESS_EQUAL)
-                ->filterByInActive(0)
-                ->findOne();
-
-            if ($existing !== null) {
-                $skippedCount++;
-                continue;
-            }
-        }
-
-        $formattedDate = date('M j, Y', strtotime($date));
-        $title = $eventType->getName() . ' — ' . $formattedDate;
-
-        $eventStart = $date . ' ' . $startTimeStr;
-        $eventEnd = (new \DateTime($eventStart))->modify('+1 hour')->format('Y-m-d H:i:s');
-
-        $event = new Event();
-        $event->setTitle($title);
-        $event->setType($eventTypeId);
-        $event->setStart($eventStart);
-        $event->setEnd($eventEnd);
-        $event->setInActive(0);
-        if ($calendars !== null) {
-            $event->setCalendars($calendars);
-        }
-        $event->save();
-
-        if ($groupId > 0) {
-            $audience = new EventAudience();
-            $audience->setEventId($event->getId());
-            $audience->setGroupId($groupId);
-            $audience->save();
-        }
-
-        $createdEvents[] = [
-            'id' => $event->getId(),
-            'title' => $title,
-            'date' => $date,
-        ];
+    // Thin adapter over the one recurring-event generator (#9735). Everything
+    // this endpoint used to do inline — occurrence dates, the generated
+    // "<Type> — M j, Y" title, the event type's default start time with a
+    // one-hour duration, and skipExisting dedup — is the service's documented
+    // behaviour when the caller supplies no title, times or recurrence.
+    try {
+        $service = new EventService();
+        $result = $service->createRecurringEvents([
+            'typeId'          => $eventTypeId,
+            'rangeStart'      => $startDate,
+            'rangeEnd'        => $endDate,
+            'skipExisting'    => $skipExisting,
+            'pinnedCalendars' => array_map('intval', is_array($pinnedCalendarIds) ? $pinnedCalendarIds : []),
+            'linkedGroupId'   => (int) $eventType->getGroupId(),
+        ]);
+    } catch (\InvalidArgumentException $e) {
+        return SlimUtils::renderErrorJSON($response, $e->getMessage(), [], 400);
     }
 
     return SlimUtils::renderJSON($response, [
-        'created' => count($createdEvents),
-        'skipped' => $skippedCount,
-        'events' => $createdEvents,
+        'created' => count($result['events']),
+        'skipped' => $result['skipped'],
+        'events' => $result['events'],
     ]);
 }
 

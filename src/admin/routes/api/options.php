@@ -1,9 +1,11 @@
 <?php
 
-use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\model\ChurchCRM\GroupQuery;
 use ChurchCRM\model\ChurchCRM\ListOption;
 use ChurchCRM\model\ChurchCRM\ListOptionQuery;
+use ChurchCRM\Service\ClassificationService;
+use ChurchCRM\Service\GradeService;
+use ChurchCRM\Service\GroupService;
 use ChurchCRM\Slim\Middleware\InputSanitizationMiddleware;
 use ChurchCRM\Slim\SlimUtils;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -59,6 +61,9 @@ $app->group('/api/options', function (RouteCollectorProxy $group): void {
             ->orderByOptionId(\Propel\Runtime\ActiveQuery\Criteria::DESC)
             ->findOne();
         $newOptionId = $maxOptionId ? $maxOptionId->getOptionId() + 1 : 1;
+        if ($listId === GradeService::listId()) {
+            $newOptionId = max($newOptionId, GradeService::FIRST_CUSTOM_OPTION_ID);
+        }
 
         $option = new ListOption();
         $option
@@ -134,8 +139,26 @@ $app->group('/api/options', function (RouteCollectorProxy $group): void {
             throw new HttpNotFoundException($request, gettext('Option not found'));
         }
 
+        $roleGroup = GroupQuery::create()->findOneByRoleListId($listId);
+        if ($roleGroup !== null) {
+            try {
+                (new GroupService())->deleteGroupRole((int) $roleGroup->getId(), $optionId);
+            } catch (\InvalidArgumentException $e) {
+                if ($e->getCode() === 404) {
+                    throw new HttpNotFoundException($request, gettext('Option not found'));
+                }
+                throw new HttpBadRequestException($request, gettext('Cannot delete the only remaining option'));
+            }
+
+            return SlimUtils::renderSuccessJSON($response);
+        }
+
         $deletedSeq = $option->getOptionSequence();
         $option->delete();
+
+        if ($listId === 1) {
+            (new ClassificationService())->removeFromFlags($optionId);
+        }
 
         // Resequence remaining options
         $remaining = ListOptionQuery::create()
@@ -168,21 +191,11 @@ $app->group('/api/options', function (RouteCollectorProxy $group): void {
                     ->filterByType($optionId)
                     ->update(['Type' => 0]);
                 break;
-            default:
-                // Dynamic list — check if it is a group role list and reset affected members
-                $roleGroup = GroupQuery::create()->findOneByRoleListId($listId);
-                if ($roleGroup !== null) {
-                    if ((int) $roleGroup->getDefaultRole() === $optionId) {
-                        $roleGroup->setDefaultRole(1);
-                        $roleGroup->save();
-                    }
-                    $defaultRole = (int) $roleGroup->getDefaultRole();
-                    \ChurchCRM\model\ChurchCRM\Person2group2roleP2g2rQuery::create()
-                        ->filterByGroupId($roleGroup->getId())
-                        ->filterByRoleId($optionId)
-                        ->update(['RoleId' => $defaultRole]);
-                }
-                break;
+        }
+        if ($listId === GradeService::listId()) {
+            \ChurchCRM\model\ChurchCRM\PersonQuery::create()
+                ->filterByGradeId($optionId)
+                ->update(['GradeId' => null]);
         }
 
         return SlimUtils::renderSuccessJSON($response);
@@ -244,34 +257,37 @@ $app->group('/api/options', function (RouteCollectorProxy $group): void {
         return SlimUtils::renderSuccessJSON($response);
     });
 
-    // Toggle inactive classification (classifications list only — listId 1)
-    $group->post('/{listId:[0-9]+}/{optionId:[0-9]+}/inactive', function (Request $request, Response $response, array $args): Response {
-        $listId = (int) $args['listId'];
-        $optionId = (int) $args['optionId'];
+    // Toggle a classification in/out of a comma-separated ID setting (classifications list only — listId 1)
+    $toggleClassificationFlag = fn (string $toggleMethod, string $responseKey, string $wrongListMessage) =>
+        function (Request $request, Response $response, array $args) use ($toggleMethod, $responseKey, $wrongListMessage): Response {
+            $listId = (int) $args['listId'];
+            $optionId = (int) $args['optionId'];
 
-        if ($listId !== 1) {
-            throw new HttpBadRequestException($request, gettext('Inactive status can only be toggled for the classifications list'));
-        }
+            if ($listId !== 1) {
+                throw new HttpBadRequestException($request, $wrongListMessage);
+            }
 
-        $option = ListOptionQuery::create()
-            ->filterById($listId)
-            ->filterByOptionId($optionId)
-            ->findOne();
-        if ($option === null) {
-            throw new HttpNotFoundException($request, gettext('Option not found'));
-        }
+            $option = ListOptionQuery::create()
+                ->filterById($listId)
+                ->filterByOptionId($optionId)
+                ->findOne();
+            if ($option === null) {
+                throw new HttpNotFoundException($request, gettext('Option not found'));
+            }
 
-        $aInactiveClassificationIds = explode(',', SystemConfig::getValue('sInactiveClassification'));
-        $aInactiveClasses = array_map('intval', array_filter($aInactiveClassificationIds, fn ($k) => is_numeric($k)));
+            $ids = (new ClassificationService())->$toggleMethod($optionId);
 
-        if (in_array($optionId, $aInactiveClasses, true)) {
-            $aInactiveClasses = array_values(array_diff($aInactiveClasses, [$optionId]));
-        } else {
-            $aInactiveClasses[] = $optionId;
-        }
+            return SlimUtils::renderJSON($response, [$responseKey => $ids]);
+        };
 
-        SystemConfig::setValue('sInactiveClassification', implode(',', $aInactiveClasses));
-
-        return SlimUtils::renderJSON($response, ['inactive' => $aInactiveClasses]);
-    });
+    $group->post('/{listId:[0-9]+}/{optionId:[0-9]+}/inactive', $toggleClassificationFlag(
+        'toggleInactive',
+        'inactive',
+        gettext('Inactive status can only be toggled for the classifications list'),
+    ));
+    $group->post('/{listId:[0-9]+}/{optionId:[0-9]+}/directory', $toggleClassificationFlag(
+        'toggleDirectory',
+        'directory',
+        gettext('Directory inclusion can only be toggled for the classifications list'),
+    ));
 });

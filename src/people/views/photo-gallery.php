@@ -17,10 +17,15 @@
  * @var int $totalPeople - Total people displayed
  */
 
+use ChurchCRM\Authentication\AuthenticationManager;
+use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\Utils\InputUtils;
 
 require SystemURLs::getDocumentRoot() . '/Include/Header.php';
+
+// Server-side "Send email" needs the Email permission and a working, enabled SMTP setup.
+$canSendEmail = AuthenticationManager::getCurrentUser()->isEmailEnabled() && SystemConfig::isEmailEnabled();
 ?>
 
 <div class="card">
@@ -29,7 +34,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
             <i class="fa-solid fa-users me-2"></i>
             <?= gettext('Photo Directory') ?>
         </h3>
-        <div class="card-options ms-auto">
+        <div class="card-options">
             <span class="badge bg-primary-lt text-primary fs-6 px-3 py-2">
                 <?= sprintf(ngettext('%d person', '%d people', $totalPeople), $totalPeople) ?>
             </span>
@@ -68,7 +73,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
 
             <!-- Per-page selector -->
             <div class="col-auto">
-                <select id="perpage-select" class="form-select" style="width:auto">
+                <select id="perpage-select" class="form-select w-auto">
                     <?php foreach ($allowedLimits as $lim): ?>
                         <option value="<?= $lim ?>" <?= ($perPage === $lim) ? 'selected' : '' ?>>
                             <?= $lim ?> / <?= gettext('page') ?>
@@ -89,9 +94,12 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
             </div>
         </div>
 
+        <?php if ($canSendEmail): ?>
+        <script src="<?= SystemURLs::assetVersioned('/skin/v2/email-composer.min.js') ?>" defer nonce="<?= SystemURLs::getCSPNonce() ?>"></script>
+        <?php endif; ?>
         <script nonce="<?= SystemURLs::getCSPNonce() ?>">
         (function () {
-            var base = <?= json_encode($sRootPath . '/people/photos', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+            var base = <?= InputUtils::jsonEncodeForScript($sRootPath . '/people/photos') ?>;
 
             function applyFilters() {
                 var cls       = document.getElementById('classification-select').value;
@@ -115,7 +123,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
         <?php if (empty($peopleData)): ?>
             <div class="empty">
                 <div class="empty-icon">
-                    <i class="fa-solid fa-camera-off fs-1 text-body-secondary"></i>
+                    <i class="fa-solid fa-camera fs-1 text-body-secondary"></i>
                 </div>
                 <p class="empty-title"><?= gettext('No people found') ?></p>
                 <p class="empty-subtitle text-body-secondary">
@@ -200,7 +208,18 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                                             <i class="fa-solid fa-envelope"></i>
                                         </span>
                                     <?php endif; ?>
-                                    <?php if ($email): ?>
+                                    <?php if ($email && $canSendEmail): ?>
+                                        <button type="button"
+                                                class="btn btn-sm btn-icon btn-outline-primary"
+                                                data-email-composer
+                                                data-email-person-id="<?= (int) $person->getId() ?>"
+                                                data-email-address="<?= InputUtils::escapeAttribute($email) ?>"
+                                                data-email-name="<?= InputUtils::escapeAttribute($person->getFullName()) ?>"
+                                                data-email-title="<?= InputUtils::escapeAttribute(sprintf(gettext('Email %s'), $person->getFullName())) ?>"
+                                                title="<?= gettext('Send email from ChurchCRM') ?>: <?= InputUtils::escapeAttribute($email) ?>">
+                                            <i class="fa-solid fa-envelope"></i>
+                                        </button>
+                                    <?php elseif ($email): ?>
                                         <a href="mailto:<?= InputUtils::escapeAttribute($email) ?>"
                                            class="btn btn-sm btn-icon btn-outline-primary"
                                            title="<?= gettext('Email') ?>: <?= InputUtils::escapeAttribute($email) ?>"

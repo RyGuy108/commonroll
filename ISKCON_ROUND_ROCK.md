@@ -1,7 +1,7 @@
 # ISKCON Round Rock CRM
 
 This repository is the Phase 1 foundation for ISKCON Round Rock's internal
-congregation-management system. It is based on the stable ChurchCRM 7.6.1
+congregation-management system. It is based on the stable ChurchCRM 7.8.8
 release and keeps the official ChurchCRM repository configured as `upstream`.
 
 ## What Phase 1 provides
