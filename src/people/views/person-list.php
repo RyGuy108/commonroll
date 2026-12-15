@@ -204,58 +204,68 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
 
 <div class="card mb-3">
     <div class="card-header">
-        <h3 class="card-title"><i class="fa-solid fa-filter me-1"></i> <span id="filters-title"></span></h3>
+        <h2 class="card-title d-none d-lg-block"><i class="fa-solid fa-filter me-1" aria-hidden="true"></i> <?= gettext('Filters') ?></h2>
+        <h2 class="card-title d-lg-none">
+            <button type="button" class="btn btn-link p-0 text-reset fw-semibold people-filter-toggle collapsed"
+                    data-bs-toggle="collapse" data-bs-target="#people-filters"
+                    aria-expanded="false" aria-controls="people-filters">
+                <i class="fa-solid fa-filter me-1" aria-hidden="true"></i> <?= gettext('Filters') ?>
+                <i class="fa-solid fa-chevron-down ms-2 people-filter-chevron" aria-hidden="true"></i>
+            </button>
+        </h2>
+        <span id="people-filter-count" class="badge bg-primary text-primary-fg ms-2 d-none"><span data-count></span><span class="visually-hidden"> <?= gettext('active filters') ?></span></span>
     </div>
+    <div id="people-filters" class="collapse">
     <div class="card-body">
         <div class="row g-3">
             <!-- Demographics and Classification Row -->
             <div class="col-12 col-sm-6 col-lg-3">
                 <div class="mb-0">
-                    <label class="form-label" id="label-family-status"></label>
-                    <select class="form-select filter-FamilyStatus" multiple="multiple"></select>
+                    <label class="form-label" id="label-family-status" for="filter-family-status"></label>
+                    <select class="form-select filter-FamilyStatus" id="filter-family-status" multiple="multiple"></select>
                 </div>
             </div>
             <div class="col-12 col-sm-6 col-lg-3">
                 <div class="mb-0">
-                    <label class="form-label" id="label-gender"></label>
-                    <select class="form-select filter-Gender" multiple="multiple"></select>
+                    <label class="form-label" id="label-gender" for="filter-gender"></label>
+                    <select class="form-select filter-Gender" id="filter-gender" multiple="multiple"></select>
                 </div>
             </div>
             <div class="col-12 col-sm-6 col-lg-3">
                 <div class="mb-0">
-                    <label class="form-label" id="label-classification"></label>
-                    <select class="form-select filter-Classification" multiple="multiple"></select>
+                    <label class="form-label" id="label-classification" for="filter-classification"></label>
+                    <select class="form-select filter-Classification" id="filter-classification" multiple="multiple"></select>
                 </div>
             </div>
             <div class="col-12 col-sm-6 col-lg-3">
                 <div class="mb-0">
-                    <label class="form-label" id="label-role"></label>
-                    <select class="form-select filter-Role" multiple="multiple"></select>
+                    <label class="form-label" id="label-role" for="filter-role"></label>
+                    <select class="form-select filter-Role" id="filter-role" multiple="multiple"></select>
                 </div>
             </div>
             <!-- Extended Attributes Row -->
             <div class="col-12 col-sm-6 col-lg-4">
                 <div class="mb-0">
-                    <label class="form-label" id="label-properties"></label>
-                    <select class="form-select filter-Properties" multiple="multiple"></select>
+                    <label class="form-label" id="label-properties" for="filter-properties"></label>
+                    <select class="form-select filter-Properties" id="filter-properties" multiple="multiple"></select>
                 </div>
             </div>
             <div class="col-12 col-sm-6 col-lg-4">
                 <div class="mb-0">
-                    <label class="form-label" id="label-custom"></label>
-                    <select class="form-select filter-Custom" multiple="multiple"></select>
+                    <label class="form-label" id="label-custom" for="filter-custom"></label>
+                    <select class="form-select filter-Custom" id="filter-custom" multiple="multiple"></select>
                 </div>
             </div>
             <div class="col-12 col-sm-6 col-lg-4">
                 <div class="mb-0">
-                    <label class="form-label" id="label-group"></label>
-                    <select class="form-select filter-Group" multiple="multiple"></select>
+                    <label class="form-label" id="label-group" for="filter-group"></label>
+                    <select class="form-select filter-Group" id="filter-group" multiple="multiple"></select>
                 </div>
             </div>
             <div class="col-12 col-sm-6 col-lg-4">
                 <div class="mb-0">
-                    <label class="form-label"><?= gettext('Deceased') ?></label>
-                    <select class="form-select filter-DeceasedStatus" multiple="multiple">
+                    <label class="form-label" for="filter-deceased"><?= gettext('Deceased') ?></label>
+                    <select class="form-select filter-DeceasedStatus" id="filter-deceased" multiple="multiple">
                         <option value="<?= gettext('Living') ?>"><?= gettext('Living') ?></option>
                         <option value="<?= gettext('Deceased') ?>"><?= gettext('Deceased') ?></option>
                     </select>
@@ -263,8 +273,8 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
             </div>
             <div class="col-12 col-sm-6 col-lg-4">
                 <div class="mb-0">
-                    <label class="form-label"><?= gettext('Grade') ?></label>
-                    <select class="form-select filter-Grade" multiple="multiple"></select>
+                    <label class="form-label" for="filter-grade"><?= gettext('Grade') ?></label>
+                    <select class="form-select filter-Grade" id="filter-grade" multiple="multiple"></select>
                 </div>
             </div>
         </div>
@@ -274,11 +284,12 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
             </button>
         </div>
     </div>
+    </div>
 </div>
 
 <div class="card">
     <div class="card-header">
-        <h3 class="card-title"><i class="fa-solid fa-users me-1"></i> <span id="people-title"></span></h3>
+        <h2 class="card-title"><i class="fa-solid fa-users me-1" aria-hidden="true"></i> <span id="people-title"></span></h2>
         <div class="card-actions btn-list">
             <button id="AddAllToCart" type="button" class="btn btn-sm btn-primary">
                 <i class="fa-solid fa-cart-plus me-1"></i> <span id="add-all-cart-text"></span>
@@ -397,7 +408,9 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                         }
                         
                         // Make family name clickable to family view
-                        if ($column->displayFunction === 'getFamilyName') {
+                        if ($column->displayFunction === 'getFamilyName' && (int) $person->getFamId() === 0) {
+                            echo '<span class="text-body-secondary">—</span>';
+                        } elseif ($column->displayFunction === 'getFamilyName') {
                             $familyLink = '<a href="' . Family::getFamilyViewURIForId((int) $person->getFamId()) . '">' . InputUtils::escapeHTML($columnData) . '</a>';
                             // Check if family is inactive using Family::isActive()
                             $family = $person->getFamily();
@@ -539,8 +552,9 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                 ?>
                 <td>
                     <div class="dropdown">
-                        <button class="btn btn-sm btn-ghost-secondary" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">
-                            <i class="fa-solid fa-ellipsis-vertical"></i>
+                        <button class="btn btn-sm btn-ghost-secondary" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false"
+                                aria-label="<?= InputUtils::escapeAttribute(sprintf(gettext('Actions for %s'), $person->getFullName())) ?>">
+                            <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i>
                         </button>
                         <div class="dropdown-menu dropdown-menu-end">
                             <a class="dropdown-item" href="<?= $person->getViewURI() ?>">
@@ -612,7 +626,6 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
         var filterByGender = '<?= $filterByGender ?>';
 
         // Set all i18next translations
-        $('#filters-title').text(i18next.t('Filters'));
         $('#label-gender').text(i18next.t('Gender'));
         $('#label-classification').text(i18next.t('Classification'));
         $('#label-role').text(i18next.t('Role'));
@@ -1034,6 +1047,8 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
             if (tomSelectInstances['Deceased Status']) {
                 tomSelectInstances['Deceased Status'].ts.setValue(serverVars.DeceasedStatusList[0], false);
             }
+
+            window.persistPeopleListStateInUrl(tomSelectInstances, oTable);
         }, 100);
     } // end initializePeopleList
 

@@ -16,7 +16,7 @@ describe("Envelope Manager", () => {
         cy.visit("/finance/");
         cy.get('.page-header a[href$="/finance/envelopes"]').click();
         cy.location("pathname").should("match", /\/finance\/envelopes$/);
-        cy.get("h2.page-title").should("contain", "Envelope Manager");
+        cy.get("h1.page-title").should("contain", "Envelope Manager");
     });
 
     it("saves only the envelope number that changed", () => {

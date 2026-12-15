@@ -9,6 +9,7 @@ $rootPath = InputUtils::escapeAttribute(SystemURLs::getRootPath());
 ?>
       </div><!-- /.container-xl -->
     </div><!-- /.page-body -->
+    </main>
 
     <footer class="footer footer-transparent d-print-none">
       <div class="container-xl">

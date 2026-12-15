@@ -22,8 +22,8 @@ foreach ($socialLinks as $index => $socialLink) {
         echo $socialLinkSeparator;
     }
     ?>
-<a href="<?= InputUtils::escapeAttribute($socialLink['url']) ?>" target="_blank" rel="noopener noreferrer" title="<?= InputUtils::escapeAttribute($socialLink['title']) ?>">
-  <i class="fa-brands <?= InputUtils::escapeAttribute($socialLink['icon']) ?>"></i>
+<a href="<?= InputUtils::escapeAttribute($socialLink['url']) ?>" target="_blank" rel="noopener noreferrer" title="<?= InputUtils::escapeAttribute($socialLink['title']) ?>" aria-label="<?= InputUtils::escapeAttribute(sprintf(gettext('ChurchCRM on %s'), $socialLink['title'])) ?>">
+  <i class="fa-brands <?= InputUtils::escapeAttribute($socialLink['icon']) ?>" aria-hidden="true"></i>
 </a>
     <?php
 }

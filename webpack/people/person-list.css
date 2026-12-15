@@ -7,3 +7,28 @@
   min-width: 2rem;
   width: auto;
 }
+
+/* Below lg the filters fold behind the Filters button; from lg up they are always shown. */
+@media (min-width: 992px) {
+  #people-filters.collapse:not(.show) {
+    display: block;
+  }
+}
+
+.people-filter-toggle .people-filter-chevron {
+  transition: transform 0.15s ease;
+}
+
+.people-filter-toggle:not(.collapsed) .people-filter-chevron {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .people-filter-toggle .people-filter-chevron {
+    transition: none;
+  }
+}
+
+.card-header:has(+ #people-filters:not(.show)) {
+  border-bottom: 0;
+}

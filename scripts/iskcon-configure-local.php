@@ -57,6 +57,7 @@ $settings = [
     'sDefaultState' => $localization['defaultState'] ?? $organization['state'],
     'sDefaultCountry' => $localization['defaultCountry'] ?? $organization['country'],
     'bEnableSelfRegistration' => !empty($crm['selfRegistrationEnabled']) ? '1' : '0',
+    'plugin.iskcon-staff-ui.enabled' => '1',
 ];
 
 $pdo = new PDO(

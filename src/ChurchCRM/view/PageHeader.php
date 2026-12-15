@@ -49,6 +49,8 @@ class PageHeader
      *   - adminOnly  (bool, default true) — if true, only rendered for admin users
      *   - editRecords (bool, default false) — if true, rendered for users with Edit Records (admins included);
      *                 pair with adminOnly => false
+     *   - addRecords (bool, default false) — if true, rendered for users with Add Records (admins included);
+     *                 pair with adminOnly => false
      *
      * Button types (mutually exclusive, checked in this order):
      *   - offcanvas  string '#targetId'  — Bootstrap offcanvas trigger
@@ -67,6 +69,7 @@ class PageHeader
      *     data?: array<string, scalar>,
      *     adminOnly?: bool,
      *     editRecords?: bool,
+     *     addRecords?: bool,
      *     class?: string
      * }> $buttons
      * @return string HTML
@@ -88,6 +91,9 @@ class PageHeader
                 continue;
             }
             if (!empty($btn['editRecords']) && !$user->isEditRecordsEnabled()) {
+                continue;
+            }
+            if (!empty($btn['addRecords']) && !$user->isAddRecordsEnabled()) {
                 continue;
             }
 

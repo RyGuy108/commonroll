@@ -93,6 +93,11 @@ select {
       margin-top: 0;
     }
 
+    // Tabler's negative margins lift wrapped header buttons over the title.
+    .card-actions {
+      margin: 0.5rem 0 0;
+    }
+
     .card-header-tabs {
       margin: 0;
       padding: 0;

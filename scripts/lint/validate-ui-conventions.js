@@ -73,7 +73,13 @@ const bs4Class = new RegExp(
 );
 const stylePatterns = [
     { re: /(?:^|[}\s,])(?:html|:root|body)\s*(?:,\s*(?:html|:root|body)\s*)*\{[^}]*\bfont-size\s*:/m, what: 'root/body font-size override (Tabler sets it)' },
-    { re: /--tblr-(?:primary|secondary|success|danger|warning|info|font-sans-serif|body-color)\s*:/, what: 'Tabler palette/font variable redefined (use data-bs-theme-primary for the accent)' },
+    {
+        re: /--tblr-(?:primary|secondary|success|danger|warning|info|font-sans-serif|body-color)\s*:/,
+        what: 'Tabler palette/font variable redefined (use data-bs-theme-primary for the accent)',
+        // ISKCON of Round Rock: the temple theme plugin is the one owner of this fork's accent colour.
+        // Switching the plugin off restores stock Tabler.
+        exempt: ['src/plugins/core/iskcon-staff-ui/'],
+    },
     { re: /data-bs-theme-base/, what: 'theme-base override (stock Tabler greys)' },
     { re: /\.(?:custom-control(?:-\w+)?|custom-checkbox|form-group|input-group-addon|btn-default|pull-(?:left|right)|panel(?:-\w+)?)(?![\w-])/, what: 'Bootstrap 4 selector' },
 ];
@@ -109,7 +115,8 @@ for (const file of files) {
     }
     if (STYLES.test(file)) {
         const stripped = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-        for (const { re, what } of stylePatterns) {
+        for (const { re, what, exempt = [] } of stylePatterns) {
+            if (exempt.some((dir) => rel.split(path.sep).join('/').startsWith(dir))) continue;
             if (re.test(stripped)) problems.push(`${rel} ${what}`);
         }
         if (focusShadow.test(stripped)) problems.push(`${rel} deprecated Tabler Sass variable (*-focus-box-shadow)`);

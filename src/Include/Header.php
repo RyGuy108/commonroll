@@ -63,7 +63,7 @@ $_currencyAttrs     = ' data-currency-position="' . InputUtils::escapeAttribute(
 $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 ?>
 <!DOCTYPE html>
-<html data-bs-navbar-position="combined"<?= $localeInfo->isRTL() ? ' dir="rtl"' : '' ?><?= $_themeAttrs ?><?= $_currencyAttrs ?>>
+<html lang="<?= InputUtils::escapeAttribute(str_replace('_', '-', (string) $localeInfo->getLocale())) ?>" data-bs-navbar-position="combined"<?= $localeInfo->isRTL() ? ' dir="rtl"' : '' ?><?= $_themeAttrs ?><?= $_currencyAttrs ?>>
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -189,7 +189,7 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
   <!-- Sidebar (Tabler vertical navbar)                              -->
   <!-- ============================================================ -->
   <?php if (!$setupMode): ?>
-  <aside class="navbar navbar-vertical navbar-expand-xl d-print-none<?= $currentUser->getSettingValue(UserSetting::UI_SIDEBAR_FOLDED) === '1' ? ' navbar-folded-hover' : '' ?>" id="sidebar">
+  <div class="navbar navbar-vertical navbar-expand-xl d-print-none<?= $currentUser->getSettingValue(UserSetting::UI_SIDEBAR_FOLDED) === '1' ? ' navbar-folded-hover' : '' ?>" id="sidebar">
     <div class="container-fluid">
       <button class="navbar-toggler" type="button"
               data-bs-toggle="collapse" data-bs-target="#sidebar-menu"
@@ -198,13 +198,13 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
         <span class="navbar-toggler-icon"></span>
       </button>
       <?php include __DIR__ . '/partials/brand.php'; ?>
-      <div class="collapse navbar-collapse" id="sidebar-menu">
+      <nav class="collapse navbar-collapse" id="sidebar-menu" aria-label="<?= InputUtils::escapeAttribute(gettext('Main navigation')) ?>">
         <ul class="navbar-nav pt-xl-3">
           <?php MenuRenderer::renderMenu(); ?>
         </ul>
-      </div>
+      </nav>
     </div>
-  </aside>
+  </div>
   <?php endif; ?>
 
   <!-- ============================================================ -->
@@ -258,8 +258,9 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
         ?>
         <div class="nav-item dropdown <?= $showUpdateMenu ? '' : 'd-none' ?>" id="systemUpdateMenuItem">
           <a class="nav-link px-0" data-bs-toggle="dropdown" href="#"
-             id="upgradeMenu" title="<?= gettext('New Release') ?>">
-            <i class="fa-solid fa-download"></i>
+             id="upgradeMenu" title="<?= gettext('New Release') ?>"
+             aria-label="<?= InputUtils::escapeAttribute(gettext('New Release')) ?>">
+            <i class="fa-solid fa-download" aria-hidden="true"></i>
           </a>
           <div class="dropdown-menu dropdown-menu-end dropdown-menu-arrow">
             <?php if ($currentUser->isAdmin()) { ?>
@@ -302,15 +303,17 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
         <?php else: ?>
         <div class="nav-item ms-1">
           <a class="nav-link px-0" href="<?= InputUtils::escapeAttribute($localeUrl) ?>"
-             title="<?= InputUtils::escapeAttribute($hasNative ? $nativeName . ' — ' . $englishName : $englishName) ?>">
-            <span class="flag flag-xs flag-country-<?= InputUtils::escapeAttribute($flagCode) ?>"></span>
+             title="<?= InputUtils::escapeAttribute($hasNative ? $nativeName . ' — ' . $englishName : $englishName) ?>"
+             aria-label="<?= InputUtils::escapeAttribute(sprintf(gettext('Language: %s'), $hasNative ? $nativeName . ' — ' . $englishName : $englishName)) ?>">
+            <span class="flag flag-xs flag-country-<?= InputUtils::escapeAttribute($flagCode) ?>" aria-hidden="true"></span>
           </a>
         </div>
 
         <!-- Cart -->
         <div class="nav-item dropdown ms-1">
-          <a class="nav-link px-0 position-relative" data-bs-toggle="dropdown" href="#">
-            <i class="fa-solid fa-cart-shopping"></i>
+          <a class="nav-link px-0 position-relative" data-bs-toggle="dropdown" href="#"
+             aria-label="<?= InputUtils::escapeAttribute(gettext('Cart')) ?>">
+            <i class="fa-solid fa-cart-shopping" aria-hidden="true"></i>
             <?php if (Cart::countPeople() > 0): ?>
             <span class="badge bg-info position-absolute top-0 end-0 small" id="iconCount"><?= Cart::countPeople() ?></span>
             <?php else: ?>
@@ -325,8 +328,9 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
         <!-- RFC feedback: icon only, count from /api/community-feedback -->
         <div class="nav-item ms-1">
           <a class="nav-link px-0 position-relative" href="<?= InputUtils::escapeAttribute(SystemURLs::getRootPath() . '/v2/community-feedback') ?>"
-             title="<?= gettext('Review what we are considering') ?>">
-            <i class="fa-solid fa-comments"></i>
+             title="<?= gettext('Review what we are considering') ?>"
+             aria-label="<?= InputUtils::escapeAttribute(gettext('Review what we are considering')) ?>">
+            <i class="fa-solid fa-comments" aria-hidden="true"></i>
             <span class="badge bg-primary position-absolute top-0 end-0 small d-none" id="communityFeedbackCount">0</span>
           </a>
         </div>
@@ -335,8 +339,9 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
 
         <!-- Support -->
         <div class="nav-item dropdown ms-1">
-          <a class="nav-link px-0" data-bs-toggle="dropdown" href="#" id="supportMenu">
-            <i class="fa-solid fa-headphones"></i>
+          <a class="nav-link px-0" data-bs-toggle="dropdown" href="#" id="supportMenu"
+             aria-label="<?= InputUtils::escapeAttribute(gettext('Help and support')) ?>">
+            <i class="fa-solid fa-headphones" aria-hidden="true"></i>
           </a>
           <div class="dropdown-menu dropdown-menu-end dropdown-menu-arrow">
             <a href="<?= InputUtils::escapeAttribute(SystemURLs::getSupportURL('', (string) ($sPageTitle ?? ''))) ?>" target="help" class="dropdown-item"
@@ -502,7 +507,7 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
         <!-- User -->
         <?php
         $currentUserName = $currentUser->getName();
-        $userRole        = $currentUser->isAdmin() ? gettext('Administrator') : gettext('Member');
+        $userRole        = $currentUser->isAdmin() ? gettext('Administrator') : gettext('Staff');
 
         // Generate server-side SVG placeholder (data URI) so the avatar shows
         // immediately on page load while the client-side avatar loader runs.
@@ -575,8 +580,9 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
       <div class="collapse navbar-collapse" id="navbar-menu">
         <div class="global-search">
           <div class="input-icon">
+            <label class="visually-hidden" for="globalSearch"><?= gettext('Search people, families, groups…') ?></label>
             <span class="input-icon-addon">
-              <i class="fa-solid fa-search"></i>
+              <i class="fa-solid fa-search" aria-hidden="true"></i>
             </span>
             <input type="search" id="globalSearch" class="form-control"
                    placeholder="<?= gettext('Search people, families, groups…') ?>"
@@ -603,13 +609,15 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
     $aBreadcrumbs = $aBreadcrumbs ?? [];
     $sPageHeaderButtons = $sPageHeaderButtons ?? '';
     ?>
+    <main id="main-content" tabindex="-1">
     <div class="page-header">
       <div class="container-xl">
         <?php if (!empty($aBreadcrumbs) || !empty($sPageHeaderButtons)) : ?>
         <div class="row g-2 align-items-center mb-1 d-print-none">
           <div class="col">
             <?php if (!empty($aBreadcrumbs)) : ?>
-            <ol class="breadcrumb mb-0" aria-label="breadcrumbs">
+            <nav aria-label="<?= InputUtils::escapeAttribute(gettext('Breadcrumb')) ?>">
+            <ol class="breadcrumb mb-0">
               <li class="breadcrumb-item">
                 <a href="<?= InputUtils::escapeAttribute($homeUrl) ?>"><?= gettext('Home') ?></a>
               </li>
@@ -621,6 +629,7 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
                 <?php endif; ?>
               <?php endforeach; ?>
             </ol>
+            </nav>
             <?php endif; ?>
           </div>
           <?php if (!empty($sPageHeaderButtons)) : ?>
@@ -632,7 +641,7 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
         <?php endif; ?>
         <div class="row g-2 align-items-center">
           <div class="col">
-            <h2 class="page-title"><?= InputUtils::escapeHTML($sPageTitle) ?></h2>
+            <h1 class="page-title"><?= InputUtils::escapeHTML($sPageTitle) ?></h1>
             <?php if (!empty($sPageSubtitle)) : ?>
             <div class="text-body-secondary mt-1"><?= InputUtils::escapeHTML($sPageSubtitle) ?></div>
             <?php endif; ?>
@@ -640,7 +649,7 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
         </div>
       </div>
     </div><!-- /.page-header -->
-    <div class="page-body" id="main-content" tabindex="-1">
+    <div class="page-body">
       <div class="container-xl">
 <?php
 // Server-side page view telemetry for legacy (non-API) pages.
