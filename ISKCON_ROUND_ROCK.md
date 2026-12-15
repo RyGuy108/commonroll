@@ -80,3 +80,11 @@ security, configuration, data-import, and production-readiness checklist.
 
 See [Phase 2 implementation](docs/iskcon-round-rock/PHASE_2.md) for the temple
 configuration, nominations, and contact-onboarding checklist.
+
+## Running the CRM
+
+- [Staff accounts](docs/iskcon-round-rock/ACCOUNTS.md)
+- [Backup and restore](docs/iskcon-round-rock/BACKUP_RESTORE.md)
+- [Upgrades](docs/iskcon-round-rock/UPGRADE.md)
+- [Staging and import rehearsal](docs/iskcon-round-rock/STAGING.md)
+- [Release checklist](docs/iskcon-round-rock/RELEASE_CHECKLIST.md)

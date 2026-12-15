@@ -29,7 +29,11 @@ function removeIntegrationContacts(PDO $pdo, array $emails): void
         return;
     }
     $idPlaceholders = implode(',', array_fill(0, count($ids), '?'));
-    foreach (['person_custom' => 'per_ID', 'note_nte' => 'nte_per_ID'] as $table => $column) {
+    foreach ([
+        'person_custom' => 'per_ID',
+        'note_nte' => 'nte_per_ID',
+        'record2property_r2p' => 'r2p_record_ID',
+    ] as $table => $column) {
         $delete = $pdo->prepare("DELETE FROM {$table} WHERE {$column} IN ({$idPlaceholders})");
         $delete->execute($ids);
     }
@@ -138,6 +142,29 @@ try {
         }
     }
 
+    // The staff UI plugin's Consent properties exist only once that plugin has been switched on.
+    $consentQuery = $pdo->query(
+        "SELECT pro_ID, pro_Name FROM property_pro WHERE pro_Class = 'p' AND pro_Name IN ('Email OK', 'Text OK')"
+    );
+    $consentProperties = [];
+    foreach ($consentQuery->fetchAll(PDO::FETCH_ASSOC) as $property) {
+        $consentProperties[$property['pro_Name']] = (int) $property['pro_ID'];
+    }
+    foreach ($consentProperties as $name => $proId) {
+        $header = "{$name} (Person Property)";
+        if (($upload['mappings'][$header] ?? '') !== 'pprop_' . $proId) {
+            throw new RuntimeException("Consent column did not auto-map: {$header}");
+        }
+    }
+
+    $preview = callImportApi('/admin/api/import/csv/preview', $apiKey, $cookieJar, [
+        'token' => $upload['token'] ?? '',
+        'mapping' => $upload['mappings'] ?? [],
+    ]);
+    if (($preview['people'] ?? null) !== 2 || ($preview['skipped'] ?? null) !== 0) {
+        throw new RuntimeException('The review step did not count the staged contacts.');
+    }
+
     $executed = callImportApi('/admin/api/import/csv/execute', $apiKey, $cookieJar, [
         'token' => $upload['token'] ?? '',
         'mapping' => $upload['mappings'] ?? [],
@@ -178,6 +205,31 @@ try {
     }
     if ($imported[$emails[1]][$fieldMap['WhatsApp Consent']] !== 'Declined') {
         throw new RuntimeException('WhatsApp consent was not retained by the native importer.');
+    }
+
+    if ($consentProperties !== []) {
+        // Radha confirmed both kinds of contact; Mira confirmed email only.
+        $expected = [
+            $emails[0] => ['Email OK' => true, 'Text OK' => true],
+            $emails[1] => ['Email OK' => true, 'Text OK' => false],
+        ];
+        $propertyCheck = $pdo->prepare(
+            'SELECT COUNT(*) FROM record2property_r2p r JOIN person_per p ON p.per_ID = r.r2p_record_ID '
+            . 'WHERE p.per_Email = ? AND r.r2p_pro_ID = ?'
+        );
+        foreach ($expected as $email => $flags) {
+            foreach ($flags as $name => $want) {
+                if (!isset($consentProperties[$name])) {
+                    continue;
+                }
+                $propertyCheck->execute([$email, $consentProperties[$name]]);
+                if (((int) $propertyCheck->fetchColumn() > 0) !== $want) {
+                    throw new RuntimeException("{$name} was not set as expected for {$email}.");
+                }
+            }
+        }
+    } else {
+        echo "Consent properties not found; switch on the ISKCON staff UI plugin to check them too.\n";
     }
 
     echo "ISKCON native contact import integration test passed.\n";
