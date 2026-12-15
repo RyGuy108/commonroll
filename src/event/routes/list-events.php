@@ -85,6 +85,14 @@ $app->get('/dashboard', function (Request $request, Response $response) {
         ->orderBy('EventYear', Criteria::DESC)
         ->find()
         ->toArray();
+    // The selector must always hold the year on screen. Without it, a year with no
+    // events (often the current one) showed the newest year with events instead, and
+    // the next filter change submitted that year.
+    $availableYears = array_map('intval', $availableYears);
+    if (!in_array($EventYear, $availableYears, true)) {
+        $availableYears[] = $EventYear;
+        rsort($availableYears);
+    }
 
     // --- Build monthly event data (all Propel ORM — replaces 6 RunQuery calls) ---
     $allMonths = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];

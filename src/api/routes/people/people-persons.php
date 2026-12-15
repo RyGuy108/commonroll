@@ -101,11 +101,14 @@ $app->group('/persons', function (RouteCollectorProxy $group): void {
     $group->get('/search/{query}', function (Request $request, Response $response, array $args): Response {
         $query = $args['query'];
 
-        $searchLikeString = '%' . $query . '%';
+        $searchLikeString = '%' . trim($query) . '%';
         $people = PersonQuery::create()->
         filterByFirstName($searchLikeString, Criteria::LIKE)->
         _or()->filterByMiddleName($searchLikeString, Criteria::LIKE)->
         _or()->filterByLastName($searchLikeString, Criteria::LIKE)->
+        // Full names: "Jane Doe" and "Jane Q Doe" span more than one column.
+        _or()->where("CONCAT_WS(' ', Person.FirstName, Person.LastName) LIKE ?", $searchLikeString)->
+        _or()->where("CONCAT_WS(' ', Person.FirstName, Person.MiddleName, Person.LastName) LIKE ?", $searchLikeString)->
         _or()->filterByEmail($searchLikeString, Criteria::LIKE)->
         filterByLiving()->
         limit(15)->find();

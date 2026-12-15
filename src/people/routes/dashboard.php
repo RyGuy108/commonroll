@@ -66,6 +66,9 @@ $app->get('/dashboard', function (Request $request, Response $response): Respons
         'sundaySchoolEnabled' => SystemConfig::getBooleanValue('bEnabledSundaySchool'),
         'eventsEnabled'      => SystemConfig::getBooleanValue('bEnabledEvents'),
         'canViewEvents'      => $currentUser->canViewEvents(),
+        // The Groups and Sunday School pages need Manage Groups; check-in actions need AddEvent.
+        'canManageGroups'    => $currentUser->isManageGroupsEnabled(),
+        'canCheckIn'         => $currentUser->canManageEvents(),
         'canReviewSelfRegistrations' => $currentUser->isEditRecordsEnabled(),
         'notesEnabled'       => $currentUser->canReadNotes(),
         'peopleDays'         => $peopleDays,

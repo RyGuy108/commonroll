@@ -146,9 +146,9 @@ describe("Main Dashboard - Deposits widget authorization", () => {
 
             // Wait for the dashboard to fully render before asserting the
             // API was NOT hit — widgets fire requests during page load.
+            // (No "Sunday School" anchor: that card is shown only to group managers.)
             cy.contains("Families");
             cy.contains("People");
-            cy.contains("Sunday School");
 
             // The bootbox error popup ("User must be an Admin or have
             // Finance permission.") used to appear here — it must not.
