@@ -402,11 +402,11 @@ function renderEditorFields(event, calendars, eventTypes, groups, allDay) {
     <div class="row g-3 mb-3">
       <div class="col-md-6">
         <label class="form-label" for="eventTypeSelect">${t("Event Type")}</label>
-        <select id="eventTypeSelect" class="form-select">${typeOptions}</select>
+        <select id="eventTypeSelect" class="form-select" aria-label="${t("Event Type")}">${typeOptions}</select>
       </div>
       <div class="col-md-6">
         <label class="form-label" for="pinnedCalendarsSelect">${t("Pinned Calendars")}</label>
-        <select id="pinnedCalendarsSelect" class="form-select" multiple>${calOptions}</select>
+        <select id="pinnedCalendarsSelect" class="form-select" multiple aria-label="${t("Pinned Calendars")}">${calOptions}</select>
         <div class="form-text text-warning d-none" id="calendarsEmptyHint">
           <i class="fa-solid fa-circle-info me-1"></i>${t('No calendar selected — this event will appear under the "Unpinned Events" system calendar until you pin it.')}
         </div>

@@ -20,7 +20,13 @@ const checkA11yNamed = (context) => {
         WCAG_AA,
         (violations) => {
             violations.forEach((v) => {
-                found.push(`${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
+                const nodes = v.nodes.map((n) => {
+                    // For contrast, name the colours axe measured so a failure says what to change.
+                    const d = v.id === "color-contrast" ? n.any[0]?.data : null;
+                    const colours = d ? ` [${d.fgColor} on ${d.bgColor}, ${d.contrastRatio}]` : "";
+                    return n.target.join(" ") + colours;
+                });
+                found.push(`${v.id} (${v.impact}) at ${Cypress.config("viewportWidth")}px: ${nodes.join(", ")}`);
             });
         },
         true,
@@ -40,6 +46,15 @@ const checkPage = (path, ready) => {
         cy.viewport(width, height);
         cy.visit(path);
         cy.get(ready, { timeout: 15000 }).first().should("be.visible");
+        // Let fades and other finite transitions end, so axe measures the settled colours.
+        cy.document().then((doc) =>
+            Promise.all(
+                doc
+                    .getAnimations()
+                    .filter((a) => a.effect?.getComputedTiming().iterations !== Number.POSITIVE_INFINITY)
+                    .map((a) => a.finished.catch(() => null)),
+            ),
+        );
         cy.injectAxe(AXE);
         checkA11yNamed(".page-body");
     });
