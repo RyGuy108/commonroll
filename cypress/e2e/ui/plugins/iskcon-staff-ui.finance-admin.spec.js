@@ -13,7 +13,7 @@ const VIEWPORTS = [
 ];
 
 // Collect each violation's rule and elements so a failure names them in the CI report.
-const checkA11yNamed = (context) => {
+const checkA11yNamed = (context, width) => {
     const found = [];
     cy.checkA11y(
         context,
@@ -26,7 +26,7 @@ const checkA11yNamed = (context) => {
                     const colours = d ? ` [${d.fgColor} on ${d.bgColor}, ${d.contrastRatio}]` : "";
                     return n.target.join(" ") + colours;
                 });
-                found.push(`${v.id} (${v.impact}) at ${Cypress.config("viewportWidth")}px: ${nodes.join(", ")}`);
+                found.push(`${v.id} (${v.impact}) at ${width}px: ${nodes.join(", ")}`);
             });
         },
         true,
@@ -56,7 +56,7 @@ const checkPage = (path, ready) => {
             ),
         );
         cy.injectAxe(AXE);
-        checkA11yNamed(".page-body");
+        checkA11yNamed(".page-body", width);
     });
 };
 

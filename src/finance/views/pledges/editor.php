@@ -83,7 +83,7 @@ $familySearchHint = SystemConfig::getBooleanValue('bUseDonationEnvelopes')
                 <div class="col-lg-6">
                     <label class="form-label" for="FamilyName"><?= gettext('Family') ?></label>
                     <input type="hidden" id="FamilyID" name="FamilyID" value="<?= (int) $familyId ?>">
-                    <select class="form-select" id="FamilyName" name="FamilyName" placeholder="<?= InputUtils::escapeAttribute($familySearchHint) ?>">
+                    <select class="form-select" id="FamilyName" name="FamilyName" aria-label="<?= gettext('Family') ?>" placeholder="<?= InputUtils::escapeAttribute($familySearchHint) ?>">
                         <?php if ($familyId && $familyName): ?>
                             <option value="<?= (int) $familyId ?>" selected><?= InputUtils::escapeHTML($familyName) ?></option>
                         <?php endif; ?>
