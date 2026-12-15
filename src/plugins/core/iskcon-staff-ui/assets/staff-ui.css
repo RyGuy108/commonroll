@@ -391,3 +391,13 @@ a[href^="tel:"] {
 :root:not([data-bs-theme="dark"]) #rosterGrid .roster-member.bg-success-subtle {
   border-color: var(--tblr-success) !important;
 }
+
+/* Tabler draws a card's status bar as a full-card layer masked down to its top edge. Contrast
+   checkers can't see the mask and read every line of the card as sitting on the bar's colour,
+   so draw the bar at its real size instead. It looks the same. */
+:root:not([data-bs-theme="dark"]) .card-status-top {
+  inset: var(--tblr-card-status-offset) var(--tblr-card-status-offset) auto;
+  height: var(--tblr-card-status-size);
+  mask-image: none;
+  border-radius: var(--tblr-card-border-radius) var(--tblr-card-border-radius) 0 0;
+}
