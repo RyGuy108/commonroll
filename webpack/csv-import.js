@@ -111,15 +111,51 @@ $(document).ready(() => {
     uppy.upload();
   });
 
-  // --- Execute import ---
-  $("#execute-import").on("click", function () {
-    const token = $("#mapping-token").val();
+  function currentMapping() {
     const mapping = {};
     $("#mapping-tbody .mapping-select").each(function () {
       const header = $(this).data("header");
       const field = $(this).val();
       if (field) mapping[header] = field;
     });
+    return mapping;
+  }
+
+  // --- Review: counts and the first rows, nothing saved ---
+  $("#review-import").on("click", function () {
+    const token = $("#mapping-token").val();
+    const mapping = currentMapping();
+    if (Object.keys(mapping).length === 0) {
+      window.CRM.notify(i18next.t("Please map at least one column before importing"), { type: "error", delay: 3000 });
+      return;
+    }
+
+    const $btn = $(this).prop("disabled", true);
+    $.ajax({
+      url: `${window.CRM.root}/admin/api/import/csv/preview`,
+      type: "POST",
+      contentType: "application/json",
+      data: JSON.stringify({ token, mapping }),
+    })
+      .done((data) => {
+        showReviewStep(data);
+      })
+      .fail((xhr) => {
+        const msg = xhr.responseJSON?.message || i18next.t("Import failed. Please try again.");
+        window.CRM.notify(msg, { type: "error", delay: 5000 });
+      })
+      .always(() => $btn.prop("disabled", false));
+  });
+
+  $("#back-to-mapping").on("click", () => {
+    $("#review-card").addClass("d-none");
+    $("#mapping-card").removeClass("d-none");
+  });
+
+  // --- Execute import ---
+  $("#execute-import").on("click", function () {
+    const token = $("#mapping-token").val();
+    const mapping = currentMapping();
 
     if (Object.keys(mapping).length === 0) {
       window.CRM.notify(i18next.t("Please map at least one column before importing"), { type: "error", delay: 3000 });
@@ -137,7 +173,7 @@ $(document).ready(() => {
       data: JSON.stringify({ token, mapping }),
     })
       .done((data) => {
-        $("#mapping-card").addClass("d-none");
+        $("#review-card").addClass("d-none");
         setStatus("idle");
         $("#summary-imported").text(data.imported);
         $("#summary-families").text(data.families);
@@ -157,13 +193,49 @@ $(document).ready(() => {
     $fileInput.val("");
     $fileInfo.addClass("d-none");
     $dropzone.removeClass("has-file");
-    $("#mapping-card, #summary-card").addClass("d-none");
+    $("#mapping-card, #review-card, #summary-card").addClass("d-none");
     $("#upload-card").removeClass("d-none");
     setStatus("idle");
   }
   $("#restart-import").on("click", resetImport);
   $("#restart-import-summary").on("click", resetImport);
 });
+
+// --- Review step ---
+function showReviewStep(data) {
+  $("#review-people").text(data.people);
+  $("#review-families").text(data.families);
+  $("#review-skipped").text(data.skipped ?? 0);
+
+  const properties = Array.isArray(data.properties) ? data.properties : [];
+  const $head = $("#review-head").empty();
+  [i18next.t("Name"), i18next.t("Family"), i18next.t("Email")].forEach((label) => {
+    $("<th>").text(label).appendTo($head);
+  });
+  properties.forEach((prop) => {
+    $("<th>").text(`${prop.name} (${prop.count})`).appendTo($head);
+  });
+
+  const $body = $("#review-tbody").empty();
+  (data.rows || []).forEach((row) => {
+    const $tr = $("<tr>").appendTo($body);
+    $("<td>").text(row.name).appendTo($tr);
+    $("<td>")
+      .text(row.familyId || "")
+      .appendTo($tr);
+    $("<td>")
+      .text(row.email || "")
+      .appendTo($tr);
+    properties.forEach((prop) => {
+      $("<td>")
+        .text(row.properties?.[prop.name] ? i18next.t("Yes") : i18next.t("No"))
+        .appendTo($tr);
+    });
+  });
+
+  $("#mapping-card").addClass("d-none");
+  $("#review-card").removeClass("d-none");
+}
 
 // --- Mapping step ---
 function showMappingStep(token, headers, mappings, fields, sample) {

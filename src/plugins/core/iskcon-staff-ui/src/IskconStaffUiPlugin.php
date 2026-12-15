@@ -7,7 +7,12 @@ use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\Plugin\AbstractPlugin;
 use ChurchCRM\Plugin\Hook\HookManager;
 use ChurchCRM\Plugin\Hooks;
+use ChurchCRM\model\ChurchCRM\Property;
+use ChurchCRM\model\ChurchCRM\PropertyQuery;
+use ChurchCRM\model\ChurchCRM\PropertyType;
+use ChurchCRM\model\ChurchCRM\PropertyTypeQuery;
 use ChurchCRM\Utils\InputUtils;
+use ChurchCRM\Utils\LoggerUtils;
 
 /**
  * The temple's staff look and sidebar. Turning the plugin off restores the stock ChurchCRM interface.
@@ -15,6 +20,17 @@ use ChurchCRM\Utils\InputUtils;
 class IskconStaffUiPlugin extends AbstractPlugin
 {
     private const STYLESHEET = '/plugins/core/iskcon-staff-ui/assets/staff-ui.css';
+
+    /**
+     * Per-person consent, recorded as prompt-less person properties so the CSV import can map a
+     * yes/no column to each one. A person without the property has not given that consent.
+     */
+    private const CONSENT_TYPE = 'Consent';
+    private const CONSENT_PROPERTIES = [
+        'Email OK' => 'Agreed to receive email from the temple',
+        'Text OK'  => 'Agreed to receive text messages from the temple',
+        'Photo OK' => 'Agreed to appear in temple photos',
+    ];
 
     /** Sidebar entries for one group or class; the section dashboards already list them. */
     private const SINGLE_RECORD_ROUTES = '#/groups/(view|sundayschool/class)/\d+$#';
@@ -42,10 +58,48 @@ class IskconStaffUiPlugin extends AbstractPlugin
     public function boot(): void
     {
         HookManager::addFilter(Hooks::MENU_BUILDING, [$this, 'tidyMenu'], 20);
+
+        // Installs that turned the plugin on before consent existed get it the first time
+        // someone opens the contact import.
+        if (str_contains((string) ($_SERVER['REQUEST_URI'] ?? ''), '/import/csv')) {
+            $this->ensureConsentProperties();
+        }
     }
 
     public function activate(): void
     {
+        $this->ensureConsentProperties();
+    }
+
+    /** Create the Consent property type and its properties when missing. Never changes existing ones. */
+    private function ensureConsentProperties(): void
+    {
+        try {
+            $type = PropertyTypeQuery::create()->filterByPrtClass('p')->filterByPrtName(self::CONSENT_TYPE)->findOne();
+            if ($type === null) {
+                $type = new PropertyType();
+                $type->setPrtClass('p');
+                $type->setPrtName(self::CONSENT_TYPE);
+                $type->setPrtDescription('What each person has agreed to');
+                $type->save();
+            }
+            foreach (self::CONSENT_PROPERTIES as $name => $description) {
+                $exists = PropertyQuery::create()->filterByProClass('p')->filterByProName($name)->exists();
+                if (!$exists) {
+                    $property = new Property();
+                    $property->setProClass('p');
+                    $property->setProPrtId($type->getPrtId());
+                    $property->setProName($name);
+                    $property->setProDescription($description);
+                    $property->setProPrompt('');
+                    $property->save();
+                }
+            }
+        } catch (\Throwable $e) {
+            LoggerUtils::getAppLogger()->warning('ISKCON staff UI: could not create consent properties', [
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     public function deactivate(): void

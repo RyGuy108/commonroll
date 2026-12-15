@@ -35,6 +35,8 @@ describe("CSV import and the sign-in email audit (§9)", () => {
         cy.get("#csvFile").selectFile("cypress/fixtures/test_import_email_audit.csv", { force: true });
         cy.get("#csv-import-form").submit();
         cy.get("#mapping-card").should("be.visible");
+        cy.get("#review-import").click();
+        cy.get("#review-card").should("be.visible");
         cy.get("#execute-import").click();
         cy.get("#summary-imported").should("have.text", "1");
 
