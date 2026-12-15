@@ -83,6 +83,8 @@ describe(
             // Mapping step should appear — all columns in fixture are auto-mapped
             cy.get("#mapping-card").should("be.visible");
             // Execute the import
+            cy.get("#review-import").click();
+            cy.get("#review-card").should("be.visible");
             cy.get("#execute-import").click();
             // Summary card should show successful results
             cy.get("#summary-card").should("be.visible");
@@ -100,6 +102,8 @@ describe(
             cy.get("#csvFile").selectFile("cypress/fixtures/test_import.csv", { force: true });
             cy.get("#csv-import-form").submit();
             cy.get("#mapping-card").should("be.visible");
+            cy.get("#review-import").click();
+            cy.get("#review-card").should("be.visible");
             cy.get("#execute-import").click();
             cy.get("#summary-card").should("be.visible");
 
@@ -121,6 +125,8 @@ describe(
             cy.get("#csvFile").selectFile("cypress/fixtures/test_import.csv", { force: true });
             cy.get("#csv-import-form").submit();
             cy.get("#mapping-card").should("be.visible");
+            cy.get("#review-import").click();
+            cy.get("#review-card").should("be.visible");
             cy.get("#execute-import").click();
             cy.get("#summary-card").should("be.visible");
 
@@ -211,6 +217,8 @@ describe(
                 ($sel) => expect($sel.val()).to.equal("fprop_2"),
             );
 
+            cy.get("#review-import").click();
+            cy.get("#review-card").should("be.visible");
             cy.get("#execute-import").click();
             cy.get("#summary-card", { timeout: 20000 }).should("be.visible");
             cy.get("#summary-imported").should("not.have.text", "0");
@@ -313,6 +321,8 @@ describe(
             cy.get("#csvFile").selectFile("cypress/fixtures/test_import_bareyear.csv", { force: true });
             cy.get("#csv-import-form").submit();
             cy.get("#mapping-card").should("be.visible");
+            cy.get("#review-import").click();
+            cy.get("#review-card").should("be.visible");
             cy.get("#execute-import").click();
             cy.get("#summary-card").should("be.visible");
             cy.get("#summary-imported").should("not.have.text", "0");
@@ -380,6 +390,8 @@ describe(
             cy.get("#csv-import-form").submit();
             // Mapping step — Classification and FamilyRole are in CSV_FIELD_ALIASES and auto-map
             cy.get("#mapping-card").should("be.visible");
+            cy.get("#review-import").click();
+            cy.get("#review-card").should("be.visible");
             cy.get("#execute-import").click();
             cy.get("#summary-card").should("be.visible");
             cy.get("#summary-imported").should("not.have.text", "0");
@@ -415,6 +427,8 @@ describe(
             cy.get("#csv-import-form").submit();
             cy.get("#mapping-card").should("be.visible");
             cy.get('#mapping-tbody select.mapping-select[data-header="Grade"]').should("have.value", "Grade");
+            cy.get("#review-import").click();
+            cy.get("#review-card").should("be.visible");
             cy.get("#execute-import").click();
             cy.get("#summary-card").should("be.visible");
 
@@ -443,6 +457,8 @@ describe(
             cy.get("#csvFile").selectFile("cypress/fixtures/test_import_country.csv", { force: true });
             cy.get("#csv-import-form").submit();
             cy.get("#mapping-card").should("be.visible");
+            cy.get("#review-import").click();
+            cy.get("#review-card").should("be.visible");
             cy.get("#execute-import").click();
             cy.get("#summary-card").should("be.visible");
             cy.get("#summary-imported").should("not.have.text", "0");
@@ -504,6 +520,8 @@ describe(
             cy.get("#csvFile").selectFile("cypress/fixtures/test_import_emoji.csv", { force: true });
             cy.get("#csv-import-form").submit();
             cy.get("#mapping-card").should("be.visible");
+            cy.get("#review-import").click();
+            cy.get("#review-card").should("be.visible");
             cy.get("#execute-import").click();
             cy.get("#summary-card").should("be.visible");
             cy.get("#summary-imported").should("have.text", "2");

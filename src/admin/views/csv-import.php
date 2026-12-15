@@ -101,7 +101,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
     </div>
 </div>
 
-<!-- Step 3: Import Summary -->
+<!-- Step 4: Import Summary -->
 <div class="card border-top border-success border-3 d-none" id="summary-card">
     <div class="card-header d-flex align-items-center">
         <h3 class="card-title"><i class="fa-solid fa-circle-check me-2"></i><?= gettext('Import Complete') ?></h3>
@@ -170,11 +170,43 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
     </div>
     <div class="card-footer">
         <input type="hidden" id="mapping-token">
-        <button class="btn btn-primary" id="execute-import">
-            <i class="fa-solid fa-file-import me-2"></i><?= gettext('Import Data') ?>
+        <button class="btn btn-primary" id="review-import">
+            <i class="fa-solid fa-list-check me-2" aria-hidden="true"></i><?= gettext('Review Import') ?>
         </button>
         <button class="btn btn-outline-secondary ms-2" id="restart-import">
             <i class="fa-solid fa-rotate-left me-2"></i><?= gettext('Start Over') ?>
+        </button>
+    </div>
+</div>
+
+<!-- Step 3: Review before anything is saved -->
+<div class="card d-none" id="review-card">
+    <div class="card-header d-flex align-items-center">
+        <h3 class="card-title"><i class="fa-solid fa-list-check me-2" aria-hidden="true"></i><?= gettext('Review Import') ?></h3>
+    </div>
+    <div class="card-body">
+        <p class="mb-3"><?= gettext('Nothing is saved until you press Import Data.') ?></p>
+        <dl class="row mb-3" id="review-counts">
+            <dt class="col-sm-3"><?= gettext('People') ?></dt>
+            <dd class="col-sm-9" id="review-people">0</dd>
+            <dt class="col-sm-3"><?= gettext('Families') ?></dt>
+            <dd class="col-sm-9" id="review-families">0</dd>
+            <dt class="col-sm-3"><?= gettext('Skipped') ?></dt>
+            <dd class="col-sm-9" id="review-skipped">0</dd>
+        </dl>
+        <div class="table-responsive">
+            <table class="table table-sm table-bordered mb-0" id="review-table" aria-label="<?= gettext('Preview') ?>">
+                <thead><tr id="review-head"></tr></thead>
+                <tbody id="review-tbody"></tbody>
+            </table>
+        </div>
+    </div>
+    <div class="card-footer">
+        <button class="btn btn-primary" id="execute-import">
+            <i class="fa-solid fa-file-import me-2" aria-hidden="true"></i><?= gettext('Import Data') ?>
+        </button>
+        <button class="btn btn-outline-secondary ms-2" id="back-to-mapping">
+            <i class="fa-solid fa-arrow-left me-2" aria-hidden="true"></i><?= gettext('Back') ?>
         </button>
     </div>
 </div>

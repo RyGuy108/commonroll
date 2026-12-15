@@ -55,6 +55,8 @@ describe(
             });
             cy.get("#csv-import-form").submit();
             cy.get("#mapping-card").should("be.visible");
+            cy.get("#review-import").click();
+            cy.get("#review-card").should("be.visible");
             cy.get("#execute-import").click();
             cy.get("#summary-card").should("be.visible");
             cy.get("#summary-imported").should("not.have.text", "0");

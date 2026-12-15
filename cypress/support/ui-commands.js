@@ -361,6 +361,8 @@ Cypress.Commands.add('createPeopleViaCSV', (peopleData) => {
     cy.get('#mapping-card', { timeout: 10000 }).should('be.visible');
 
     // Execute import (fields are auto-mapped from headers)
+    cy.get('#review-import').click();
+    cy.get('#review-card').should('be.visible');
     cy.get('#execute-import').click();
 
     // Wait for summary card

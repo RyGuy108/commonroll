@@ -573,6 +573,110 @@ $app->group('/api/import', function (RouteCollectorProxy $group): void {
     });
     /**
      * @OA\Post(
+     *     path="/admin/api/import/csv/preview",
+     *     summary="Count and list what a CSV import would create, without saving anything",
+     *     tags={"Import"},
+     *     security={{"ApiKeyAuth":{}}},
+     *     @OA\Response(response=200, description="Preview of the import"),
+     *     @OA\Response(response=400, description="Invalid token or mapping"),
+     *     @OA\Response(response=401, description="Unauthorized"),
+     *     @OA\Response(response=403, description="Admin role required")
+     * )
+     */
+    $group->post('/csv/preview', function (Request $request, Response $response, array $_args): Response {
+        $body = (array) $request->getParsedBody();
+        $token = preg_replace('/[^a-f0-9]/', '', (string) ($body['token'] ?? ''));
+        $mapping = (array) ($body['mapping'] ?? []);
+
+        if (empty($token) || empty($mapping)) {
+            return SlimUtils::renderErrorJSON($response, gettext('Invalid import request'), [], 400, null, $request);
+        }
+
+        // Read-only: the token and the uploaded file stay in place for /csv/execute.
+        $tmpPath = sys_get_temp_dir() . '/churchcrm-csv-' . $token . '.csv';
+        if (empty($_SESSION['csv_import_tokens'][$token]) || !file_exists($tmpPath)) {
+            return SlimUtils::renderErrorJSON($response, gettext('Upload session expired. Please upload the file again.'), [], 400, null, $request);
+        }
+
+        // Prompt-less person properties (consent flags and the like) are counted per column.
+        $propertyNames = [];
+        foreach (PropertyQuery::create()->filterByProClass('p')->find() as $prop) {
+            if ((string) $prop->getProPrompt() === '') {
+                $propertyNames[(int) $prop->getProId()] = (string) $prop->getProName();
+            }
+        }
+        $propertyColumns = [];
+        foreach ($mapping as $csvHeader => $crmField) {
+            $crmField = (string) $crmField;
+            if (str_starts_with($crmField, CSV_PERSON_PROP_PREFIX)) {
+                $proId = (int) substr($crmField, strlen(CSV_PERSON_PROP_PREFIX));
+                if (isset($propertyNames[$proId])) {
+                    $propertyColumns[(string) $csvHeader] = $proId;
+                }
+            }
+        }
+        $headerFor = array_flip(array_map('strval', array_filter($mapping, 'is_string')));
+        $valueOf = static function (array $row, string $field) use ($headerFor): string {
+            $header = $headerFor[$field] ?? null;
+            return $header !== null && isset($row[$header]) ? trim((string) $row[$header]) : '';
+        };
+
+        $people = 0;
+        $skipped = 0;
+        $familyIds = [];
+        $propertyCounts = array_fill_keys(array_keys($propertyNames), 0);
+        $rows = [];
+        try {
+            $csv = Reader::from($tmpPath, 'r');
+            $csv->setHeaderOffset(0);
+            foreach ($csv->getRecords() as $row) {
+                $first = $valueOf($row, 'FirstName');
+                $last = $valueOf($row, 'LastName');
+                if ($first === '' || $last === '') {
+                    $skipped++;
+                    continue;
+                }
+                $people++;
+                $familyId = $valueOf($row, 'FamilyID');
+                if ($familyId !== '') {
+                    $familyIds[$familyId] = true;
+                }
+                $flags = [];
+                foreach ($propertyColumns as $header => $proId) {
+                    $yes = in_array(strtolower(trim((string) ($row[$header] ?? ''))), ['yes', 'y', 'true', 't', '1'], true);
+                    $flags[$propertyNames[$proId]] = $yes;
+                    if ($yes) {
+                        $propertyCounts[$proId]++;
+                    }
+                }
+                if (count($rows) < 5) {
+                    $rows[] = [
+                        'name'       => InputUtils::sanitizeText($first . ' ' . $last),
+                        'familyId'   => InputUtils::sanitizeText($familyId),
+                        'email'      => InputUtils::sanitizeText($valueOf($row, 'Email')),
+                        'properties' => $flags,
+                    ];
+                }
+            }
+        } catch (\League\Csv\Exception $e) {
+            return SlimUtils::renderErrorJSON($response, gettext('Could not parse the CSV file. Check that it is a valid comma-separated file with a header row.'), [], 400, null, $request);
+        }
+
+        $properties = [];
+        foreach (array_unique(array_values($propertyColumns)) as $proId) {
+            $properties[] = ['name' => $propertyNames[$proId], 'count' => $propertyCounts[$proId]];
+        }
+
+        return SlimUtils::renderJSON($response, [
+            'people'     => $people,
+            'families'   => count($familyIds),
+            'skipped'    => $skipped,
+            'properties' => $properties,
+            'rows'       => $rows,
+        ]);
+    });
+    /**
+     * @OA\Post(
      *     path="/admin/api/import/csv/execute",
      *     summary="Execute a CSV import using a previously uploaded file and column mapping",
      *     tags={"Import"},
