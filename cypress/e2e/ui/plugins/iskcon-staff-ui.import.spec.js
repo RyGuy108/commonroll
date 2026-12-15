@@ -45,6 +45,26 @@ describe("ISKCON staff UI: contact import", () => {
     });
 
     after(() => {
+        // Remove the imported people and their families so the test database keeps its row counts.
+        const personIds = [];
+        cy.makePrivateAdminAPICall("GET", "/api/persons/search/ConsentTest", null, 200).then((resp) => {
+            (resp.body || []).forEach((hit) => {
+                if (hit.objid) personIds.push(hit.objid);
+            });
+        });
+        cy.then(() => {
+            const familyIds = [];
+            personIds.forEach((personId) => {
+                cy.makePrivateAdminAPICall("GET", `/api/person/${personId}`, null, [200, 404]).then((resp) => {
+                    const familyId = Number(resp.body?.FamId || 0);
+                    if (familyId > 0 && !familyIds.includes(familyId)) familyIds.push(familyId);
+                });
+            });
+            cy.then(() => {
+                cy.cleanupFamilies(familyIds);
+                cy.cleanupPeople(personIds);
+            });
+        });
         setPluginActive(wasActive);
     });
 
