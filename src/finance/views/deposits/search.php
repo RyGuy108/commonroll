@@ -101,8 +101,8 @@ $allTotal = array_sum(array_map(static fn (array $d): float => (float) ($d['tota
     <div class="card-header">
       <h3 class="card-title"><?= gettext('Search Deposits') ?></h3>
       <div class="card-options">
-        <a href="#" class="card-options-collapse" data-bs-toggle="collapse" data-bs-target="#depositSearchForm">
-          <i class="fa-solid fa-chevron-up"></i>
+        <a href="#" class="card-options-collapse" role="button" data-bs-toggle="collapse" data-bs-target="#depositSearchForm" aria-controls="depositSearchForm" aria-expanded="true" aria-label="<?= gettext('Search Deposits') ?>">
+          <i class="fa-solid fa-chevron-up" aria-hidden="true"></i>
         </a>
       </div>
     </div>
