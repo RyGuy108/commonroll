@@ -51,6 +51,16 @@ export function initializeQuillEditor(selector, options = {}) {
 
   const editor = new Quill(selector, mergedOptions);
 
+  // Quill names its toolbar buttons by format (aria-label="bold") but leaves the picker
+  // labels (role="button") unnamed. Name each the same way, from its ql-<format> class.
+  container.parentElement?.querySelectorAll(".ql-toolbar .ql-picker").forEach((picker) => {
+    const format = Array.from(picker.classList).find((c) => c !== "ql-picker" && c.startsWith("ql-"));
+    const label = picker.querySelector(".ql-picker-label");
+    if (format && label && !label.hasAttribute("aria-label")) {
+      label.setAttribute("aria-label", format.slice(3));
+    }
+  });
+
   // Store reference globally for Cypress testing
   // Extract ID from selector (e.g., "#NoteText" -> "NoteText")
   const editorId = selector.replace(/^#/, "").replace(/^\./, "");

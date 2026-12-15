@@ -657,7 +657,9 @@ $(() => {
       ": " +
       safeName +
       "</h5>" +
-      '<button type="button" class="btn-close" data-bs-dismiss="modal"></button>' +
+      '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="' +
+      i18next.t("Close") +
+      '"></button>' +
       "</div>" +
       '<div class="modal-body">' +
       bodyHtml +

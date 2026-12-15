@@ -466,7 +466,7 @@ function initDataTable() {
             '<div class="d-flex align-items-center">' +
             '<img data-image-entity-type="person" data-image-entity-id="' +
             full.PersonId +
-            '" class="avatar avatar-sm me-2">' +
+            '" class="avatar avatar-sm me-2" alt="">' +
             '<a href="' +
             window.CRM.root +
             "/people/view/" +
@@ -557,8 +557,10 @@ function initDataTable() {
           const showChangeRole = !locked && unlockedRoles().length > 1;
           return (
             '<div class="dropdown">' +
-            '<button class="btn btn-sm btn-ghost-secondary" type="button" data-bs-toggle="dropdown" data-bs-display="static">' +
-            '<i class="fa-solid fa-ellipsis-vertical"></i></button>' +
+            '<button class="btn btn-sm btn-ghost-secondary" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-label="' +
+            window.CRM.escapeAttribute(i18next.t("Actions") + ": " + (full.Person.FullName || "")) +
+            '">' +
+            '<i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i></button>' +
             '<div class="dropdown-menu dropdown-menu-end">' +
             '<a class="dropdown-item" href="' +
             window.CRM.root +

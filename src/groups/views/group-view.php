@@ -275,7 +275,7 @@ $sManagedTitle = $bIsMinistryPool
                 <div class="row mb-3">
                     <label for="addGroupMember" class="col-auto col-form-label"><?= gettext('Add Member') ?>:</label>
                     <div class="col-md-5">
-                        <select id="addGroupMember" class="form-select personSearch" name="addGroupMember"></select>
+                        <select id="addGroupMember" class="form-select personSearch" name="addGroupMember" aria-label="<?= gettext('Add Member') ?>"></select>
                     </div>
                 </div>
                 <?php endif; ?>
@@ -387,7 +387,7 @@ $sManagedTitle = $bIsMinistryPool
             <?php if ($bCanManageGroups && !empty($availableProperties)): ?>
             <div class="card-footer">
                 <div class="d-flex gap-2 align-items-center">
-                    <select id="group-property-select" class="form-select form-select-sm">
+                    <select id="group-property-select" class="form-select form-select-sm" aria-label="<?= gettext('Property') ?>">
                         <?php foreach ($availableProperties as $prop): ?>
                         <option value="<?= (int) $prop['pro_ID'] ?>"
                             data-prompt="<?= InputUtils::escapeAttribute($prop['pro_Prompt'] ?? '') ?>"

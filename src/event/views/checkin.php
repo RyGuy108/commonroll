@@ -169,7 +169,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
             <div class="col-md-6">
                 <div class="mb-3">
                     <label for="child" class="form-label required"><?= gettext('Person Checking In') ?></label>
-                    <select class="form-select person-search" id="child"
+                    <select class="form-select person-search" id="child" aria-label="<?= gettext('Person Checking In') ?>"
                         data-placeholder="<?= gettext('Search by name or email...') ?>" required tabindex="1">
                     </select>
                     <div id="childDetails" class="mt-2"></div>
@@ -181,7 +181,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                         <?= gettext('Checked In By') ?> <span class="text-secondary small">(<?= gettext('optional') ?>)</span>
                     </label>
                     <div class="input-group">
-                        <select class="form-select person-search" id="adult"
+                        <select class="form-select person-search" id="adult" aria-label="<?= gettext('Checked In By') ?>"
                             data-placeholder="<?= gettext('Search for supervisor...') ?>" tabindex="2">
                         </select>
                         <button type="button" class="btn btn-outline-secondary assign-me-btn" id="assignMeCheckin"
@@ -241,8 +241,9 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                     <td class="w-1">
                         <div class="dropdown">
                             <button class="btn btn-sm btn-ghost-secondary" type="button"
-                                    data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">
-                                <i class="fa-solid fa-ellipsis-vertical"></i>
+                                    data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false"
+                                    aria-label="<?= InputUtils::escapeAttribute(gettext('Actions') . ': ' . $att['fullName']) ?>">
+                                <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i>
                             </button>
                             <div class="dropdown-menu dropdown-menu-end">
                                 <a class="dropdown-item" href="<?= Person::getViewURIForId($att['personId']) ?>">

@@ -311,7 +311,7 @@ function initializeGroupEditor() {
             const readOnlyAttr = isReadOnly ? " readonly" : "";
             // Escape HTML to prevent XSS
             const escapedValue = $("<div>").text(displayValue).html();
-            return `<input type="text" class="roleName" id="roleName-${full.lst_OptionID}" value="${escapedValue}"${readOnlyAttr}>`;
+            return `<input type="text" class="roleName" id="roleName-${full.lst_OptionID}" aria-label="${window.CRM.escapeAttribute(i18next.t("Role Name"))}" value="${escapedValue}"${readOnlyAttr}>`;
           }
           return data;
         },
