@@ -23,7 +23,8 @@ $dashboardLanding = DashboardLandingService::keyFor($dashboardUser);
             </li>
         <?php endforeach; ?>
     </ul>
-    <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" id="setLandingPage" data-landing="<?= $dashboardSwitchActive ?>" title="<?= InputUtils::escapeAttribute(gettext('Set as my main dashboard')) ?>" aria-label="<?= InputUtils::escapeAttribute(gettext('Set as my main dashboard')) ?>"<?= $dashboardLanding === $dashboardSwitchActive ? ' disabled' : '' ?>>
-        <i class="fa-solid fa-thumbtack me-1"></i><span class="landing-label d-none d-md-inline"><?= $dashboardLanding === $dashboardSwitchActive ? gettext('Your main dashboard') : gettext('Set as my main dashboard') ?></span>
+    <?php $landingLabel = $dashboardLanding === $dashboardSwitchActive ? gettext('Your main dashboard') : gettext('Set as my main dashboard'); ?>
+    <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" id="setLandingPage" data-landing="<?= $dashboardSwitchActive ?>" title="<?= InputUtils::escapeAttribute($landingLabel) ?>" aria-label="<?= InputUtils::escapeAttribute($landingLabel) ?>"<?= $dashboardLanding === $dashboardSwitchActive ? ' disabled' : '' ?>>
+        <i class="fa-solid fa-thumbtack me-1" aria-hidden="true"></i><span class="landing-label d-none d-md-inline"><?= InputUtils::escapeHTML($landingLabel) ?></span>
     </button>
 </div>

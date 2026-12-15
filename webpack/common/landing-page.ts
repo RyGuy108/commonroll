@@ -24,9 +24,12 @@ document.addEventListener("click", async (event) => {
         });
     }
     button.disabled = true;
+    const mainLabel = i18next.t("Your main dashboard");
+    button.setAttribute("aria-label", mainLabel);
+    button.title = mainLabel;
     const label = button.querySelector(".landing-label");
     if (label) {
-      label.textContent = i18next.t("Your main dashboard");
+      label.textContent = mainLabel;
     }
     notifySuccess(i18next.t("This dashboard is now your main dashboard."));
   } catch {
