@@ -146,8 +146,10 @@ function initializeGroupList() {
             : `<button type="button" class="dropdown-item text-danger delete-group" data-group-id="${full.Id}" data-group-name="${escapedName}"><i class="fa-solid fa-trash me-2"></i>${i18next.t("Delete")}</button>`;
           return (
             '<div class="dropdown">' +
-            '<button class="btn btn-sm btn-ghost-secondary" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">' +
-            '<i class="fa-solid fa-ellipsis-vertical"></i>' +
+            '<button class="btn btn-sm btn-ghost-secondary" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false" aria-label="' +
+            window.CRM.escapeAttribute(i18next.t("Actions") + ": " + (full.Name || "")) +
+            '">' +
+            '<i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i>' +
             "</button>" +
             '<div class="dropdown-menu dropdown-menu-end">' +
             `<a class="dropdown-item" href="${full.viewUri}"><i class="fa-solid fa-eye me-2"></i>${i18next.t("View")}</a>` +

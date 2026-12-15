@@ -796,8 +796,10 @@ window.CRM.dashboard = {
       '<div class="' +
       escapeAttribute(options.wrapperClass || "dropdown") +
       '">' +
-      '<button class="btn btn-sm btn-ghost-secondary" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">' +
-      '<i class="fa-solid fa-ellipsis-vertical"></i>' +
+      '<button class="btn btn-sm btn-ghost-secondary" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false" aria-label="' +
+      escapeAttribute(options.label || i18next.t("Actions")) +
+      '">' +
+      '<i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i>' +
       "</button>" +
       '<div class="' +
       escapeAttribute(options.menuClass || "dropdown-menu dropdown-menu-end") +
@@ -955,7 +957,7 @@ window.CRM.dashboard = {
     options = options || {};
     const root = window.CRM.root;
     const inactive = options.inactive || false;
-    return window.CRM.buildActionMenu([
+    const items = [
       {
         type: "link",
         href: `${root}/event/view/${eventId}`,
@@ -999,7 +1001,9 @@ window.CRM.dashboard = {
         label: i18next.t("Delete"),
         data: { event_id: eventId, event_title: eventTitle || "" },
       },
-    ]);
+    ];
+    const label = eventTitle ? i18next.t("Actions") + ": " + eventTitle : i18next.t("Actions");
+    return window.CRM.buildActionMenu(items, { label });
   };
 })();
 

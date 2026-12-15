@@ -28,6 +28,17 @@
   --tblr-border-color: var(--iskcon-rule);
   --tblr-border-color-translucent: rgba(35, 31, 28, 0.14);
   --tblr-shadow-card: 0 1px 2px rgba(35, 31, 28, 0.06);
+
+  /* Status colours: Tabler's grey, green, red and blue fall below 4.5:1 on the warm page,
+     so text, badges and solid buttons use darker shades of the same hues. */
+  --tblr-secondary: var(--iskcon-ink-muted);
+  --tblr-secondary-rgb: 92, 83, 74;
+  --tblr-success: #1d6f31;
+  --tblr-success-rgb: 29, 111, 49;
+  --tblr-danger: #b42727;
+  --tblr-danger-rgb: 180, 39, 39;
+  --tblr-info: #1d64a6;
+  --tblr-info-rgb: 29, 100, 166;
 }
 
 :root:not([data-bs-theme="dark"]):not([data-bs-theme-primary]) {
@@ -359,4 +370,24 @@ a[href^="tel:"] {
   .page-auth .login-door-primary {
     transition: none;
   }
+}
+
+/* Warning text: Tabler's orange is 3:1 on white, so use a dark amber. Warning fills keep their dark text. */
+:root:not([data-bs-theme="dark"]) .text-warning {
+  color: #9a4a00 !important;
+}
+
+/* Events, check-in and groups: dense event tables, and roster rows on the raised surface. */
+[id^="month-"] .table > :not(caption) > * > * {
+  padding-block: 0.4rem;
+}
+
+:root:not([data-bs-theme="dark"]) #rosterGrid .roster-member,
+:root:not([data-bs-theme="dark"]) #rosterGrid .checked-in-member {
+  border-color: var(--iskcon-rule) !important;
+  background-color: var(--iskcon-raised);
+}
+
+:root:not([data-bs-theme="dark"]) #rosterGrid .roster-member.bg-success-subtle {
+  border-color: var(--tblr-success) !important;
 }

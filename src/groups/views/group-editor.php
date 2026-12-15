@@ -34,16 +34,16 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
       <div class="row mb-4">
         <div class="col-sm-4">
           <label for="Name" class="form-label"><?= gettext('Name') ?>:</label>
-          <input class="form-control" type="text" Name="Name" value="<?= InputUtils::escapeAttribute($thisGroup->getName()) ?>">
+          <input class="form-control" type="text" id="Name" Name="Name" value="<?= InputUtils::escapeAttribute($thisGroup->getName()) ?>">
         </div>
       </div>
       <div class="row mb-4">
         <div class="col-sm-3">
           <label for="GroupType" class="form-label"><?= gettext('Type of Group') ?>:</label>
           <?php if ($thisGroup->isSundaySchool()): ?>
-          <select class="form-select input-small d-none" name="GroupType">
+          <select class="form-select input-small d-none" id="GroupType" name="GroupType">
           <?php else: ?>
-          <select class="form-select input-small" name="GroupType">
+          <select class="form-select input-small" id="GroupType" name="GroupType">
           <?php endif; ?>
             <option value="0"><?= gettext('Unassigned') ?></option>
             <option value="" disabled>-----------------------</option>
@@ -66,7 +66,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
       <div class="row mb-4">
         <div class="col-sm-4">
           <label for="Description" class="form-label"><?= gettext('Description') ?>:</label>
-          <textarea class="form-control" name="Description" cols="40" rows="5"><?= InputUtils::escapeAttribute($thisGroup->getDescription()) ?></textarea>
+          <textarea class="form-control" id="Description" name="Description" cols="40" rows="5"><?= InputUtils::escapeAttribute($thisGroup->getDescription()) ?></textarea>
         </div>
       </div>
       <div class="row">
@@ -117,8 +117,8 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
   </div>
   <div class="card-body p-4">
     <div class="alert alert-info alert-dismissable mb-4">
-      <i class="fa-solid fa-info"></i>
-      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+      <i class="fa-solid fa-info" aria-hidden="true"></i>
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="<?= gettext('Close') ?>"></button>
       <strong></strong><?= gettext('Group role name changes are saved as soon as the box loses focus') ?>
     </div>
     <div class="table-responsive">

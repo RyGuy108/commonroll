@@ -136,6 +136,8 @@ interface CRMActionMenuOptions {
   wrapperClass?: string;
   /** Default: "dropdown-menu dropdown-menu-end". */
   menuClass?: string;
+  /** Accessible name of the toggle button. Default: "Actions". */
+  label?: string;
 }
 
 interface CRMPersonActionMenuOptions {
