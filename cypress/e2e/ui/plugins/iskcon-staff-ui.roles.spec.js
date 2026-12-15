@@ -11,6 +11,13 @@ const setPluginActive = (active) =>
 const expectPage = (path) =>
     cy.request({ url: path, failOnStatusCode: false, followRedirect: false }).its("status").should("eq", 200);
 
+// A signed-in non-admin at the admin dashboard address goes to their own home page instead.
+const expectSentHome = (path) =>
+    cy.request({ url: path, failOnStatusCode: false, followRedirect: false }).then((response) => {
+        expect(response.status, path).to.eq(302);
+        expect(response.headers.location, path).not.to.include("/admin");
+    });
+
 const expectDenied = (path, role) =>
     cy.request({ url: path, failOnStatusCode: false, followRedirect: false }).then((response) => {
         expect(response.status, path).to.eq(302);
@@ -58,7 +65,8 @@ describe("ISKCON staff UI: roles", () => {
         });
 
         it("is turned away from admin and finance pages", () => {
-            ["/admin/", "/admin/import/csv"].forEach((path) => expectDenied(path, "Admin"));
+            expectSentHome("/admin/");
+            ["/admin/import/csv", "/admin/system/users"].forEach((path) => expectDenied(path, "Admin"));
             expectDenied("/finance/", "Finance");
         });
 
@@ -77,7 +85,8 @@ describe("ISKCON staff UI: roles", () => {
 
         it("reaches finance but not admin", () => {
             expectPage("/finance/");
-            expectDenied("/admin/", "Admin");
+            expectSentHome("/admin/");
+            expectDenied("/admin/system/users", "Admin");
         });
     });
 });

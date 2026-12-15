@@ -44,8 +44,9 @@ With the ISKCON staff UI plugin on:
 - Volunteers open on the Today page and see the sections their access allows.
 - They do not see ChurchCRM's own project links, release notices or update
   menu. Admins still see them.
-- Admin pages, including contact import, send them to the access-denied page.
-  So do finance pages, unless they are a finance coordinator.
+- Admin pages, including contact import, send them to the access-denied page
+  (the admin dashboard address takes them to their own home page). So do
+  finance pages, unless they are a finance coordinator.
 
 The Cypress spec `cypress/e2e/ui/plugins/iskcon-staff-ui.roles.spec.js`
 checks these rules with made-up test accounts on every CI run.
