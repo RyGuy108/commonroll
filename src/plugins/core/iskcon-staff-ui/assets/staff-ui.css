@@ -391,3 +391,15 @@ a[href^="tel:"] {
 :root:not([data-bs-theme="dark"]) #rosterGrid .roster-member.bg-success-subtle {
   border-color: var(--tblr-success) !important;
 }
+
+/* Finance and admin: amber and orange fills are under 3:1 with white text, so their badges use ink. */
+:root:not([data-bs-theme="dark"]) .badge.bg-warning,
+:root:not([data-bs-theme="dark"]) .badge.bg-orange,
+:root:not([data-bs-theme="dark"]) .badge.bg-yellow {
+  color: var(--iskcon-ink) !important;
+}
+
+/* The open deposit is the finance coordinator's main card. */
+:root:not([data-bs-theme="dark"]) #current-work {
+  border-inline-start: 3px solid var(--iskcon-accent);
+}

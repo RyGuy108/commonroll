@@ -217,7 +217,7 @@ $familySearchHint = SystemConfig::getBooleanValue('bUseDonationEnvelopes')
                         ?>
                         <tr class="fund-row">
                             <td>
-                                <select class="form-select fund-select" name="funds[][fundId]" required>
+                                <select class="form-select fund-select" name="funds[][fundId]" aria-label="<?= gettext('Fund') ?>" required>
                                     <option value=""><?= gettext('Select a fund') ?></option>
                                     <?php foreach ($funds as $fund): ?>
                                         <option value="<?= (int) $fund->getId() ?>"
@@ -228,24 +228,24 @@ $familySearchHint = SystemConfig::getBooleanValue('bUseDonationEnvelopes')
                                 </select>
                             </td>
                             <td>
-                                <input type="number" class="form-control fund-amount" name="funds[][amount]"
+                                <input type="number" class="form-control fund-amount" name="funds[][amount]" aria-label="<?= gettext('Amount') ?>"
                                     step="0.01" min="0" max="999999.99"
                                     value="<?= number_format((float) $f['inputAmount'], 2, '.', '') ?>" required>
                             </td>
                             <?php if ($enableNonDeductible): ?>
                             <td>
-                                <input type="number" class="form-control fund-nondeductible" name="funds[][nonDeductible]"
+                                <input type="number" class="form-control fund-nondeductible" name="funds[][nonDeductible]" aria-label="<?= gettext('Non-Deductible ($)') ?>"
                                     step="0.01" min="0" max="999999.99"
                                     value="<?= number_format((float) $f['inputNonDeductible'], 2, '.', '') ?>">
                             </td>
                             <?php endif; ?>
                             <td>
-                                <input type="text" class="form-control fund-comment" name="funds[][comment]"
+                                <input type="text" class="form-control fund-comment" name="funds[][comment]" aria-label="<?= gettext('Comment') ?>"
                                     maxlength="255"
                                     value="<?= InputUtils::escapeAttribute($f['comment']) ?>">
                             </td>
                             <td>
-                                <button type="button" class="btn btn-sm btn-outline-danger remove-fund-row"
+                                <button type="button" class="btn btn-sm btn-outline-danger remove-fund-row" aria-label="<?= gettext('Remove') ?>"
                                     title="<?= gettext('Remove') ?>">
                                     <i class="fa-solid fa-trash"></i>
                                 </button>
@@ -257,7 +257,7 @@ $familySearchHint = SystemConfig::getBooleanValue('bUseDonationEnvelopes')
                         ?>
                         <tr class="fund-row">
                             <td>
-                                <select class="form-select fund-select" name="funds[][fundId]" required>
+                                <select class="form-select fund-select" name="funds[][fundId]" aria-label="<?= gettext('Fund') ?>" required>
                                     <option value=""><?= gettext('Select a fund') ?></option>
                                     <?php foreach ($funds as $fund): ?>
                                         <option value="<?= (int) $fund->getId() ?>">
@@ -267,21 +267,21 @@ $familySearchHint = SystemConfig::getBooleanValue('bUseDonationEnvelopes')
                                 </select>
                             </td>
                             <td>
-                                <input type="number" class="form-control fund-amount" name="funds[][amount]"
+                                <input type="number" class="form-control fund-amount" name="funds[][amount]" aria-label="<?= gettext('Amount') ?>"
                                     step="0.01" min="0" max="999999.99" value="" required>
                             </td>
                             <?php if ($enableNonDeductible): ?>
                             <td>
-                                <input type="number" class="form-control fund-nondeductible" name="funds[][nonDeductible]"
+                                <input type="number" class="form-control fund-nondeductible" name="funds[][nonDeductible]" aria-label="<?= gettext('Non-Deductible ($)') ?>"
                                     step="0.01" min="0" max="999999.99" value="0.00">
                             </td>
                             <?php endif; ?>
                             <td>
-                                <input type="text" class="form-control fund-comment" name="funds[][comment]"
+                                <input type="text" class="form-control fund-comment" name="funds[][comment]" aria-label="<?= gettext('Comment') ?>"
                                     maxlength="255" value="">
                             </td>
                             <td>
-                                <button type="button" class="btn btn-sm btn-outline-danger remove-fund-row"
+                                <button type="button" class="btn btn-sm btn-outline-danger remove-fund-row" aria-label="<?= gettext('Remove') ?>"
                                     title="<?= gettext('Remove') ?>">
                                     <i class="fa-solid fa-trash"></i>
                                 </button>
@@ -332,7 +332,7 @@ $familySearchHint = SystemConfig::getBooleanValue('bUseDonationEnvelopes')
 <template id="fundRowTemplate">
     <tr class="fund-row">
         <td>
-            <select class="form-select fund-select" name="funds[][fundId]" required>
+            <select class="form-select fund-select" name="funds[][fundId]" aria-label="<?= gettext('Fund') ?>" required>
                 <option value=""><?= gettext('Select a fund') ?></option>
                 <?php foreach ($funds as $fund): ?>
                     <option value="<?= (int) $fund->getId() ?>">
@@ -342,20 +342,20 @@ $familySearchHint = SystemConfig::getBooleanValue('bUseDonationEnvelopes')
             </select>
         </td>
         <td>
-            <input type="number" class="form-control fund-amount" name="funds[][amount]"
+            <input type="number" class="form-control fund-amount" name="funds[][amount]" aria-label="<?= gettext('Amount') ?>"
                 step="0.01" min="0" max="999999.99" value="" required>
         </td>
         <?php if ($enableNonDeductible): ?>
         <td>
-            <input type="number" class="form-control fund-nondeductible" name="funds[][nonDeductible]"
+            <input type="number" class="form-control fund-nondeductible" name="funds[][nonDeductible]" aria-label="<?= gettext('Non-Deductible ($)') ?>"
                 step="0.01" min="0" max="999999.99" value="0.00">
         </td>
         <?php endif; ?>
         <td>
-            <input type="text" class="form-control fund-comment" name="funds[][comment]" maxlength="255" value="">
+            <input type="text" class="form-control fund-comment" name="funds[][comment]" aria-label="<?= gettext('Comment') ?>" maxlength="255" value="">
         </td>
         <td>
-            <button type="button" class="btn btn-sm btn-outline-danger remove-fund-row"
+            <button type="button" class="btn btn-sm btn-outline-danger remove-fund-row" aria-label="<?= gettext('Remove') ?>"
                 title="<?= gettext('Remove') ?>">
                 <i class="fa-solid fa-trash"></i>
             </button>

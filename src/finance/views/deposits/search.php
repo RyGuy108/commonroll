@@ -227,7 +227,7 @@ $allTotal = array_sum(array_map(static fn (array $d): float => (float) ($d['tota
           <thead>
             <tr>
               <th class="w-1">
-                <input type="checkbox" id="selectAllCheckbox" class="form-check-input">
+                <input type="checkbox" id="selectAllCheckbox" class="form-check-input" aria-label="<?= gettext('Select All') ?>">
               </th>
               <th><?= gettext('ID') ?></th>
               <th><?= gettext('Date') ?></th>
@@ -264,7 +264,8 @@ $allTotal = array_sum(array_map(static fn (array $d): float => (float) ($d['tota
               <tr data-deposit-id="<?= $depositId ?>">
                 <td>
                   <input type="checkbox" class="form-check-input row-select"
-                         data-deposit-id="<?= $depositId ?>">
+                         data-deposit-id="<?= $depositId ?>"
+                         aria-label="<?= InputUtils::escapeAttribute(gettext('Select') . ': ' . gettext('Deposit ID') . ' ' . $depositId) ?>">
                 </td>
                 <td><a href="<?= $editUrl ?>"><?= $depositId ?></a></td>
                 <td><?= $depositDate ?></td>
@@ -282,8 +283,9 @@ $allTotal = array_sum(array_map(static fn (array $d): float => (float) ($d['tota
                 <td>
                   <div class="dropdown">
                     <button class="btn btn-sm btn-ghost-secondary" type="button"
-                            data-bs-toggle="dropdown" aria-expanded="false">
-                      <i class="fa-solid fa-ellipsis-vertical"></i>
+                            data-bs-toggle="dropdown" aria-expanded="false"
+                            aria-label="<?= InputUtils::escapeAttribute(gettext('Actions') . ': ' . gettext('Deposit ID') . ' ' . $depositId) ?>">
+                      <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i>
                     </button>
                     <div class="dropdown-menu dropdown-menu-end">
                       <a class="dropdown-item" href="<?= $editUrl ?>">

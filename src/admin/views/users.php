@@ -187,8 +187,8 @@ $bEmailEnabled = SystemConfig::isEmailEnabled();
                             </td>
                             <td class="w-1">
                                 <div class="dropdown">
-                                    <button class="btn btn-sm btn-ghost-secondary" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">
-                                        <i class="fa-solid fa-ellipsis-vertical"></i>
+                                    <button class="btn btn-sm btn-ghost-secondary" type="button" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false" aria-label="<?= InputUtils::escapeAttribute(gettext('Actions') . ': ' . $user->getPerson()->getFullName()) ?>">
+                                        <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i>
                                     </button>
                                     <div class="dropdown-menu dropdown-menu-end">
                                         <a class="dropdown-item" href="<?= SystemURLs::getRootPath() ?>/admin/system/users/<?= $user->getId() ?>/edit">

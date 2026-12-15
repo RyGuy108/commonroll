@@ -199,8 +199,9 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                                             <button class="btn btn-sm btn-ghost-secondary" type="button"
                                                     data-bs-toggle="dropdown"
                                                     data-bs-display="static"
-                                                    aria-expanded="false">
-                                                <i class="fa-solid fa-ellipsis-vertical"></i>
+                                                    aria-expanded="false"
+                                                    aria-label="<?= InputUtils::escapeAttribute(gettext('Actions') . ': ' . $fund['name']) ?>">
+                                                <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i>
                                             </button>
                                             <div class="dropdown-menu dropdown-menu-end">
                                                 <button type="button" class="dropdown-item fund-edit-btn"
