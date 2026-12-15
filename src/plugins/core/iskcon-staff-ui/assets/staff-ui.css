@@ -156,3 +156,146 @@
 #fab-container {
   display: none;
 }
+
+/*
+ * Sign-in, password and two-factor pages (body.page-auth).
+ * A plain warm page with one bordered card: no photo, overlay, gradients or moving buttons.
+ */
+:root:not([data-bs-theme="dark"]) body.page-login {
+  background: var(--iskcon-page);
+}
+
+:root:not([data-bs-theme="dark"]) body.page-login::before {
+  content: none;
+}
+
+:root:not([data-bs-theme="dark"]) .page-auth .login-card,
+:root:not([data-bs-theme="dark"]) .page-auth .forgot-password-card {
+  background: var(--iskcon-raised);
+  color: var(--iskcon-ink);
+  border: 1px solid var(--iskcon-rule);
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(35, 31, 28, 0.06);
+}
+
+:root:not([data-bs-theme="dark"]) .page-auth .login-card-header {
+  background: none;
+  border-bottom: 1px solid var(--iskcon-rule);
+}
+
+:root:not([data-bs-theme="dark"]) .page-auth .login-header-tagline,
+:root:not([data-bs-theme="dark"]) .page-auth .login-form-title p,
+:root:not([data-bs-theme="dark"]) .page-auth .forgot-password-card p {
+  color: var(--iskcon-ink-muted);
+}
+
+:root:not([data-bs-theme="dark"]) .page-auth .login-form-title h1 i {
+  color: var(--iskcon-accent);
+}
+
+/* Inputs: a 3:1 outline at rest; the focus ring comes from :focus-visible above. */
+:root:not([data-bs-theme="dark"]) body.page-auth .mb-3 > input:not([type="checkbox"]):not([type="radio"]) {
+  background: var(--iskcon-raised);
+  border: 1px solid var(--iskcon-control-border);
+  border-radius: 6px;
+  transition: none;
+}
+
+:root:not([data-bs-theme="dark"]) body.page-auth .mb-3 > input:not([type="checkbox"]):not([type="radio"]):hover {
+  background: var(--iskcon-raised);
+  border-color: var(--iskcon-ink-muted);
+}
+
+:root:not([data-bs-theme="dark"]) body.page-auth .mb-3 > input:not([type="checkbox"]):not([type="radio"]):focus {
+  border-color: var(--iskcon-accent);
+  box-shadow: none;
+}
+
+:root:not([data-bs-theme="dark"]) body.page-auth .mb-3 > input::placeholder {
+  color: var(--iskcon-ink-muted);
+}
+
+/* Primary actions: solid maroon, no shine, lift or coloured shadow. */
+:root:not([data-bs-theme="dark"]) .page-auth .btn-sign-in,
+:root:not([data-bs-theme="dark"]) .page-auth .btn-reset,
+:root:not([data-bs-theme="dark"]) .page-auth .login-door-primary,
+:root:not([data-bs-theme="dark"]) .page-auth .login-tab-btn.active,
+:root:not([data-bs-theme="dark"]) body.page-auth .btn.btn-primary {
+  background: var(--iskcon-accent);
+  color: #fff;
+  border-radius: 6px;
+  box-shadow: none;
+  transform: none;
+  transition: background-color 0.15s ease;
+}
+
+:root:not([data-bs-theme="dark"]) .page-auth .btn-sign-in:hover,
+:root:not([data-bs-theme="dark"]) .page-auth .btn-reset:hover,
+:root:not([data-bs-theme="dark"]) .page-auth .login-door-primary:hover,
+:root:not([data-bs-theme="dark"]) body.page-auth .btn.btn-primary:hover {
+  background: var(--iskcon-accent-hover);
+  color: #fff;
+  box-shadow: none;
+  transform: none;
+}
+
+:root:not([data-bs-theme="dark"]) .page-auth .btn-sign-in::before {
+  content: none;
+}
+
+:root:not([data-bs-theme="dark"]) .page-auth .login-door {
+  border-color: var(--iskcon-control-border);
+  border-radius: 6px;
+}
+
+:root:not([data-bs-theme="dark"]) .page-auth .login-tab-btn:hover:not(.active) {
+  background: var(--iskcon-accent-soft);
+  color: var(--iskcon-accent);
+}
+
+/* Links read as links: maroon and underlined, not colour alone. */
+:root:not([data-bs-theme="dark"]) .page-auth .form-footer a,
+:root:not([data-bs-theme="dark"]) .page-auth .login-contact-footer a:hover,
+:root:not([data-bs-theme="dark"]) .page-auth .login-contact-footer a:hover i {
+  color: var(--iskcon-accent);
+}
+
+:root:not([data-bs-theme="dark"]) .page-auth .form-footer a {
+  display: inline-block;
+  min-height: 24px;
+  padding: 4px 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+:root:not([data-bs-theme="dark"]) .page-auth .form-footer a:hover {
+  color: var(--iskcon-accent-hover);
+}
+
+:root:not([data-bs-theme="dark"]) .page-auth .login-contact-footer a,
+:root:not([data-bs-theme="dark"]) .page-auth .login-contact-footer a i {
+  color: var(--iskcon-ink-muted);
+}
+
+/* Footer sits on the light page now, so it takes the muted ink. */
+:root:not([data-bs-theme="dark"]) .page-auth .auth-footer {
+  color: var(--iskcon-ink-muted);
+}
+
+:root:not([data-bs-theme="dark"]) .page-auth .auth-footer a {
+  color: var(--iskcon-ink);
+  text-decoration: underline;
+}
+
+/* ChurchCRM's own social profiles are not the temple's; the copyright line stays. */
+.page-auth .auth-footer-social {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-auth .btn-sign-in,
+  .page-auth .btn-reset,
+  .page-auth .login-door-primary {
+    transition: none;
+  }
+}

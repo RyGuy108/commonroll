@@ -25,6 +25,7 @@ import "./church-time-zone";
 import "./sign-in-throttle";
 import "./remembered-device";
 import "./member-session";
+import "cypress-axe";
 
 // Alternatively you can use CommonJS syntax:
 // require('./commands')
