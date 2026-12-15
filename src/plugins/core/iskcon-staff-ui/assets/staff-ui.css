@@ -152,6 +152,33 @@
   --tblr-table-bg-state: var(--iskcon-sunken);
 }
 
+/* Dashboard stat cards: one neutral style instead of a colour per card, with the count first. */
+:root:not([data-bs-theme="dark"]) .row-cards .card-sm .avatar {
+  background-color: var(--iskcon-sunken) !important;
+  color: var(--iskcon-accent) !important;
+}
+
+.row-cards .card-sm .card-body .col > .fw-medium:first-child {
+  font-size: 1.25rem;
+  font-weight: 600 !important;
+  line-height: 1.2;
+}
+
+/* Mark Today's Events as the main card on the dashboard. */
+:root:not([data-bs-theme="dark"]) #todayEventsCard {
+  border-inline-start: 3px solid var(--iskcon-accent);
+}
+
+/* Initials avatars and tinted badges: ChurchCRM's bright fills and tinted text fall below 4.5:1, so use ink on a neutral or tinted ground. */
+:root:not([data-bs-theme="dark"]) .avatar.rounded-circle[style*="background-color"] {
+  background-color: var(--iskcon-sunken) !important;
+  color: var(--iskcon-accent);
+}
+
+:root:not([data-bs-theme="dark"]) .badge[class*="-lt"] {
+  color: var(--iskcon-ink) !important;
+}
+
 /* Floating add buttons: Add person and Add family live in page headers and the People menu. */
 #fab-container {
   display: none;

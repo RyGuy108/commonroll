@@ -38,6 +38,8 @@ PluginManager::init($pluginsPath);
 $currentUser = AuthenticationManager::getCurrentUser();
 // Until the church has a name, an administrator sees only the Setup Dashboard: no sidebar, a minimal top bar.
 $setupMode = $currentUser->isAdmin() && InstallSetupService::needsChurchSetup();
+// Volunteers on the ISKCON staff UI see no ChurchCRM project links (D5).
+$hideUpstreamLinks = NotificationService::hidesUpstreamLinks();
 $homeUrl = $setupMode ? SystemURLs::getRootPath() . DashboardLandingService::SETUP_PATH : DashboardLandingService::urlFor($currentUser);
 // Hydrate the notification registry before the top nav renders: the
 // notification center drops down from it. Remote announcements join on
@@ -325,6 +327,7 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
           </div>
         </div>
 
+        <?php if (!$hideUpstreamLinks): ?>
         <!-- RFC feedback: icon only, count from /api/community-feedback -->
         <div class="nav-item ms-1">
           <a class="nav-link px-0 position-relative" href="<?= InputUtils::escapeAttribute(SystemURLs::getRootPath() . '/v2/community-feedback') ?>"
@@ -334,6 +337,7 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
             <span class="badge bg-primary position-absolute top-0 end-0 small d-none" id="communityFeedbackCount">0</span>
           </a>
         </div>
+        <?php endif; ?>
 
         <?php endif; ?>
 
@@ -348,6 +352,7 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
                title="<?= gettext('Documentation') ?>">
               <i class="fa-solid fa-book me-2"></i><?= gettext('Documentation') ?>
             </a>
+            <?php if (!$hideUpstreamLinks): ?>
             <div class="dropdown-divider"></div>
             <a href="#" id="reportIssue" class="dropdown-item"
                data-bs-toggle="modal" data-bs-target="#IssueReportModal"
@@ -367,6 +372,7 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
                title="<?= gettext('Contributing') ?>">
               <i class="fa-brands fa-github me-2"></i><?= gettext('Contributing') ?>
             </a>
+            <?php endif; ?>
           </div>
         </div>
 

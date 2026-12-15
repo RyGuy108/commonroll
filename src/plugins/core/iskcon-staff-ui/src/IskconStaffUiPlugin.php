@@ -68,7 +68,9 @@ class IskconStaffUiPlugin extends AbstractPlugin
 
     public function getHeadContent(): string
     {
-        return '<link rel="stylesheet" href="' . InputUtils::escapeAttribute(SystemURLs::assetVersioned(self::STYLESHEET)) . '">' . "\n";
+        // The meta tag lets page scripts adjust behaviour (Today's Events opens on the dashboard).
+        return '<meta name="iskcon-staff-ui" content="on">' . "\n"
+            . '<link rel="stylesheet" href="' . InputUtils::escapeAttribute(SystemURLs::assetVersioned(self::STYLESHEET)) . '">' . "\n";
     }
 
     /**

@@ -3,6 +3,7 @@
 use ChurchCRM\Authentication\AuthenticationManager;
 use ChurchCRM\dto\SystemURLs;
 use ChurchCRM\Plugin\PluginManager;
+use ChurchCRM\Service\NotificationService;
 use ChurchCRM\Utils\InputUtils;
 
 $rootPath = InputUtils::escapeAttribute(SystemURLs::getRootPath());
@@ -16,8 +17,10 @@ $rootPath = InputUtils::escapeAttribute(SystemURLs::getRootPath());
         <div class="row text-center align-items-center flex-row-reverse">
           <div class="col-lg-auto ms-lg-auto">
             <b><?= InputUtils::escapeHTML(gettext('Version')) ?></b> <?= InputUtils::escapeHTML((string) ($_SESSION['sSoftwareInstalledVersion'] ?? '')) ?>
+            <?php if (!NotificationService::hidesUpstreamLinks()): ?>
             &nbsp;&nbsp;
             <?php $socialLinkSeparator = "\n&nbsp;\n"; require __DIR__ . '/partials/social-links.php'; ?>
+            <?php endif; ?>
           </div>
           <div class="col-12 col-lg-auto mt-3 mt-lg-0">
             <?php $copyrightAttribution = 'footer'; require __DIR__ . '/partials/copyright.php'; ?>
