@@ -65,6 +65,22 @@ Consent` in ChurchCRM custom fields. Those fields preserve decisions but do not
 automatically stop a staff member from messaging someone. Communications must
 be limited to the appropriate confirmed-consent audience.
 
+The staged file also carries two yes-or-blank columns for the staff UI
+plugin's **Consent** properties:
+
+| Staged column | Set to Yes when |
+| --- | --- |
+| `Email OK (Person Property)` | `Email Consent` is Confirmed |
+| `Text OK (Person Property)` | `WhatsApp Consent` is Confirmed |
+
+The custom fields keep the full answer (Confirmed, Declined or Unknown); the
+properties make the confirmed audience easy to filter. **Photo OK** is never
+set by an import: staff set it by hand on a person's record once permission is
+given. The properties exist once the staff UI plugin has been switched on.
+
+To rehearse the whole path with made-up contacts, see
+[STAGING.md](STAGING.md).
+
 ## Import gate
 
 Before uploading the staged file at `/admin/import/csv`:
@@ -73,6 +89,9 @@ Before uploading the staged file at `/admin/import/csv`:
 2. Reconcile input, duplicate, staged, and held counts.
 3. Back up the target database.
 4. Test with sanitized records first.
-5. Confirm all custom columns auto-map.
-6. Import only once into a clean target. The native importer creates new people
+5. Confirm all custom columns and the Email OK and Text OK properties
+   auto-map.
+6. Press **Review Import** and check that the people, families and skipped
+   counts match the staged file. Nothing is saved until **Import Data**.
+7. Import only once into a clean target. The native importer creates new people
    and does not deduplicate against records already in ChurchCRM.

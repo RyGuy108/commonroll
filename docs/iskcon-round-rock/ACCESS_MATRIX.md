@@ -28,6 +28,12 @@ mode was removed in 7.8.5.
 
 The machine-readable mapping is in `config/iskcon/access-profiles.json`.
 
+The temple uses two kinds of staff account: **admin** (the System
+administrator profile) and **volunteer** (any coordinator profile). With the
+ISKCON staff UI plugin on, volunteers do not see ChurchCRM's project links or
+release notices, and admin pages, contact import included, are closed to them.
+Creating, changing and removing accounts is in [ACCOUNTS.md](ACCOUNTS.md).
+
 ## Nomination workflow
 
 1. A temple leader nominates the person and requested profile.

@@ -22,6 +22,9 @@ const ISKCON_IMPORT_HEADERS = [
     'Contact Source (Person Custom)',
     'Email Consent (Person Custom)',
     'WhatsApp Consent (Person Custom)',
+    // Yes/blank flags the staff UI plugin's Consent properties read; the custom fields above keep the full answer.
+    'Email OK (Person Property)',
+    'Text OK (Person Property)',
 ];
 
 const ISKCON_REVIEW_HEADERS = [
@@ -566,6 +569,8 @@ function iskconStageContacts(array $inputs): array
                 'Contact Source (Person Custom)' => mb_substr($sources, 0, 100),
                 'Email Consent (Person Custom)' => ucfirst($contact['emailConsent']),
                 'WhatsApp Consent (Person Custom)' => ucfirst($contact['whatsappConsent']),
+                'Email OK (Person Property)' => $contact['emailConsent'] === 'confirmed' ? 'Yes' : '',
+                'Text OK (Person Property)' => $contact['whatsappConsent'] === 'confirmed' ? 'Yes' : '',
             ];
         }
     }

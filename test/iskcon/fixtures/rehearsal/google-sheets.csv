@@ -1,0 +1,19 @@
+First Name,Last Name,Email,Mobile Phone,Email Consent,WhatsApp Consent,City,State
+Asha,Sample,asha.sample@example.com,(512) 555-0110,Yes,Yes,Round Rock,TX
+Bala,Example,bala.example@example.com,(512) 555-0111,Yes,No,Round Rock,TX
+Chandra,Testcase,chandra.testcase@example.com,(512) 555-0112,No,,Round Rock,TX
+Devi,Demo,devi.demo@example.com,(512) 555-0113,,Yes,Round Rock,TX
+Eshan,Placeholder,eshan.placeholder@example.com,(512) 555-0114,Yes,Yes,Round Rock,TX
+Gita,Fixture,gita.fixture@example.com,(512) 555-0115,Yes,No,Round Rock,TX
+Hari,Mockrow,hari.mockrow@example.com,(512) 555-0116,No,,Round Rock,TX
+Indira,Dummy,indira.dummy@example.com,(512) 555-0117,,Yes,Round Rock,TX
+Jaya,Specimen,jaya.specimen@example.com,(512) 555-0118,Yes,Yes,Round Rock,TX
+Kavi,Rehearsal,kavi.rehearsal@example.com,(512) 555-0119,Yes,No,Round Rock,TX
+Lila,Trial,lila.trial@example.com,(512) 555-0120,No,,Round Rock,TX
+Madhav,Sample,madhav.sample@example.com,(512) 555-0121,,Yes,Round Rock,TX
+Nila,Example,nila.example@example.com,(512) 555-0122,Yes,Yes,Round Rock,TX
+Om,Testcase,om.testcase@example.com,(512) 555-0123,Yes,No,Round Rock,TX
+Priya,Demo,priya.demo@example.com,(512) 555-0124,No,,Round Rock,TX
+Ravi,Placeholder,ravi.placeholder@example.com,(512) 555-0125,,Yes,Round Rock,TX
+Nobody,Reachable,,,,,Austin,TX
+Onlyfirst,,onlyfirst@example.com,,Yes,,Austin,TX

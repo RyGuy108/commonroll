@@ -60,6 +60,8 @@ const checks = {
     'locale script tests': [node, ['--test', ...localeTests]],
     'locale files in sync': [node, [path.join(root, 'locale', 'scripts', 'locale-apply.js'), '--check']],
     'tooling script tests': [node, ['--test', ...scriptTests]],
+    'iskcon contact staging': ['php', [path.join(root, 'test', 'iskcon', 'contact-stage-test.php')]],
+    'iskcon import rehearsal': ['php', [path.join(root, 'test', 'iskcon', 'contact-rehearsal-test.php')]],
 };
 
 function run(name, [command, args]) {

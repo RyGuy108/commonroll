@@ -46,6 +46,8 @@ $assertions = [
     'Contact Source (Person Custom)' => 'Google Sheets; Email List; WhatsApp',
     'Email Consent (Person Custom)' => 'Confirmed',
     'WhatsApp Consent (Person Custom)' => 'Confirmed',
+    'Email OK (Person Property)' => 'Yes',
+    'Text OK (Person Property)' => 'Yes',
 ];
 foreach ($assertions as $field => $expected) {
     if ($radha[$field] !== $expected) {
@@ -64,6 +66,15 @@ foreach ($result['review'] as $row) {
 if ($miraReview === null || $miraReview['Status'] !== 'review' || !str_contains($miraReview['Issues'], 'whatsapp_consent_unknown')) {
     fwrite(STDERR, "WhatsApp consent review was not retained for Mira Shah.\n");
     exit(1);
+}
+
+foreach ($result['staged'] as $row) {
+    $emailOk = $row['Email Consent (Person Custom)'] === 'Confirmed' ? 'Yes' : '';
+    $textOk = $row['WhatsApp Consent (Person Custom)'] === 'Confirmed' ? 'Yes' : '';
+    if ($row['Email OK (Person Property)'] !== $emailOk || $row['Text OK (Person Property)'] !== $textOk) {
+        fwrite(STDERR, "Email OK or Text OK does not follow confirmed consent for {$row['Email']}.\n");
+        exit(1);
+    }
 }
 
 echo "ISKCON contact staging tests passed.\n";
