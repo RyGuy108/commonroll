@@ -108,16 +108,18 @@ const EXPECTED_TRIGGER_ATTRIBUTES = {
  * @param {JQuery} $root      Element containing exactly one `.dropdown` action menu.
  * @param {string[]} itemTexts Expected `.dropdown-item` texts, in order.
  * @param {number} dividers    Expected number of `.dropdown-divider` elements.
+ * @param {string} label      Expected accessible name of the trigger (aria-label).
  */
-function assertMenuShape($root, itemTexts, dividers) {
+function assertMenuShape($root, itemTexts, dividers, label = "Actions") {
     expect($root.find(".dropdown").length, "one dropdown wrapper").to.equal(1);
 
     const $trigger = $root.find("button[data-bs-toggle='dropdown']");
     expect($trigger.length, "one dropdown trigger").to.equal(1);
     // Exact set — a stray attribute is a regression just as much as a missing one.
-    expect(attributeMap($trigger), "trigger attributes").to.deep.equal(
-        EXPECTED_TRIGGER_ATTRIBUTES,
-    );
+    expect(attributeMap($trigger), "trigger attributes").to.deep.equal({
+        ...EXPECTED_TRIGGER_ATTRIBUTES,
+        "aria-label": label,
+    });
     expect($trigger.find("i.fa-solid.fa-ellipsis-vertical").length, "ellipsis icon").to.equal(1);
 
     const $menu = $root.find(".dropdown-menu");
@@ -294,7 +296,7 @@ describe("Row action menus — markup and attribute escaping (#9820)", () => {
 
         it("event menu: documented shape and a title that round-trips", () => {
             withRenderedMenu("renderEventActionMenu", [7, HOSTILE, {}], ($root) => {
-                assertMenuShape($root, EVENT_ITEMS, 2);
+                assertMenuShape($root, EVENT_ITEMS, 2, `Actions: ${HOSTILE}`);
 
                 const $delete = $root.find("button.delete-event");
                 expect($delete.length, "one delete button").to.equal(1);
@@ -307,7 +309,12 @@ describe("Row action menus — markup and attribute escaping (#9820)", () => {
 
         it("event menu: inactive flips Deactivate to Activate", () => {
             withRenderedMenu("renderEventActionMenu", [7, HOSTILE, { inactive: true }], ($root) => {
-                assertMenuShape($root, ["View", "Edit", "Check-in", "Activate", "Delete"], 2);
+                assertMenuShape(
+                    $root,
+                    ["View", "Edit", "Check-in", "Activate", "Delete"],
+                    2,
+                    `Actions: ${HOSTILE}`,
+                );
                 expect($root.find("button.activate-event").length, "activate button").to.equal(1);
                 expect($root.find("button.deactivate-event").length, "no deactivate button").to.equal(0);
             });
@@ -385,7 +392,12 @@ describe("Row action menus — markup and attribute escaping (#9820)", () => {
                     expect($delete.attr("data-event_title"), "data-event_title round trip").to.equal(
                         EVENT_TITLE,
                     );
-                    assertMenuShape($delete.closest(".dropdown").parent(), EVENT_ITEMS, 2);
+                    assertMenuShape(
+                        $delete.closest(".dropdown").parent(),
+                        EVENT_ITEMS,
+                        2,
+                        `Actions: ${EVENT_TITLE}`,
+                    );
                 });
         });
     });
