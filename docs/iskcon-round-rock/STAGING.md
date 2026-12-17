@@ -6,17 +6,27 @@ staging is the DDEV environment on the administrator's computer.
 
 ## Set it up (DDEV)
 
+One-time installs on a Mac (Homebrew):
+
 ```bash
-colima start
-ddev start
-ddev setup-churchcrm      # fresh database with demonstration data
-ddev configure-iskcon     # temple identity and contact custom fields
+brew install colima docker ddev/ddev/ddev
+mkcert -install
+```
+
+Then, from the repository folder:
+
+```bash
+colima start --cpu 4 --memory 6 --disk 60
+ddev start                # first start installs PHP packages and loads the demo database
+ddev setup-churchcrm      # installs Node packages and builds the page styles and scripts
+ddev configure-iskcon     # temple details, contact fields, and turns on the staff UI
 ddev launch
 ```
 
-Then, as the demo admin:
+Then sign in as `admin` / `changeme` (the demo admin):
 
-1. Open the plugins page (`/plugins/management`) and turn on **ISKCON staff UI**.
+1. Open the plugins page (`/plugins/management`) and check that **ISKCON staff
+   UI** shows as on. `ddev configure-iskcon` turned it on, so don't toggle it.
 2. Create one admin and one volunteer test account with made-up names
    ([ACCOUNTS.md](ACCOUNTS.md)).
 

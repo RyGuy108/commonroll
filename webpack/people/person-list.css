@@ -29,6 +29,8 @@
   }
 }
 
-.card-header:has(+ #people-filters:not(.show)) {
-  border-bottom: 0;
+@media (max-width: 991.98px) {
+  .card-header:has(+ #people-filters:not(.show)) {
+    border-bottom: 0;
+  }
 }
