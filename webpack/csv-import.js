@@ -271,15 +271,18 @@ function showMappingStep(token, headers, mappings, fields, sample) {
     grouped[groupIndex.get(f.group)].items.push(f);
   });
 
-  headers.forEach((header) => {
+  headers.forEach((header, index) => {
     const mapped = mappings[header] || null;
+    const columnId = `mapping-column-${index}`;
     const sampleValue = sample ? (sample[header] ?? "") : "";
     const rowClass = mapped ? "bg-success-lt" : "bg-warning-lt";
     const badge = mapped
       ? `<span class="badge bg-success-lt text-success"><i class="fa-solid fa-check me-1"></i>${i18next.t("Auto-mapped")}</span>`
-      : `<span class="badge bg-warning-lt text-warning"><i class="fa-solid fa-triangle-exclamation me-1"></i>${i18next.t("Unmapped")}</span>`;
+      : `<span class="badge bg-warning text-dark"><i class="fa-solid fa-triangle-exclamation me-1"></i>${i18next.t("Unmapped")}</span>`;
 
-    const $select = $('<select class="form-control form-control-sm mapping-select">').attr("data-header", header);
+    const $select = $('<select class="form-control form-control-sm mapping-select">')
+      .attr("data-header", header)
+      .attr("aria-labelledby", `mapping-field-heading ${columnId}`);
     $select.append(
       $("<option>")
         .val("")
@@ -299,7 +302,7 @@ function showMappingStep(token, headers, mappings, fields, sample) {
     });
 
     const $row = $(`<tr class="${rowClass}">`);
-    $("<td>").append($("<code>").text(header)).appendTo($row);
+    $("<td>").append($("<code>").attr("id", columnId).text(header)).appendTo($row);
     $("<td>").append($("<small>").text(sampleValue)).appendTo($row);
     $("<td>").html(badge).appendTo($row);
     $("<td>").append($select).appendTo($row);

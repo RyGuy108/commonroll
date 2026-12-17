@@ -161,7 +161,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                         <th><?= gettext('CSV Column') ?></th>
                         <th><?= gettext('Sample Data') ?></th>
                         <th><?= gettext('Status') ?></th>
-                        <th><?= gettext('Map to Field') ?></th>
+                        <th id="mapping-field-heading"><?= gettext('Map to Field') ?></th>
                     </tr>
                 </thead>
                 <tbody id="mapping-tbody"></tbody>
