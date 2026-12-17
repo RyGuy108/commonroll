@@ -19,9 +19,11 @@ name: "Dependabot: PR fact-check"
 # or executes the PR head. It checks out the base branch for the script and
 # reads the PR via the API.
 
+# Run by hand only. The pull_request_target trigger failed at startup on every
+# run in this fork (Dependabot PRs and our own PRs alike) and never posted a
+# comment, while emailing a failure for each PR push. Version updates are
+# paused here, so dispatch this with a PR number when a Dependabot PR needs it.
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
       pr:
@@ -33,12 +35,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: dependabot-review-${{ github.event.pull_request.number || inputs.pr }}
+  group: dependabot-review-${{ inputs.pr }}
   cancel-in-progress: true
 
 jobs:
   fact-check:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -57,5 +58,5 @@ jobs:
       - name: Post the Dependabot fact-check comment
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+          PR_NUMBER: ${{ inputs.pr }}
         run: node scripts/maintainer/dependabot-review.js
