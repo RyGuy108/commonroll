@@ -6,6 +6,17 @@ const PLUGIN_ID = "iskcon-staff-ui";
 const AXE = { axeCorePath: "node_modules/axe-core/axe.min.js" };
 const WCAG_AA = { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] } };
 const CONSENT = ["Email OK", "Text OK", "Photo OK"];
+const WIDTHS = [1440, 768, 390];
+
+// Check one card at every target width, then return to the desktop width.
+const checkCardAtWidths = (context) => {
+    cy.injectAxe(AXE);
+    WIDTHS.forEach((width) => {
+        cy.viewport(width, 900);
+        checkA11yNamed(context, width);
+    });
+    cy.viewport(1440, 900);
+};
 
 const setPluginActive = (active) =>
     cy.makePrivateAdminAPICall("POST", `/plugins/api/plugins/${PLUGIN_ID}/${active ? "enable" : "disable"}`, null, [200, 400]);
@@ -85,9 +96,13 @@ describe("ISKCON staff UI: contact import", () => {
             );
         });
 
+        checkCardAtWidths("#mapping-card");
+
         cy.get("#review-import").click();
         cy.get("#review-card").should("be.visible");
         cy.get("#mapping-card").should("not.be.visible");
+        // Focus moves to the review card's title, not back to the page body.
+        cy.focused().should("contain.text", "Review Import");
         cy.get("#review-people").should("have.text", "3");
         cy.get("#review-families").should("have.text", "2");
         cy.get("#review-skipped").should("have.text", "1");
@@ -100,11 +115,11 @@ describe("ISKCON staff UI: contact import", () => {
             expect(persons, "no ConsentTest person before Import Data").to.be.undefined;
         });
 
-        cy.injectAxe(AXE);
-        checkA11yNamed("#review-card", 1440);
+        checkCardAtWidths("#review-card");
 
         cy.get("#back-to-mapping").click();
         cy.get("#mapping-card").should("be.visible");
+        cy.focused().should("contain.text", "Map Columns");
         cy.get("#review-card").should("not.be.visible");
         cy.get("#review-import").click();
         cy.get("#review-card").should("be.visible");

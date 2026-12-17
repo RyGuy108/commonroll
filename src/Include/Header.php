@@ -514,7 +514,9 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
         <!-- User -->
         <?php
         $currentUserName = $currentUser->getName();
-        $userRole        = $currentUser->isAdmin() ? gettext('Administrator') : gettext('Staff');
+        $userRole        = $currentUser->isAdmin()
+            ? gettext('Administrator')
+            : (PluginManager::isPluginActive('iskcon-staff-ui') ? gettext('Staff') : gettext('Member'));
 
         // Generate server-side SVG placeholder (data URI) so the avatar shows
         // immediately on page load while the client-side avatar loader runs.

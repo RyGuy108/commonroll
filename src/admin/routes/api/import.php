@@ -630,9 +630,10 @@ $app->group('/api/import', function (RouteCollectorProxy $group): void {
             $csv = Reader::from($tmpPath, 'r');
             $csv->setHeaderOffset(0);
             foreach ($csv->getRecords() as $row) {
-                $first = $valueOf($row, 'FirstName');
-                $last = $valueOf($row, 'LastName');
-                if ($first === '' || $last === '') {
+                // Same test as the import itself, so the review count matches what gets saved.
+                $first = InputUtils::sanitizeText($valueOf($row, 'FirstName'));
+                $last = InputUtils::sanitizeText($valueOf($row, 'LastName'));
+                if (empty($first) || empty($last)) {
                     $skipped++;
                     continue;
                 }

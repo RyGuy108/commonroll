@@ -150,7 +150,7 @@ $taxEmailError = filter_input(INPUT_GET, 'TaxEmailError', FILTER_DEFAULT);
         <div class="d-flex gap-3">
             <div class="position-relative profile-photo-thumb flex-shrink-0">
                 <a href="#" id="uploadImageTrigger" class="d-block h-100" title="<?= $canEditRecords ? gettext("Click to upload photo") : gettext("View Photo") ?>">
-                    <img alt="" data-image-entity-type="family" data-image-entity-id="<?= $family->getId() ?>" alt="" class="photo-profile rounded">
+                    <img alt="" data-image-entity-type="family" data-image-entity-id="<?= $family->getId() ?>" class="photo-profile rounded">
                 </a>
                 <button type="button"
                         class="photo-view-overlay btn btn-sm position-absolute bottom-0 end-0 m-1 d-none"

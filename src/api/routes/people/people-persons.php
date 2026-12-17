@@ -99,9 +99,13 @@ $app->group('/persons', function (RouteCollectorProxy $group): void {
      */
     // search person by Name
     $group->get('/search/{query}', function (Request $request, Response $response, array $args): Response {
-        $query = $args['query'];
+        // Collapse runs of spaces so "Jane  Doe" still matches the full name.
+        $query = trim((string) preg_replace('/\s+/u', ' ', (string) $args['query']));
+        if ($query === '') {
+            return SlimUtils::renderJSON($response, []);
+        }
 
-        $searchLikeString = '%' . trim($query) . '%';
+        $searchLikeString = '%' . $query . '%';
         $people = PersonQuery::create()->
         filterByFirstName($searchLikeString, Criteria::LIKE)->
         _or()->filterByMiddleName($searchLikeString, Criteria::LIKE)->

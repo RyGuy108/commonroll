@@ -33,15 +33,19 @@ $_eventRowId = (int) $event['id'];
     <span class="badge bg-azure-lt"><?= InputUtils::escapeHTML($event['type_name']) ?></span>
   </td>
   <td class="text-center">
+    <?php if ($canEditEvents): ?>
     <a href="<?= $sRootPath ?>/event/checkin/<?= $_eventRowId ?>" class="btn btn-sm btn-ghost-secondary" title="<?= gettext('Manage Check-ins') ?>">
       <i class="fa-solid fa-clipboard-check me-1" aria-hidden="true"></i>
       <span class="visually-hidden"><?= gettext('Manage Check-ins') ?></span>
+    <?php endif; ?>
       <?php if ($event['attendee_count'] > 0): ?>
         <span class="badge bg-primary text-white"><?= $event['attendee_count'] ?></span>
       <?php else: ?>
         <span class="text-body-secondary">0</span>
       <?php endif; ?>
+    <?php if ($canEditEvents): ?>
     </a>
+    <?php endif; ?>
   </td>
   <td>
     <?php if (empty($event['counts'])): ?>

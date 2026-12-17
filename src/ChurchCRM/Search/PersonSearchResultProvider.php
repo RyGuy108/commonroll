@@ -32,7 +32,12 @@ class PersonSearchResultProvider extends BaseSearchResultProvider
         $id = 0;
 
         try {
-            $searchLikeString = '%' . trim($SearchQuery) . '%';
+            // Collapse runs of spaces so "Jane  Doe" still matches the full name.
+            $SearchQuery = trim((string) preg_replace('/\s+/u', ' ', $SearchQuery));
+            if ($SearchQuery === '') {
+                return $searchResults;
+            }
+            $searchLikeString = '%' . $SearchQuery . '%';
             $people = PersonQuery::create()->
                 filterByFirstName($searchLikeString, Criteria::LIKE)->
                 _or()->filterByMiddleName($searchLikeString, Criteria::LIKE)->

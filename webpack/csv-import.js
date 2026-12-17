@@ -5,6 +5,15 @@
 import Uppy from "@uppy/core";
 import XHRUpload from "@uppy/xhr-upload";
 
+// Each step hides the card that holds the pressed button, so move keyboard and screen-reader
+// focus to the next card's title instead of letting it fall back to the page body.
+function focusCardTitle(cardSelector) {
+  const title = document.querySelector(`${cardSelector} .card-title`);
+  if (!title) return;
+  title.setAttribute("tabindex", "-1");
+  title.focus();
+}
+
 $(document).ready(() => {
   const $dropzone = $("#dropzone");
   const $fileInput = $("#csvFile");
@@ -150,6 +159,7 @@ $(document).ready(() => {
   $("#back-to-mapping").on("click", () => {
     $("#review-card").addClass("d-none");
     $("#mapping-card").removeClass("d-none");
+    focusCardTitle("#mapping-card");
   });
 
   // --- Execute import ---
@@ -179,6 +189,7 @@ $(document).ready(() => {
         $("#summary-families").text(data.families);
         $("#summary-skipped").text(data.skipped ?? 0);
         $("#summary-card").removeClass("d-none");
+        focusCardTitle("#summary-card");
       })
       .fail((xhr) => {
         const msg = xhr.responseJSON?.message || i18next.t("Import failed. Please try again.");
@@ -196,6 +207,7 @@ $(document).ready(() => {
     $("#mapping-card, #review-card, #summary-card").addClass("d-none");
     $("#upload-card").removeClass("d-none");
     setStatus("idle");
+    focusCardTitle("#upload-card");
   }
   $("#restart-import").on("click", resetImport);
   $("#restart-import-summary").on("click", resetImport);
@@ -235,12 +247,14 @@ function showReviewStep(data) {
 
   $("#mapping-card").addClass("d-none");
   $("#review-card").removeClass("d-none");
+  focusCardTitle("#review-card");
 }
 
 // --- Mapping step ---
 function showMappingStep(token, headers, mappings, fields, sample) {
   $("#upload-card").addClass("d-none");
   $("#mapping-card").removeClass("d-none");
+  focusCardTitle("#mapping-card");
 
   const $tbody = $("#mapping-tbody").empty();
 
