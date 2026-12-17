@@ -75,9 +75,12 @@ class NotificationService
      */
     public static function loadSessionNotifications(bool $includeRemote = false): void
     {
-        self::loadUpgradeNotification();
         self::loadDatabaseSupportNotification();
+        // $includeRemote is false while a new install is in setup mode. The
+        // upgrade notice and remote announcements both presume an install in
+        // daily use, so they wait until church setup is saved.
         if ($includeRemote) {
+            self::loadUpgradeNotification();
             self::loadRemoteNotifications();
         }
     }
