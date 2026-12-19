@@ -670,3 +670,16 @@ Cypress.Commands.add('setupLocaleAdminSession', (localeValue) => {
     });
 });
 
+
+/**
+ * Open the People list filters, which stay folded until someone opens them
+ * (or the address sets a filter).
+ */
+Cypress.Commands.add('openPeopleFilters', () => {
+    cy.get('#people-filters').then(($filters) => {
+        if (!$filters.hasClass('show')) {
+            cy.get('.people-filter-toggle').click();
+        }
+    });
+    cy.get('#people-filters').should('have.class', 'show').and('be.visible');
+});
