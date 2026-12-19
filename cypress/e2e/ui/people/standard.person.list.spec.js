@@ -39,8 +39,17 @@ describe("Standard People", () => {
         cy.get("#members tbody").contains("Emma").should("exist");
     });
 
+    it("folds the filters until someone opens them", () => {
+        cy.visit("people/list");
+        cy.get("#members tbody tr", { timeout: 10000 }).should("have.length.greaterThan", 0);
+        cy.get("#people-filters").should("not.have.class", "show");
+        cy.get(".people-filter-toggle").should("have.attr", "aria-expanded", "false").click();
+        cy.get("#people-filters").should("have.class", "show");
+    });
+
     it("Listing all persons with gender url filter", () => {
         cy.visit("people/list?Gender=0");
+        cy.get("#people-filters").should("have.class", "show");
 
         // Wait for DataTable to initialize
         cy.get("#members tbody tr", { timeout: 10000 }).should("have.length.greaterThan", 0);
@@ -64,6 +73,7 @@ describe("Standard People", () => {
         // Wait for DataTable and TomSelect to initialize
         cy.get("#members tbody tr", { timeout: 10000 }).should("have.length.greaterThan", 0);
         cy.get(".filter-Gender").siblings(".ts-wrapper").should("exist");
+        cy.openPeopleFilters();
 
         // Apply gender filter using TomSelect
         cy.get(".filter-Gender").siblings(".ts-wrapper").find(".ts-control").click();

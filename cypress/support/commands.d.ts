@@ -447,6 +447,9 @@ declare namespace Cypress {
      */
     tomSelectByText(selector: string, text: string): Chainable<void>;
 
+    /** Open the People list filters, which stay folded until opened or set by the address. */
+    openPeopleFilters(): Chainable<void>;
+
     /**
      * Select an option in a TomSelect dropdown by value (programmatically).
      * An empty string clears the selection.

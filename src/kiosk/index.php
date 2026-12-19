@@ -25,6 +25,7 @@ $requestPath = (string) parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
 $isAdminRoute = str_starts_with($requestPath, $basePath . '/admin') || str_starts_with($requestPath, $basePath . '/api');
 
 // For device routes, handle kiosk device initialization
+$Kiosk = null;
 if (!$isAdminRoute) {
     $windowOpen = new \DateTimeImmutable(SystemConfig::getValue('sKioskVisibilityTimestamp')) > new \DateTimeImmutable();
 

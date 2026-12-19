@@ -28,6 +28,7 @@ use ChurchCRM\model\ChurchCRM\VolunteerMinistryQuery;
 use ChurchCRM\model\ChurchCRM\VolunteerOccurrenceQuery;
 use ChurchCRM\model\ChurchCRM\VolunteerScheduleQuery;
 use ChurchCRM\view\PageHeader;
+use ChurchCRM\Utils\PhoneUtils;
 use Propel\Runtime\ActiveQuery\Criteria;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -244,11 +245,11 @@ $app->get('/view/{personID:[0-9]+}', function (Request $request, Response $respo
     $plaintextMailingAddress = $person->getAddress();
     $formattedMailingAddress = $person->getAddress();
 
-    $sHomePhone           = $personData['per_HomePhone'] ?? '';
+    $sHomePhone           = PhoneUtils::display($personData['per_HomePhone'] ?? '');
     $sHomePhoneUnformatted = $personData['per_HomePhone'] ?? '';
-    $sWorkPhone           = $personData['per_WorkPhone'] ?? '';
+    $sWorkPhone           = PhoneUtils::display($personData['per_WorkPhone'] ?? '');
     $sWorkPhoneUnformatted = $personData['per_WorkPhone'] ?? '';
-    $sCellPhone           = $personData['per_CellPhone'] ?? '';
+    $sCellPhone           = PhoneUtils::display($personData['per_CellPhone'] ?? '');
     $sCellPhoneUnformatted = $personData['per_CellPhone'] ?? '';
     $sEmail               = $personData['per_Email'] ?? '';
     $sUnformattedEmail    = $personData['per_Email'] ?? '';

@@ -445,7 +445,6 @@ $sManagedTitle = $bIsMinistryPool
     window.CRM.currentGroupName  = <?= InputUtils::jsonEncodeForScript($thisGroup->getName()) ?>;
     window.CRM.groupIsActive     = <?= $thisGroup->isActive() ? 'true' : 'false' ?>;
     window.CRM.groupEmailExport  = <?= $thisGroup->isIncludeInEmailExport() ? 'true' : 'false' ?>;
-    window.CRM.groupPhoneNumbers = <?= InputUtils::jsonEncodeForScript($sPhoneLink) ?>;
     window.CRM.groupLockedRoleId = <?= InputUtils::jsonEncodeForScript($aTeacherLink['teacherRoleId'] ?? null) ?>;
 </script>
 <script src="<?= SystemURLs::assetVersioned('/skin/v2/groups-group-view.min.js') ?>"></script>

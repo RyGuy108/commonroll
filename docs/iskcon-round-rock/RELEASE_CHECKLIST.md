@@ -38,8 +38,11 @@ release. Tick items in the pull request or the private record, not here.
       demonstration data or test accounts.
 - [ ] The staff UI plugin is on in production.
 - [ ] The stock "Church Service" event type is renamed (for example to Sunday
-  Feast) at `/event/types`, and the "Bible Study" group type is renamed (for
-  example to Study Group) at `/admin/system/options?mode=grptypes`.
+      Feast) at `/event/types`, and the "Bible Study" group type is renamed
+      (for example to Study Group) at `/admin/system/options?mode=grptypes`.
+- [ ] The temple's own logo is uploaded on Church Information
+      (`/admin/system/church-info`) as a PNG or JPG, up to 1200 × 400 px. Until
+      then the header and sign-in pages show the plugin's lotus mark.
 - [ ] Staff accounts are created and two-factor sign-in is on for each.
 - [ ] A full backup is made right before the real contact import.
 - [ ] The real contact import follows [CONTACT_IMPORT.md](CONTACT_IMPORT.md),

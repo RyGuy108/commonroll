@@ -675,7 +675,7 @@ require_once __DIR__ . '/Include/Header.php';
                 </div>
             </div>
             <?php if (!SystemConfig::getBooleanValue('bHideLatLon')) { /* Lat/Lon can be hidden - General Settings */
-                if (!$bHaveXML) { // No point entering if values will just be overwritten
+                if (!($bHaveXML ?? false)) { // No point entering if values will just be overwritten
                     ?>
                     <div class="row">
                         <div class="mb-3 col-12 col-sm-6 col-md-3">
@@ -869,7 +869,7 @@ require_once __DIR__ . '/Include/Header.php';
                                 </div>
                                 <?php } ?>
                                 <div class="table-responsive">
-                                    <table class="table table-hover">
+                                    <table class="table table-hover table-stack-md-down">
                                         <thead>
                                             <tr class="text-center">
                                                 <th><?= gettext('First') ?></th>

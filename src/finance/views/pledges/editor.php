@@ -196,7 +196,7 @@ $familySearchHint = SystemConfig::getBooleanValue('bUseDonationEnvelopes')
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
-                <table class="table table-vcenter mb-0 pledge-fund-table" id="fundTable">
+                <table class="table table-vcenter mb-0 pledge-fund-table table-stack-xs-down" id="fundTable">
                     <thead>
                         <tr>
                             <th><?= gettext('Fund') ?> <span class="text-danger">*</span></th>
