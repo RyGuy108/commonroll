@@ -10,6 +10,7 @@ use ChurchCRM\model\ChurchCRM\PersonCustomMasterQuery;
 use ChurchCRM\model\ChurchCRM\PropertyQuery;
 use ChurchCRM\Service\CustomFieldService;
 use ChurchCRM\Service\GradeService;
+use ChurchCRM\Service\PersonListPreloader;
 use ChurchCRM\Utils\InputUtils;
 use ChurchCRM\view\PersonDeleteGuard;
 
@@ -345,7 +346,15 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
             </thead>
             <tbody>
             <!--Populate the table with person details -->
-            <?php foreach ($members as $person) {
+            <?php
+            // Load properties, groups, custom fields and photos for every row in a few
+            // queries up front, instead of several queries and file checks per person.
+            $members = $members->find();
+            $listData = new PersonListPreloader(
+                array_map(fn ($p): int => (int) $p->getId(), iterator_to_array($members)),
+                $allPersonCustomFields
+            );
+            foreach ($members as $person) {
               /* @var $members ChurchCRM\people */
 
                 ?>
@@ -360,7 +369,8 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                     $CustomMapping,
                     $CustomList,
                     $option_name,
-                    $exportCustomFields
+                    $exportCustomFields,
+                    $listData
                 );
                 $customFilterNames   = $customFieldsResult['filterNames'];
                 $customExportValues  = $customFieldsResult['exportValues'];
@@ -396,6 +406,10 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                             } elseif ($column->displayFunction === 'getCustomFields') {
                                 // Use pre-fetched result from getCustomFieldsAll (no extra DB query)
                                 $columnData = $customFilterNames;
+                            } elseif ($column->displayFunction === 'getPropertiesString') {
+                                $columnData = $listData->properties((int) $person->getId());
+                            } elseif ($column->displayFunction === 'getGroups') {
+                                $columnData = $listData->groups((int) $person->getId());
                             } else {
                                 $columnData = [$person, $column->displayFunction]();
                             }
@@ -461,7 +475,7 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
                                 echo ' <i class="fa-solid fa-venus text-danger" title="' . gettext('Female') . '"></i>';
                             }
                             // Add photo icon if person has photo
-                            if ($column->displayFunction === 'getFullName' && $person->getPhoto()->hasUploadedPhoto()) {
+                            if ($column->displayFunction === 'getFullName' && $listData->hasUploadedPhoto((int) $person->getId())) {
                                 echo ' <button class="btn btn-sm btn-outline-secondary view-person-photo ms-1" data-person-id="' . $person->getId() . '" title="' . gettext('View Photo') . '">';
                                 echo '<i class="fa-solid fa-camera"></i>';
                                 echo '</button>';
