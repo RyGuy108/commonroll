@@ -50,7 +50,7 @@ Assert::false($member['Add people and families']['granted'], 'a portal principal
 Assert::same('Not granted to this account', $member['Add people and families']['reason']);
 Assert::same('Not granted to this account', $member['Manage Fundraisers']['reason']);
 Assert::same('Finance is turned off for this church', $member['Manage Donations and Finance']['reason']);
-Assert::same('Events are turned off for this church', $member['Add and edit events']['reason']);
+Assert::same('Events are turned off', $member['Add and edit events']['reason']);
 
 foreach ([$admin, $member] as $user) {
     foreach ($user as $label => $row) {
