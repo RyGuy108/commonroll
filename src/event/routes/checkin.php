@@ -46,10 +46,16 @@ $app->get('/checkin[/{eventId}]', function (Request $request, Response $response
     $event = null;
     $attendees = [];
     $eventInactive = false;
+    $eventStartsLater = null;
     if ($eventId > 0) {
         $event = EventQuery::create()->findOneById($eventId);
         if ($event !== null) {
             $eventInactive = (int) $event->getInActive() === 1;
+            // Check-ins are dated when they happen, so say so when the event is on a later day.
+            $eventStart = $event->getStart();
+            if ($eventStart !== null && $eventStart->format('Y-m-d') > date('Y-m-d')) {
+                $eventStartsLater = $eventStart->format(SystemConfig::getValue('sDateFormatLong'));
+            }
             $eventAttendees = EventAttendQuery::create()
                 ->filterByEventId($eventId)
                 ->find();
@@ -101,6 +107,7 @@ $app->get('/checkin[/{eventId}]', function (Request $request, Response $response
         'eventId'           => $eventId,
         'event'             => $event,
         'eventInactive'     => $eventInactive,
+        'eventStartsLater'  => $eventStartsLater,
         'eventTypeId'       => $eventTypeId,
         'eventTypes'        => $eventTypes,
         'activeEvents'      => $activeEvents,

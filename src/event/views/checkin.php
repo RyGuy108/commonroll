@@ -158,6 +158,12 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
     </div>
 </div>
 <?php else: ?>
+<?php if (!empty($eventStartsLater)): ?>
+<div class="alert alert-info mb-3" id="earlyCheckinNotice" role="status">
+    <i class="fa-solid fa-calendar-day me-2" aria-hidden="true"></i>
+    <?= InputUtils::escapeHTML(sprintf(gettext('This event is on %s. Anyone you check in now is recorded with today\'s date.'), $eventStartsLater)) ?>
+</div>
+<?php endif; ?>
 <!-- Walk-in / Visitor Check-In (API-driven, no page reload) -->
 <div class="card" id="walkinCheckinCard">
     <div class="card-status-top bg-primary"></div>

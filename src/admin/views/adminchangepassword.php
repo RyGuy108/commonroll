@@ -15,6 +15,11 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                 <i class="fa-solid fa-check-circle fa-3x text-success mb-3"></i>
                 <h3><?= gettext('Password Change Successful') ?></h3>
                 <p><?= gettext('Password successfully changed for') ?>: <?= InputUtils::escapeHTML($user->getFullName()) ?></p>
+                <p class="text-body-secondary" id="mustChangeResult">
+                    <?= !empty($bMustChangePassword)
+                        ? gettext('They will be asked to choose their own password when they next sign in.')
+                        : gettext('They can keep using this password.') ?>
+                </p>
                 <a href="<?= SystemURLs::getRootPath() ?>/admin/system/users" class="btn btn-primary mt-2">
                     <?= gettext('Back to Users') ?>
                 </a>
@@ -40,6 +45,10 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                         <label for="NewPassword2"><?= gettext('Confirm New Password') ?>:</label>
                         <input type="password" name="NewPassword2" id="NewPassword2" class="form-control" value="">
                         <span id="NewPasswordError" class="text-danger"><?= $sNewPasswordError ?? '' ?></span>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="MustChangePassword" id="MustChangePassword" value="1">
+                        <label class="form-check-label" for="MustChangePassword"><?= gettext('Ask them to choose their own password when they next sign in') ?></label>
                     </div>
                 </div>
                 <div class="card-footer">

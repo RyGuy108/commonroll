@@ -43,6 +43,7 @@ describe('Administrator diagnoses and manages another login', () => {
         cy.visit('/admin/system/users/25');
         cy.get('[data-cy="user-username"]').should('have.text', 'admin-detail-test');
         cy.then(() => { temporaryUserCreated = true; });
+        cy.contains('[data-cy="user-status"] dt', 'Last successful login').next('dd').should('have.text', 'Never');
         const ballotSetting = '/api/user/25/setting/notification.dismissed.d2fa1db07ef75272d4cdfba18d2';
         inOwnCookieJar(() => {
             cy.makePrivateAdminAPICall('POST', ballotSetting, { value: 'true' }, 200)
@@ -60,6 +61,14 @@ describe('Administrator diagnoses and manages another login', () => {
         cy.contains('Password Change Successful').should('be.visible');
         cy.visit('/admin/system/users/25');
         cy.contains('[data-cy="user-status"] dt', 'Password change required at next login').next('dd').should('have.text', 'No');
+        cy.get('[data-cy="user-admin-actions"] a[href$="/changePassword"]').click();
+        cy.get('#NewPassword1').type('Detail-Test-Password-838!');
+        cy.get('#NewPassword2').type('Detail-Test-Password-838!');
+        cy.get('#MustChangePassword').check();
+        cy.get('#NewPassword1').closest('form').submit();
+        cy.get('#mustChangeResult').should('contain', 'choose their own password');
+        cy.visit('/admin/system/users/25');
+        cy.contains('[data-cy="user-status"] dt', 'Password change required at next login').next('dd').should('have.text', 'Yes');
         cy.get('[data-cy="user-admin-actions"] .js-delete-user').click();
         cy.get('#delete-user-disable-sign-in').uncheck();
         cy.intercept('DELETE', '**/admin/api/user/25/').as('deleteUser');
