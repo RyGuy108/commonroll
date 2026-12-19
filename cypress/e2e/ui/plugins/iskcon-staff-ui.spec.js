@@ -39,6 +39,22 @@ describe("ISKCON staff UI plugin", () => {
         cy.get('#sidebar-menu a[href$="/kiosk/admin"]').should("exist");
     });
 
+    it("hides sidebar counters that read zero", () => {
+        cy.get("#sidebar-menu .menu-counter").each(($counter) => {
+            if ($counter.text().trim() === "0") {
+                expect($counter.css("display"), $counter.attr("id")).to.eq("none");
+            }
+        });
+    });
+
+    it("fits the phone header on one row", () => {
+        cy.viewport(390, 844);
+        cy.visit("/groups/dashboard");
+        cy.get("#topbarLanguage").should("not.be.visible");
+        cy.get("#topbarSupport").should("not.be.visible");
+        cy.get("#topbar").invoke("outerHeight").should("be.lessThan", 72);
+    });
+
     it("replaces the floating add buttons with header and menu actions", () => {
         cy.get("#fab-container").should("not.be.visible");
         cy.get('#sidebar-menu a[href$="/PersonEditor.php"]').should("exist");

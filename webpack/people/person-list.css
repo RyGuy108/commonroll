@@ -8,13 +8,7 @@
   width: auto;
 }
 
-/* Below lg the filters fold behind the Filters button; from lg up they are always shown. */
-@media (min-width: 992px) {
-  #people-filters.collapse:not(.show) {
-    display: block;
-  }
-}
-
+/* The filters fold behind the Filters button at every width, so the list comes first. */
 .people-filter-toggle .people-filter-chevron {
   transition: transform 0.15s ease;
 }
@@ -29,8 +23,6 @@
   }
 }
 
-@media (max-width: 991.98px) {
-  .card-header:has(+ #people-filters:not(.show)) {
-    border-bottom: 0;
-  }
+.card-header:has(+ #people-filters:not(.show)) {
+  border-bottom: 0;
 }

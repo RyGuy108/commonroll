@@ -70,16 +70,15 @@ function getGravatarDefaultImage(): string {
 }
 
 /**
- * Generate a random HSL color with good saturation and brightness
- * for visible initials/text. Generates truly random colors.
+ * Muted initials backgrounds, each dark enough for white initials (WCAG AA).
+ * Header.php keeps the same list for the signed-in user's avatar.
  */
-function generateRandomAvatarColor(): string {
-  // Random hue between 0-360
-  const hue = Math.floor(Math.random() * 360);
-  // Fixed saturation and lightness for consistent visibility
-  const saturation = 65;
-  const lightness = 45;
-  return `hsl(${hue}, ${saturation}%, ${lightness}%)`;
+const AVATAR_COLORS = ["#742936", "#8a5a1f", "#2f6b55", "#3d5a80", "#6b4c7a", "#7a4a3a", "#4a6670", "#5b6b2f"];
+
+/** The same person or family gets the same colour on every page and every load. */
+function avatarColorFor(config: AvatarConfig): string {
+  const offset = config.entityType === "family" ? 3 : 0;
+  return AVATAR_COLORS[(config.entityId + offset) % AVATAR_COLORS.length];
 }
 
 class AvatarLoader {
@@ -272,11 +271,11 @@ class AvatarLoader {
       } else if (isGravatarEnabled() && avatarInfo.email) {
         // Try Gravatar with initials fallback - hide view button (no uploaded photo)
         this.updateViewPhotoButton(img, false);
-        this.loadWithGravatar(img, avatarInfo, size);
+        this.loadWithGravatar(img, config, avatarInfo, size);
       } else {
         // Just use initials - hide view button
         this.updateViewPhotoButton(img, false);
-        this.loadInitials(img, avatarInfo, size);
+        this.loadInitials(img, config, avatarInfo, size);
       }
     } catch (error) {
       console.error("Failed to load avatar:", error);
@@ -336,7 +335,7 @@ class AvatarLoader {
     img.onerror = () => {
       // Photo failed to load, fall back to initials
       console.warn(`Uploaded photo failed to load from ${photoUrl}, falling back to initials`);
-      this.loadInitials(img, avatarInfo, this.getAvatarSize(img));
+      this.loadInitials(img, config, avatarInfo, this.getAvatarSize(img));
     };
 
     // Set src to trigger load
@@ -346,7 +345,7 @@ class AvatarLoader {
   /**
    * Load avatar with Gravatar (with initials fallback)
    */
-  private loadWithGravatar(img: HTMLImageElement, avatarInfo: AvatarInfo, size: number): void {
+  private loadWithGravatar(img: HTMLImageElement, config: AvatarConfig, avatarInfo: AvatarInfo, size: number): void {
     // Get the configured default image style from the Gravatar plugin
     const defaultImage = getGravatarDefaultImage();
 
@@ -361,7 +360,7 @@ class AvatarLoader {
       size: size,
       initials: avatarInfo.initials,
       color: "#ffffff",
-      background: generateRandomAvatarColor(),
+      background: avatarColorFor(config),
       fontSize: Math.floor(size * 0.4),
       fontWeight: 600,
       fontFamily: "'Segoe UI', 'Helvetica Neue', Arial, sans-serif",
@@ -385,14 +384,15 @@ class AvatarLoader {
   /**
    * Load avatar with initials only (no Gravatar)
    */
-  private loadInitials(img: HTMLImageElement, avatarInfo: AvatarInfo, size: number): void {
+  private loadInitials(img: HTMLImageElement, config: AvatarConfig, avatarInfo: AvatarInfo, size: number): void {
+    img.classList.add("initials-avatar");
     // Use avatar-initials library for initials
     Avatar.from(img, {
       useGravatar: false,
       initials: avatarInfo.initials,
       size: size,
       color: "#ffffff",
-      background: generateRandomAvatarColor(),
+      background: avatarColorFor(config),
       fontSize: Math.floor(size * 0.4),
       fontWeight: 600,
       fontFamily: "'Segoe UI', 'Helvetica Neue', Arial, sans-serif",

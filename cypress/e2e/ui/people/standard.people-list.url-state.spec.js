@@ -11,6 +11,7 @@ const waitForList = () => {
 const visitPeopleList = (query = "") => {
     cy.visit(`/people/list${query}`);
     waitForList();
+    cy.openPeopleFilters();
 };
 
 const columnIndex = (win, title) =>

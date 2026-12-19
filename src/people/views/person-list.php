@@ -154,11 +154,9 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
 
 <?php if ($hasDataQualityIssues): ?>
 <!-- Data Quality Alert -->
-<div class="alert alert-warning alert-dismissible fade show mb-3" role="alert">
+<div class="alert alert-warning alert-dismissible fade show mb-2 py-2 small" role="alert">
     <div class="d-flex align-items-center">
-        <div class="me-3">
-            <i class="fa-solid fa-clipboard-check fa-2x"></i>
-        </div>
+        <i class="fa-solid fa-clipboard-check me-2" aria-hidden="true"></i>
         <div>
             <strong><?= gettext('Data Quality') ?>:</strong>
             <?php
@@ -183,20 +181,25 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
 </div>
 <?php endif; ?>
 
+<?php
+// The filters stay folded so the list is the first thing staff see. A link that sets a
+// filter (such as the data quality links) opens them, so the filter in use is visible.
+$filtersOpen = array_diff(array_keys($_GET), ['personActiveStatus', 'familyActiveStatus', 'sort', 'page', 'q']) !== [];
+?>
+
 <?php if ($personActiveStatus !== 'all'): ?>
-<div class="alert alert-info d-flex align-items-center mb-3 py-2">
-    <i class="fa-solid fa-info-circle me-2"></i>
+<div class="small text-body-secondary mb-2 people-active-status">
     <div>
         <?php if ($personActiveStatus === 'active'): ?>
             <?= gettext('Showing active persons only.') ?>
-            <a href="<?= SystemURLs::getRootPath() ?>/people/list?personActiveStatus=all" class="alert-link ms-1"><?= gettext('View all (including inactive)') ?></a>
+            <a href="<?= SystemURLs::getRootPath() ?>/people/list?personActiveStatus=all" class="ms-1"><?= gettext('View all (including inactive)') ?></a>
             &middot;
-            <a href="<?= SystemURLs::getRootPath() ?>/people/list?personActiveStatus=inactive" class="alert-link"><?= gettext('View inactive only') ?></a>
+            <a href="<?= SystemURLs::getRootPath() ?>/people/list?personActiveStatus=inactive"><?= gettext('View inactive only') ?></a>
         <?php else: ?>
             <?= gettext('Showing inactive persons only.') ?>
-            <a href="<?= SystemURLs::getRootPath() ?>/people/list" class="alert-link ms-1"><?= gettext('View active only') ?></a>
+            <a href="<?= SystemURLs::getRootPath() ?>/people/list" class="ms-1"><?= gettext('View active only') ?></a>
             &middot;
-            <a href="<?= SystemURLs::getRootPath() ?>/people/list?personActiveStatus=all" class="alert-link"><?= gettext('View all (including inactive)') ?></a>
+            <a href="<?= SystemURLs::getRootPath() ?>/people/list?personActiveStatus=all"><?= gettext('View all (including inactive)') ?></a>
         <?php endif; ?>
     </div>
 </div>
@@ -204,18 +207,17 @@ $hasDataQualityIssues = $genderDataCheckCount > 0 || $roleDataCheckCount > 0 ||
 
 <div class="card mb-3">
     <div class="card-header">
-        <h2 class="card-title d-none d-lg-block"><i class="fa-solid fa-filter me-1" aria-hidden="true"></i> <?= gettext('Filters') ?></h2>
-        <h2 class="card-title d-lg-none">
-            <button type="button" class="btn btn-link p-0 text-reset fw-semibold people-filter-toggle collapsed"
+        <h2 class="card-title">
+            <button type="button" class="btn btn-link p-0 text-reset fw-semibold people-filter-toggle<?= $filtersOpen ? '' : ' collapsed' ?>"
                     data-bs-toggle="collapse" data-bs-target="#people-filters"
-                    aria-expanded="false" aria-controls="people-filters">
+                    aria-expanded="<?= $filtersOpen ? 'true' : 'false' ?>" aria-controls="people-filters">
                 <i class="fa-solid fa-filter me-1" aria-hidden="true"></i> <?= gettext('Filters') ?>
                 <i class="fa-solid fa-chevron-down ms-2 people-filter-chevron" aria-hidden="true"></i>
             </button>
         </h2>
         <span id="people-filter-count" class="badge bg-primary text-primary-fg ms-2 d-none"><span data-count></span><span class="visually-hidden"> <?= gettext('active filters') ?></span></span>
     </div>
-    <div id="people-filters" class="collapse">
+    <div id="people-filters" class="collapse<?= $filtersOpen ? ' show' : '' ?>">
     <div class="card-body">
         <div class="row g-3">
             <!-- Demographics and Classification Row -->

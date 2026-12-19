@@ -304,7 +304,7 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
           </select>
         </div>
         <?php else: ?>
-        <div class="nav-item ms-1">
+        <div class="nav-item ms-1" id="topbarLanguage">
           <a class="nav-link px-0" href="<?= InputUtils::escapeAttribute($localeUrl) ?>"
              title="<?= InputUtils::escapeAttribute($hasNative ? $nativeName . ' — ' . $englishName : $englishName) ?>"
              aria-label="<?= InputUtils::escapeAttribute(sprintf(gettext('Language: %s'), $hasNative ? $nativeName . ' — ' . $englishName : $englishName)) ?>">
@@ -313,7 +313,7 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
         </div>
 
         <!-- Cart -->
-        <div class="nav-item dropdown ms-1">
+        <div class="nav-item dropdown ms-1" id="topbarCart">
           <a class="nav-link px-0 position-relative" data-bs-toggle="dropdown" href="#"
              aria-label="<?= InputUtils::escapeAttribute(gettext('Cart')) ?>">
             <i class="fa-solid fa-cart-shopping" aria-hidden="true"></i>
@@ -330,7 +330,7 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
 
         <?php if (!$hideUpstreamLinks): ?>
         <!-- RFC feedback: icon only, count from /api/community-feedback -->
-        <div class="nav-item ms-1">
+        <div class="nav-item ms-1" id="topbarFeedback">
           <a class="nav-link px-0 position-relative" href="<?= InputUtils::escapeAttribute(SystemURLs::getRootPath() . '/v2/community-feedback') ?>"
              title="<?= gettext('Review what we are considering') ?>"
              aria-label="<?= InputUtils::escapeAttribute(gettext('Review what we are considering')) ?>">
@@ -343,7 +343,7 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
         <?php endif; ?>
 
         <!-- Support -->
-        <div class="nav-item dropdown ms-1">
+        <div class="nav-item dropdown ms-1" id="topbarSupport">
           <a class="nav-link px-0" data-bs-toggle="dropdown" href="#" id="supportMenu"
              aria-label="<?= InputUtils::escapeAttribute(gettext('Help and support')) ?>">
             <i class="fa-solid fa-headphones" aria-hidden="true"></i>
@@ -527,9 +527,10 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
           $userInitials = mb_strtoupper(mb_substr($nameParts[0], 0, 1) . mb_substr($nameParts[count($nameParts) - 1], 0, 1));
         }
 
-        $avatarColors = ['#667eea', '#764ba2', '#f093fb', '#4facfe', '#00f2fe', '#43e97b', '#fa709a', '#fee140'];
-        $colorIndex = crc32($currentUserName) % count($avatarColors);
-        $avatarColor = $avatarColors[$colorIndex];
+        // Same muted list as webpack/avatar-loader.ts, keyed the same way, so the user's own
+        // avatar matches the one on their profile.
+        $avatarColors = ['#742936', '#8a5a1f', '#2f6b55', '#3d5a80', '#6b4c7a', '#7a4a3a', '#4a6670', '#5b6b2f'];
+        $avatarColor = $avatarColors[((int) $currentUser->getPersonId()) % count($avatarColors)];
 
         $photo = new Photo('Person', $currentUser->getPersonId());
         $hasUploadedPhoto = $photo->hasUploadedPhoto();
@@ -563,6 +564,9 @@ $_currencySymbolCss = json_encode(CurrencyFormatter::symbol(), JSON_UNESCAPED_UN
             <a href="<?= SystemURLs::getRootPath() ?>/account"
                class="dropdown-item">
               <i class="fa-solid fa-cog me-2"></i><?= gettext('Change Settings') ?>
+            </a>
+            <a href="<?= InputUtils::escapeAttribute(SystemURLs::getSupportURL('', (string) ($sPageTitle ?? ''))) ?>" target="help" class="dropdown-item d-md-none">
+              <i class="fa-solid fa-book me-2"></i><?= gettext('Documentation') ?>
             </a>
             <div class="dropdown-divider"></div>
             <a href="<?= SystemURLs::getRootPath() ?>/portal/" class="dropdown-item">
