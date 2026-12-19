@@ -75,7 +75,7 @@ describe("ISKCON staff UI: sign-in pages", () => {
             cy.get(".btn-sign-in")
                 .should("have.css", "background-image", "none")
                 .and("have.css", "background-color", MAROON);
-            cy.get(".auth-footer-social").should("not.be.visible");
+            cy.get(".auth-footer-social").should("not.exist");
         });
 
         it("gives the form fields a 3:1 outline", () => {
