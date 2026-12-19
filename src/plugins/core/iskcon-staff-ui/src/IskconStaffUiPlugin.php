@@ -60,8 +60,10 @@ class IskconStaffUiPlugin extends AbstractPlugin
         HookManager::addFilter(Hooks::MENU_BUILDING, [$this, 'tidyMenu'], 20);
 
         // Installs that turned the plugin on before consent existed get it the first time
-        // someone opens the contact import.
-        if (str_contains((string) ($_SERVER['REQUEST_URI'] ?? ''), '/import/csv')) {
+        // someone opens the contact import (the page or its API). Match the path only, so a
+        // query string elsewhere can't trigger it.
+        $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
+        if (str_contains($path, '/admin/import/csv') || str_contains($path, '/admin/api/import/csv')) {
             $this->ensureConsentProperties();
         }
     }

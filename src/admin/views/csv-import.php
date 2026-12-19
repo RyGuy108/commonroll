@@ -154,14 +154,14 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
             <span class="badge bg-green-lt text-green me-2"><i class="fa-solid fa-check me-1"></i><?= gettext('Auto-mapped') ?></span><?= gettext('Column was automatically matched to a ChurchCRM field.') ?>
             <span class="badge bg-warning text-dark ms-3 me-2"><i class="fa-solid fa-triangle-exclamation me-1"></i><?= gettext('Unmapped') ?></span><?= gettext('No match found — select a field or leave as Ignore.') ?>
         </p>
-        <div class="table-responsive">
+        <div class="table-responsive" role="region" tabindex="0" aria-label="<?= gettext('Step 2 — Map Columns') ?>">
             <table class="table table-sm table-bordered mb-0">
                 <thead>
                     <tr>
                         <th><?= gettext('CSV Column') ?></th>
                         <th><?= gettext('Sample Data') ?></th>
                         <th><?= gettext('Status') ?></th>
-                        <th><?= gettext('Map to Field') ?></th>
+                        <th id="mapping-field-heading"><?= gettext('Map to Field') ?></th>
                     </tr>
                 </thead>
                 <tbody id="mapping-tbody"></tbody>
@@ -194,7 +194,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
             <dt class="col-sm-3"><?= gettext('Skipped') ?></dt>
             <dd class="col-sm-9" id="review-skipped">0</dd>
         </dl>
-        <div class="table-responsive">
+        <div class="table-responsive" role="region" tabindex="0" aria-label="<?= gettext('Review Import') ?>">
             <table class="table table-sm table-bordered mb-0" id="review-table" aria-label="<?= gettext('Preview') ?>">
                 <thead><tr id="review-head"></tr></thead>
                 <tbody id="review-tbody"></tbody>
