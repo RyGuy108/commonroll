@@ -79,7 +79,9 @@ describe("ISKCON staff UI: finance and admin", () => {
     });
 
     it("names the deposit checkboxes and row menus", () => {
-        cy.visit("/finance/deposit/search");
+        // All Time: the list opens on the current fiscal year, and the seed deposits are older,
+        // so without it the rows depend on another spec in the same shard adding a deposit.
+        cy.visit("/finance/deposit/search?fyid=0");
         cy.get("#selectAllCheckbox").should("have.attr", "aria-label");
         cy.get("#depositsTable tbody [data-bs-toggle='dropdown']")
             .should("have.length.greaterThan", 0)
