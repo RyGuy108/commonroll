@@ -8,6 +8,9 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
 
 $dashboardSwitchActive = 'people';
 include SystemURLs::getDocumentRoot() . '/Include/partials/dashboard-switch.php';
+if (!empty($today)) {
+    require __DIR__ . '/_today-panel.php';
+}
 require __DIR__ . '/_dashboard-overview.php';
 
 ?>
