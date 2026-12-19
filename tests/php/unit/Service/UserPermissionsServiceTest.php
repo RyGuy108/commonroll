@@ -39,7 +39,7 @@ $admin = $rows((new User())->setAdmin(true));
 Assert::true($admin['Manage Fundraisers']['granted']);
 Assert::null($admin['Manage Fundraisers']['reason']);
 Assert::false($admin['Manage Donations and Finance']['granted'], 'a module that is off is off for an administrator too');
-Assert::same('Finance is turned off for this church', $admin['Manage Donations and Finance']['reason']);
+Assert::same('Finance is turned off', $admin['Manage Donations and Finance']['reason']);
 Assert::true($admin['View events']['granted'], 'administrators see events while the module is off, as ViewEventsRoleAuthMiddleware allows');
 Assert::true($admin['Add and edit events']['granted']);
 Assert::true($admin['Manage all ministries']['granted']);
@@ -49,8 +49,8 @@ $member = $rows(PortalMemberUser::forPerson(1)->setAddRecords(true)->setManageFu
 Assert::false($member['Add people and families']['granted'], 'a portal principal holds no staff permission, whatever its flags say');
 Assert::same('Not granted to this account', $member['Add people and families']['reason']);
 Assert::same('Not granted to this account', $member['Manage Fundraisers']['reason']);
-Assert::same('Finance is turned off for this church', $member['Manage Donations and Finance']['reason']);
-Assert::same('Events are turned off for this church', $member['Add and edit events']['reason']);
+Assert::same('Finance is turned off', $member['Manage Donations and Finance']['reason']);
+Assert::same('Events are turned off', $member['Add and edit events']['reason']);
 
 foreach ([$admin, $member] as $user) {
     foreach ($user as $label => $row) {

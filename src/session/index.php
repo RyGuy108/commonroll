@@ -57,7 +57,7 @@ function sessionLandingDoors(): array
         $doors[] = [
             'id' => 'sessionDoorMember',
             'href' => $root . '/portal/login',
-            'label' => gettext('Congregation login'),
+            'label' => gettext('Member sign-in'),
             'primary' => true,
             'icon' => 'fa-users',
         ];
@@ -66,7 +66,7 @@ function sessionLandingDoors(): array
         $doors[] = [
             'id' => 'sessionDoorRegister',
             'href' => $root . '/portal/register',
-            'label' => gettext('Register your family to our church'),
+            'label' => gettext('Register your family'),
             'primary' => !$member,
             'icon' => 'fa-user-plus',
         ];

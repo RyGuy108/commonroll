@@ -8,9 +8,11 @@ use ChurchCRM\Plugin\PluginManager;
   <div>
     <?php $copyrightAttribution = 'login_footer'; require __DIR__ . '/partials/copyright.php'; ?>
   </div>
+  <?php if (!PluginManager::isPluginActive('iskcon-staff-ui')) { ?>
   <div class="auth-footer-social">
     <?php $socialLinkSeparator = ''; require __DIR__ . '/partials/social-links.php'; ?>
   </div>
+  <?php } ?>
 </div>
 
 <?php require __DIR__ . '/partials/toast-container.php'; ?>

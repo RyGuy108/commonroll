@@ -16,7 +16,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                 </h3>
             </div>
             <div class="card-body">
-                <p class="text-secondary"><?= gettext('Export congregation data to CSV format. Choose which fields to include and filter by classification, group, gender, and more.') ?></p>
+                <p class="text-secondary"><?= gettext('Export people to CSV. Choose which fields to include and filter by classification, group, gender, and more.') ?></p>
                 <ul class="list-unstyled text-secondary small">
                     <li><i class="fa-solid fa-check text-success me-1"></i><?= gettext('Flexible field selection') ?></li>
                     <li><i class="fa-solid fa-check text-success me-1"></i><?= gettext('Advanced filtering by group, classification, and role') ?></li>
@@ -42,7 +42,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
             <div class="card-body">
                 <p class="text-secondary"><?= gettext('Export all people in the format expected by ChMeetings, making it easy to sync your congregation data with the ChMeetings platform.') ?></p>
                 <ul class="list-unstyled text-secondary small">
-                    <li><i class="fa-solid fa-check text-success me-1"></i><?= gettext('All congregation members included') ?></li>
+                    <li><i class="fa-solid fa-check text-success me-1"></i><?= gettext('All people included') ?></li>
                     <li><i class="fa-solid fa-check text-success me-1"></i><?= gettext('ChMeetings-compatible column format') ?></li>
                     <li><i class="fa-solid fa-check text-success me-1"></i><?= gettext('Contact info, family roles, and key dates') ?></li>
                 </ul>

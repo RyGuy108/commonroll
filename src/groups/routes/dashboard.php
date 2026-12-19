@@ -37,7 +37,7 @@ $app->get('/dashboard', function (Request $request, Response $response) {
     $pageArgs = [
         'sRootPath'          => SystemURLs::getRootPath(),
         'sPageTitle'         => gettext('Group Listing'),
-        'sPageSubtitle'      => gettext('View and manage all groups in your congregation'),
+        'sPageSubtitle'      => gettext('View and manage all groups'),
         'aBreadcrumbs'       => PageHeader::breadcrumbs([
             [gettext('Groups')],
         ]),

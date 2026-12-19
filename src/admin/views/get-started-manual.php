@@ -18,7 +18,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
                     </h5>
                 </div>
                 <div class="card-body">
-                    <p class="mb-3"><?= gettext('Follow these two steps to add your church members quickly and correctly.') ?></p>
+                    <p class="mb-3"><?= gettext('Follow these two steps to add your members quickly and correctly.') ?></p>
 
                     <!-- Step 1 -->
                     <div class="d-flex align-items-start mb-4">

@@ -47,7 +47,7 @@ $demoLoaded = InstallSetupService::isDemoDataLoaded();
                     <i class="fa-solid fa-file-csv"></i>
                 </div>
                 <h5><?= gettext('Import from a Spreadsheet') ?></h5>
-                <p><?= gettext('Upload a CSV from Excel, Google Sheets, or your previous church management system and map columns to ChurchCRM fields.') ?></p>
+                <p><?= gettext('Upload a CSV from Excel, Google Sheets, or your previous membership system and match its columns to fields here.') ?></p>
                 <span class="gs-card-cta">
                     <?= gettext('Import CSV') ?>
                     <i class="fa-solid fa-arrow-right fa-sm"></i>
@@ -62,7 +62,7 @@ $demoLoaded = InstallSetupService::isDemoDataLoaded();
                     <i class="fa-solid fa-user-plus"></i>
                 </div>
                 <h5><?= gettext('Enter Data Manually') ?></h5>
-                <p><?= gettext('Add families and individuals one by one directly in ChurchCRM. Great for smaller congregations or topping up imported data.') ?></p>
+                <p><?= gettext('Add families and individuals one by one. Great for a small community or for topping up imported data.') ?></p>
                 <span class="gs-card-cta">
                     <?= gettext('Add first family') ?>
                     <i class="fa-solid fa-arrow-right fa-sm"></i>

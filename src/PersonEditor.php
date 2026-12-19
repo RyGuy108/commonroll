@@ -1281,10 +1281,10 @@ require_once __DIR__ . '/Include/Header.php';
         </div>
     </div>
 
-    <!-- Card 5: Church Membership -->
+    <!-- Card 5: Membership -->
     <div class="card clearfix">
         <div class="card-header d-flex align-items-center">
-            <h3 class="card-title"><?= gettext('Church Membership') ?></h3>
+            <h3 class="card-title"><?= gettext('Membership') ?></h3>
         </div>
         <div class="card-body">
             <div class="row">

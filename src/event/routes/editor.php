@@ -45,7 +45,7 @@ $app->get('/editor[/{id}]', function (Request $request, Response $response, arra
     return $renderer->render($response, 'editor.php', [
         'sRootPath'    => SystemURLs::getRootPath(),
         'sPageTitle'   => $eventExists ? gettext('Edit Event') : gettext('Create Event'),
-        'sPageSubtitle' => $eventExists && $sEventTitle !== '' ? $sEventTitle : gettext('Create and manage church events and activities'),
+        'sPageSubtitle' => $eventExists && $sEventTitle !== '' ? $sEventTitle : gettext('Create and manage events and activities'),
         'aBreadcrumbs' => PageHeader::breadcrumbs([
             [gettext('Events'), '/event/dashboard'],
             [$eventExists ? gettext('Edit Event') : gettext('Create Event')],

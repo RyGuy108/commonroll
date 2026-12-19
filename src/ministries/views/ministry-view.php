@@ -1167,7 +1167,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
         <div class="mb-3">
           <label class="form-label" for="schedule-form-link-mode"><?= gettext('Where the dates come from') ?></label>
           <select class="form-select" id="schedule-form-link-mode">
-            <option value="event_type"><?= gettext('Church events of a type') ?></option>
+            <option value="event_type"><?= gettext('Events of a type') ?></option>
             <option value="class"><?= gettext("A class's meetings") ?></option>
             <option value="ministry"><?= gettext("This ministry's events") ?></option>
           </select>

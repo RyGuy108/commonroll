@@ -99,7 +99,7 @@ $app->get('/checkin[/{eventId}]', function (Request $request, Response $response
     return $renderer->render($response, 'checkin.php', [
         'sRootPath'         => SystemURLs::getRootPath(),
         'sPageTitle'        => gettext('Event Check-in'),
-        'sPageSubtitle'     => gettext('Check in attendees for church events and activities'),
+        'sPageSubtitle'     => gettext('Check in attendees for events and activities'),
         'aBreadcrumbs'      => PageHeader::breadcrumbs([
             [gettext('Events'), '/event/dashboard'],
             [gettext('Check-in')],

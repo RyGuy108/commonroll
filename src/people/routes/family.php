@@ -111,7 +111,7 @@ function listFamilies(Request $request, Response $response, array $args): Respon
         'sMode' => $sMode,
         'sRootPath' => SystemURLs::getRootPath(),
         'sPageTitle' => gettext('Families'),
-        'sPageSubtitle' => gettext('Browse and search all families in your congregation'),
+        'sPageSubtitle' => gettext('Browse and search all families'),
         'aBreadcrumbs' => PageHeader::breadcrumbs([
             [gettext('People'), '/people/dashboard'],
             [gettext('Families')],

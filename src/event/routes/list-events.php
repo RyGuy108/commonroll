@@ -234,7 +234,7 @@ $app->get('/dashboard', function (Request $request, Response $response) {
     return $renderer->render($response, 'list-events.php', [
         'sRootPath'              => SystemURLs::getRootPath(),
         'sPageTitle'             => gettext('Events Dashboard'),
-        'sPageSubtitle'          => gettext('Overview of church events, attendance, and activity'),
+        'sPageSubtitle'          => gettext('Overview of events, attendance, and activity'),
         'aBreadcrumbs'           => PageHeader::breadcrumbs([[gettext('Events')]]),
         'sPageHeaderButtons'     => PageHeader::buttons(array_values(array_filter([
             AuthenticationManager::getCurrentUser()->isManageGroupsEnabled() ? ['label' => gettext('Kiosk Manager'), 'url' => '/kiosk/admin', 'icon' => 'fa-desktop', 'adminOnly' => false] : null,
