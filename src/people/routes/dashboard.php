@@ -4,9 +4,15 @@ use ChurchCRM\Authentication\AuthenticationManager;
 use ChurchCRM\dto\ChurchMetaData;
 use ChurchCRM\dto\SystemConfig;
 use ChurchCRM\dto\SystemURLs;
+use ChurchCRM\model\ChurchCRM\EventAttendQuery;
+use ChurchCRM\model\ChurchCRM\EventQuery;
+use ChurchCRM\model\ChurchCRM\FamilyQuery;
+use ChurchCRM\model\ChurchCRM\Person;
+use ChurchCRM\Plugin\PluginManager;
 use ChurchCRM\Portal\Auth\MemberSignInRule;
 use ChurchCRM\Service\DashboardService;
 use ChurchCRM\Service\NoteService;
+use ChurchCRM\Service\PersonService;
 use ChurchCRM\view\PageHeader;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -83,5 +89,71 @@ $app->get('/dashboard', function (Request $request, Response $response): Respons
         'canEdit'            => $currentUser->isEditRecordsEnabled(),
     ];
 
+    // With the temple staff UI on, the dashboard opens on Today: what to do, what needs
+    // attention and the next programs. The stock dashboard below it is unchanged.
+    $pageArgs['today'] = PluginManager::isPluginActive('iskcon-staff-ui') ? peopleDashboardTodayPanel($currentUser) : null;
+
     return $renderer->render($response, 'dashboard.php', $pageArgs);
 });
+
+/**
+ * Data for the Today panel. Each part is left out when the user cannot act on it.
+ *
+ * @return array{actions: list<array{label: string, url: string, icon: string}>, attention: list<array{label: string, url: string}>|null, programs: list<array{id: int, title: string, start: \DateTimeInterface, attendance: int}>|null, canCheckIn: bool}
+ */
+function peopleDashboardTodayPanel($user): array
+{
+    $root = SystemURLs::getRootPath();
+    $eventsOn = SystemConfig::getBooleanValue('bEnabledEvents');
+
+    $actions = [];
+    if ($user->isAddRecordsEnabled()) {
+        $actions[] = ['label' => gettext('Add person'), 'url' => $root . '/PersonEditor.php', 'icon' => 'fa-user-plus'];
+        $actions[] = ['label' => gettext('Add family'), 'url' => $root . '/FamilyEditor.php', 'icon' => 'fa-house-chimney-user'];
+    }
+    if ($eventsOn && $user->canManageEvents()) {
+        $actions[] = ['label' => gettext('Check In'), 'url' => $root . '/event/checkin', 'icon' => 'fa-clipboard-check'];
+        $actions[] = ['label' => gettext('Create Event'), 'url' => $root . '/event/editor', 'icon' => 'fa-calendar-plus'];
+    }
+
+    $attention = null;
+    if ($user->isEditRecordsEnabled()) {
+        $attention = [];
+        $pending = FamilyQuery::create()->filterByEnteredBy(Person::SELF_REGISTER)->filterByNeedsReview(true)->count()
+            + PersonService::selfRegisteredPersonQuery()->filterByNeedsReview(true)->count();
+        if ($pending > 0) {
+            $attention[] = ['label' => sprintf(ngettext('%d self-registration to review', '%d self-registrations to review', $pending), $pending), 'url' => $root . '/people/self-register'];
+        }
+        $personService = new PersonService();
+        $noClass = $personService->getMissingClassificationDataCount();
+        if ($noClass > 0) {
+            $attention[] = ['label' => sprintf(ngettext('%d person without a classification', '%d people without a classification', $noClass), $noClass), 'url' => $root . '/people/list?Classification=0'];
+        }
+        $noGender = $personService->getMissingGenderDataCount();
+        if ($noGender > 0) {
+            $attention[] = ['label' => sprintf(ngettext('%d person without a gender', '%d people without a gender', $noGender), $noGender), 'url' => $root . '/people/list?Gender=0'];
+        }
+    }
+
+    $programs = null;
+    if ($eventsOn && $user->canViewEvents()) {
+        $from = new \DateTimeImmutable('today');
+        $events = EventQuery::create()
+            ->filterByInActive(0)
+            ->filterByStart(['min' => $from->format('Y-m-d H:i:s'), 'max' => $from->modify('+8 days')->format('Y-m-d H:i:s')])
+            ->orderByStart()
+            ->limit(5)
+            ->find();
+        $programs = [];
+        foreach ($events as $event) {
+            $programs[] = [
+                'id' => (int) $event->getId(),
+                'title' => (string) $event->getTitle(),
+                'start' => $event->getStart(),
+                'attendance' => EventAttendQuery::create()->filterByEventId($event->getId())->count(),
+            ];
+        }
+    }
+
+    return ['actions' => $actions, 'attention' => $attention, 'programs' => $programs, 'canCheckIn' => $eventsOn && $user->canManageEvents()];
+}

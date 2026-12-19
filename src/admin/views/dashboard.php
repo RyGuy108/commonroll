@@ -18,9 +18,11 @@ $urlError = $adminService->getConfigurationURLError();
 $hasURLError = $urlError !== null;
 
 // Get system status info
-$integrityStatus = AppIntegrityService::getIntegrityCheckStatus();
+// Reused for 5 minutes in the session; the Debug page always checks fresh.
+$integritySummary = AppIntegrityService::getDashboardSummary();
+$integrityStatus = $integritySummary['status'];
 $integrityPassed = $integrityStatus === 'Passed';
-$orphanedFiles = AppIntegrityService::getOrphanedFiles();
+$orphanedFiles = $integritySummary['orphans'];
 $hasOrphanedFiles = count($orphanedFiles) > 0;
 
 // Calculate overall health status

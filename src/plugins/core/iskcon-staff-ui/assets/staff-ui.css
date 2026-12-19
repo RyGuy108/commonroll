@@ -430,3 +430,8 @@ a[href^="tel:"] {
   --tblr-btn-active-bg: #9a4a00;
   --tblr-btn-active-border-color: #9a4a00;
 }
+
+/* The Today panel lists today's programs under Coming up, so the thin Today's Events strip repeats it. */
+body:has(#todayPanel) #todayEventsCard {
+  display: none;
+}

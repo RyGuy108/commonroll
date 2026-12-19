@@ -12,6 +12,10 @@ class AppIntegrityService
 {
     private static $IntegrityCheckDetails;
 
+    /** Session key and lifetime for the Admin dashboard's reused file check. */
+    private const DASHBOARD_CACHE_KEY = 'adminDashboardIntegrity';
+    private const DASHBOARD_CACHE_SECONDS = 300;
+
     private static function resolveDocumentRoot(): string
     {
         $documentRoot = SystemURLs::getDocumentRoot();
@@ -29,11 +33,35 @@ class AppIntegrityService
 
     /**
      * A 6.x upgrader that is still running after the new files land calls this.
-     * The integrity check no longer caches, so there is nothing to clear.
+     * Clears the in-request result and the Admin dashboard's 5-minute copy.
      */
     public static function clearIntegrityCache(): void
     {
         self::$IntegrityCheckDetails = null;
+        unset($_SESSION[self::DASHBOARD_CACHE_KEY]);
+    }
+
+    /**
+     * Integrity status and orphaned files for the Admin dashboard. The result is reused
+     * for 5 minutes in the session, so the dashboard does not hash every file on each
+     * visit. The Debug page and upgrades still check fresh every time.
+     *
+     * @return array{status: string, orphans: array<int, string>}
+     */
+    public static function getDashboardSummary(): array
+    {
+        $cached = $_SESSION[self::DASHBOARD_CACHE_KEY] ?? null;
+        if (is_array($cached) && (int) ($cached['at'] ?? 0) > time() - self::DASHBOARD_CACHE_SECONDS) {
+            return ['status' => (string) $cached['status'], 'orphans' => (array) $cached['orphans']];
+        }
+
+        $summary = [
+            'status' => self::getIntegrityCheckStatus(),
+            'orphans' => self::getOrphanedFiles(),
+        ];
+        $_SESSION[self::DASHBOARD_CACHE_KEY] = $summary + ['at' => time()];
+
+        return $summary;
     }
 
     private static function getIntegrityCheckData()
@@ -670,6 +698,9 @@ class AppIntegrityService
                 ]);
             }
         }
+
+        // The dashboard should show the new count straight away.
+        unset($_SESSION[self::DASHBOARD_CACHE_KEY]);
 
         return $result;
     }
