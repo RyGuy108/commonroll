@@ -198,7 +198,7 @@ foreach ($monthlyData as $monthData):
   </div>
   <div class="card-body p-0 overflow-visible">
     <div class="overflow-visible">
-      <table class="table table-hover table-vcenter mb-0">
+      <table class="table table-hover table-vcenter mb-0 table-stack-xs-down">
         <thead>
           <tr>
             <th><?= gettext('Event') ?></th>

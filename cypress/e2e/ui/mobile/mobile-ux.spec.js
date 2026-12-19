@@ -193,4 +193,19 @@ describe("Mobile UX — Authenticated Pages", () => {
         });
         assertNoHorizontalOverflow();
     });
+
+    it("FamilyEditor member table stacks into labelled cards on mobile", () => {
+        cy.visit("/FamilyEditor.php?FamilyID=1");
+        cy.get("table.table-stack-md-down tbody tr").first().find("td").first().should(($td) => {
+            expect($td.attr("data-label"), "copied column label").to.not.be.empty;
+            expect($td.css("display"), "stacked cell").to.eq("block");
+        });
+        assertNoHorizontalOverflow();
+    });
+
+    it("events list and dashboard tabs fit mobile without horizontal scroll", () => {
+        cy.visit("/event/dashboard");
+        cy.get("#dashboardSwitch").should("have.css", "flex-wrap", "wrap");
+        assertNoHorizontalOverflow();
+    });
 });
