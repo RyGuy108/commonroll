@@ -869,7 +869,7 @@ require_once __DIR__ . '/Include/Header.php';
                                 </div>
                                 <?php } ?>
                                 <div class="table-responsive">
-                                    <table class="table table-hover">
+                                    <table class="table table-hover table-stack-md-down">
                                         <thead>
                                             <tr class="text-center">
                                                 <th><?= gettext('First') ?></th>

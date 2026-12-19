@@ -59,6 +59,7 @@ import { escapeHtml } from "./utils/escape-html";
 import "./common/dropdown-overflow";
 import "./common/landing-page";
 import "./common/row-pager";
+import "./common/table-stack-labels";
 
 // Import issue reporter (GitHub issue modal)
 import "../src/skin/js/IssueReporter.js";
