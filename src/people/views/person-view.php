@@ -158,20 +158,22 @@ if ($person->isMale()) {
         </div>
     </div>
     <div class="card-footer py-2 d-print-none">
+        <!-- One main action (Add Note), then Edit, then the rest as quiet buttons that drop their labels on phones. -->
         <div class="d-flex flex-wrap align-items-center gap-1">
-            <?php if ($bOkToEdit) { ?>
-            <a class="btn btn-ghost-primary" href="<?= SystemURLs::getRootPath() ?>/PersonEditor.php?PersonID=<?= $iPersonID ?>" title="<?= gettext("Edit Person") ?>"><i class="fa-solid fa-pen me-1"></i><?= gettext("Edit") ?></a>
-            <?php } ?>
-            <button class="btn btn-ghost-secondary" id="printPerson" title="<?= gettext("Print") ?>"><i class="fa-solid fa-print me-1"></i><?= gettext("Print") ?></button>
-            <button class="btn btn-ghost-success AddToCart" id="AddPersonToCart" data-cart-id="<?= $iPersonID ?>" data-cart-type="person" title="<?= gettext("Add to Cart") ?>"><i class="fa-solid fa-cart-plus me-1"></i><span class="cartActionDescription"><?= gettext("Cart") ?></span></button>
-            <?php if (AuthenticationManager::getCurrentUser()->isNotesEnabled()) { ?>
-            <button type="button" class="btn btn-ghost-info" data-open-note-person="<?= (int) $iPersonID ?>">
+            <?php $notesOn = AuthenticationManager::getCurrentUser()->isNotesEnabled(); ?>
+            <?php if ($notesOn) { ?>
+            <button type="button" class="btn btn-primary" data-open-note-person="<?= (int) $iPersonID ?>">
                 <i class="fa-solid fa-note-sticky me-1"></i><?= gettext("Add Note") ?>
             </button>
             <?php } ?>
+            <?php if ($bOkToEdit) { ?>
+            <a class="btn <?= $notesOn ? 'btn-outline-primary' : 'btn-primary' ?>" id="editPersonButton" href="<?= SystemURLs::getRootPath() ?>/PersonEditor.php?PersonID=<?= $iPersonID ?>" title="<?= gettext("Edit Person") ?>"><i class="fa-solid fa-pen me-1"></i><?= gettext("Edit") ?></a>
+            <?php } ?>
+            <button class="btn btn-ghost-secondary" id="printPerson" title="<?= gettext("Print") ?>" aria-label="<?= gettext("Print") ?>"><i class="fa-solid fa-print me-sm-1"></i><span class="d-none d-sm-inline"><?= gettext("Print") ?></span></button>
+            <button class="btn btn-ghost-secondary AddToCart" id="AddPersonToCart" data-cart-id="<?= $iPersonID ?>" data-cart-type="person" title="<?= gettext("Add to Cart") ?>"><i class="fa-solid fa-cart-plus me-1"></i><span class="cartActionDescription"><?= gettext("Cart") ?></span></button>
             <?php if (AuthenticationManager::getCurrentUser()->isEditRecordsEnabled()) { ?>
-            <button type="button" class="btn btn-ghost-info" id="editWhyCame" data-open-why-came="<?= (int) $iPersonID ?>">
-                <i class="fa-solid fa-circle-question me-1"></i><?= gettext("Why Came") ?>
+            <button type="button" class="btn btn-ghost-secondary" id="editWhyCame" data-open-why-came="<?= (int) $iPersonID ?>" title="<?= gettext("Why Came") ?>" aria-label="<?= gettext("Why Came") ?>">
+                <i class="fa-solid fa-circle-question me-sm-1"></i><span class="d-none d-sm-inline"><?= gettext("Why Came") ?></span>
             </button>
             <?php } ?>
             <div class="dropdown">

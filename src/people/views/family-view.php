@@ -231,23 +231,25 @@ $taxEmailError = filter_input(INPUT_GET, 'TaxEmailError', FILTER_DEFAULT);
         </div>
     </div>
     <div class="card-footer py-2 d-print-none">
+        <!-- One main action (Add Note), then Edit, then the rest as quiet buttons that drop their labels on phones. -->
         <div class="d-flex flex-wrap align-items-center gap-1">
-            <?php if (AuthenticationManager::getCurrentUser()->isEditRecordsEnabled()) { ?>
-            <a class="btn btn-ghost-primary" href="<?= SystemURLs::getRootPath() ?>/FamilyEditor.php?FamilyID=<?= $family->getId() ?>">
-                <i class="fa-solid fa-pen me-1"></i><?= gettext('Edit') ?>
-            </a>
-            <?php } ?>
-            <button class="btn btn-ghost-secondary" id="printFamily" title="<?= gettext('Print') ?>">
-                <i class="fa-solid fa-print me-sm-1"></i><span class="d-none d-sm-inline"><?= gettext('Print') ?></span>
-            </button>
-            <button class="btn btn-ghost-success AddToCart" id="AddFamilyToCart" data-cart-id="<?= $family->getId() ?>" data-cart-type="family">
-                <i class="fa-solid fa-cart-plus me-1"></i><span class="cartActionDescription"><?= gettext('Cart') ?></span>
-            </button>
-            <?php if (AuthenticationManager::getCurrentUser()->isNotesEnabled()) { ?>
-            <button type="button" class="btn btn-ghost-info" data-open-note-family="<?= (int) $family->getId() ?>">
+            <?php $notesOn = AuthenticationManager::getCurrentUser()->isNotesEnabled(); ?>
+            <?php if ($notesOn) { ?>
+            <button type="button" class="btn btn-primary" data-open-note-family="<?= (int) $family->getId() ?>">
                 <i class="fa-solid fa-note-sticky me-1"></i><?= gettext('Add Note') ?>
             </button>
             <?php } ?>
+            <?php if (AuthenticationManager::getCurrentUser()->isEditRecordsEnabled()) { ?>
+            <a class="btn <?= $notesOn ? 'btn-outline-primary' : 'btn-primary' ?>" id="editFamilyButton" href="<?= SystemURLs::getRootPath() ?>/FamilyEditor.php?FamilyID=<?= $family->getId() ?>">
+                <i class="fa-solid fa-pen me-1"></i><?= gettext('Edit') ?>
+            </a>
+            <?php } ?>
+            <button class="btn btn-ghost-secondary" id="printFamily" title="<?= gettext('Print') ?>" aria-label="<?= gettext('Print') ?>">
+                <i class="fa-solid fa-print me-sm-1"></i><span class="d-none d-sm-inline"><?= gettext('Print') ?></span>
+            </button>
+            <button class="btn btn-ghost-secondary AddToCart" id="AddFamilyToCart" data-cart-id="<?= $family->getId() ?>" data-cart-type="family" title="<?= gettext('Add to Cart') ?>">
+                <i class="fa-solid fa-cart-plus me-1"></i><span class="cartActionDescription"><?= gettext('Cart') ?></span>
+            </button>
             <?php if (AuthenticationManager::getCurrentUser()->isFinanceEnabled()) { ?>
             <div class="dropdown">
                 <button class="btn btn-ghost-warning dropdown-toggle" data-bs-toggle="dropdown" data-bs-display="static" aria-expanded="false">
