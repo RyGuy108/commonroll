@@ -35,6 +35,21 @@ class IskconStaffUiPlugin extends AbstractPlugin
     /** Sidebar entries for one group or class; the section dashboards already list them. */
     private const SINGLE_RECORD_ROUTES = '#/groups/(view|sundayschool/class)/\d+$#';
 
+    /**
+     * Sidebar sections, in order, with the top-level menu keys each one holds. Menus that other
+     * plugins add join Operations, so nothing they add is lost.
+     */
+    private const SECTIONS = [
+        'Home'           => ['Dashboard', 'Calendar'],
+        'Community'      => ['People', 'Groups'],
+        'Programs'       => ['Events', 'SundaySchool', 'Ministries'],
+        'Operations'     => ['Deposits', 'Fundraiser', 'Communication'],
+        'Insights'       => ['Reports'],
+        'Administration' => ['Admin'],
+    ];
+    private const SECTION_FOR_OTHER_MENUS = 'Operations';
+    private const TODAY_ROUTE = 'people/dashboard';
+
     public function getId(): string
     {
         return 'iskcon-staff-ui';
@@ -145,7 +160,53 @@ class IskconStaffUiPlugin extends AbstractPlugin
             }
         }
 
-        return $menus;
+        // The People dashboard holds the Today panel. When it is also the user's home page, the
+        // home link is named Today and the People section drops its copy, so one link is active.
+        $home = $menus['Dashboard'] ?? null;
+        if ($home instanceof MenuItem && !$home->isMenu() && self::routeOf($home) === self::TODAY_ROUTE) {
+            $menus['Dashboard'] = new MenuItem(gettext('Today'), self::TODAY_ROUTE, $home->isVisible(), 'fa-sun');
+            if (isset($menus['People']) && $menus['People'] instanceof MenuItem) {
+                $menus['People'] = self::withoutRoute($menus['People'], self::TODAY_ROUTE);
+            }
+        }
+
+        return self::groupIntoSections($menus);
+    }
+
+    /**
+     * @param array<string, MenuItem> $menus
+     * @return array<string, MenuItem>
+     */
+    private static function groupIntoSections(array $menus): array
+    {
+        $labels = [
+            'Home'           => gettext('Home'),
+            'Community'      => gettext('Community'),
+            'Programs'       => gettext('Programs'),
+            'Operations'     => gettext('Operations'),
+            'Insights'       => gettext('Insights'),
+            'Administration' => gettext('Administration'),
+        ];
+        $known = array_merge(...array_values(self::SECTIONS));
+        $grouped = [];
+        foreach (self::SECTIONS as $section => $keys) {
+            foreach ($keys as $key) {
+                if (isset($menus[$key]) && $menus[$key] instanceof MenuItem) {
+                    $menus[$key]->setSection($labels[$section]);
+                    $grouped[$key] = $menus[$key];
+                }
+            }
+            if ($section === self::SECTION_FOR_OTHER_MENUS) {
+                foreach ($menus as $key => $menu) {
+                    if (!in_array($key, $known, true) && $menu instanceof MenuItem) {
+                        $menu->setSection($labels[$section]);
+                        $grouped[$key] = $menu;
+                    }
+                }
+            }
+        }
+
+        return $grouped;
     }
 
     /**
@@ -186,6 +247,22 @@ class IskconStaffUiPlugin extends AbstractPlugin
         }
 
         return $tidy;
+    }
+
+    private static function withoutRoute(MenuItem $section, string $route): MenuItem
+    {
+        $copy = new MenuItem($section->getName(), self::routeOf($section), $section->isVisible(), $section->getIcon());
+        foreach ($section->getCounters() as $counter) {
+            $copy->addCounter($counter);
+        }
+        foreach ($section->getSubItems() as $item) {
+            if (!$item->isMenu() && self::routeOf($item) === $route) {
+                continue;
+            }
+            $copy->addSubMenu($item);
+        }
+
+        return $copy;
     }
 
     private static function onlyLinksToSingleRecords(MenuItem $item): bool

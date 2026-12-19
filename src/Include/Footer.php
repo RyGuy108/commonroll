@@ -59,6 +59,10 @@ $rootPath = InputUtils::escapeAttribute(SystemURLs::getRootPath());
 
 <?php require __DIR__ . '/partials/toast-container.php'; ?>
 
+<?php if (empty($setupMode) && PluginManager::isPluginActive('iskcon-staff-ui')) {
+    require __DIR__ . '/partials/staff-bottom-nav.php';
+} ?>
+
 <?= PluginManager::getPluginFooterContent() ?>
 </body>
 </html>

@@ -32,7 +32,7 @@ describe("ISKCON staff UI plugin", () => {
         cy.get('#sidebar-menu a[href*="/groups/view/"]').should("not.exist");
         cy.get('#sidebar-menu a[href*="/groups/sundayschool/class/"]').should("not.exist");
         cy.get('#sidebar-menu a[href$="/groups/dashboard"]').should("contain", "Groups dashboard");
-        cy.get('#sidebar-menu a[href$="/people/dashboard"]').should("contain", "People dashboard");
+        cy.get('#sidebar-menu a[href$="/people/dashboard"]').should("have.length", 1).and("contain", "Today");
     });
 
     it("keeps each section's admin links", () => {

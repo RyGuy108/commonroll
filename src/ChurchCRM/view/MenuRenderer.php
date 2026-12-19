@@ -13,8 +13,13 @@ class MenuRenderer
     public static function renderMenu(): void
     {
         Menu::init();
+        $section = '';
         foreach (Menu::getMenu() as $menuItem) {
             if ($menuItem->isVisible()) {
+                if ($menuItem->getSection() !== '' && $menuItem->getSection() !== $section) {
+                    $section = $menuItem->getSection();
+                    ?><li class="nav-item nav-section-label"><?= InputUtils::escapeHTML($section) ?></li><?php
+                }
                 if (!$menuItem->isMenu()) {
                     self::renderMenuItem($menuItem);
                 } else {

@@ -470,3 +470,107 @@ a[href^="tel:"] {
 .row-cards > [class*="col"] > .card-sm {
   height: 100%;
 }
+
+/* Sidebar section labels: small caps above each group of menus. */
+.navbar-vertical .nav-section-label {
+  padding: 1rem 0.75rem 0.25rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--tblr-secondary-color);
+}
+
+.navbar-vertical .nav-section-label:first-child {
+  padding-top: 0.25rem;
+}
+
+.navbar-folded-hover:not(:hover) .nav-section-label {
+  visibility: hidden;
+  height: 0.75rem;
+  padding: 0;
+}
+
+/* Phones: a bottom bar with Today, People, Add, Events and More. The Add button replaces the
+   floating add buttons, and the page leaves room so the bar never covers content. */
+.staff-bottom-nav {
+  display: none;
+}
+
+@media (max-width: 767.98px) {
+  .staff-bottom-nav {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 1030;
+    display: flex;
+    justify-content: space-around;
+    padding: 0.25rem 0.25rem calc(0.25rem + env(safe-area-inset-bottom));
+    background-color: var(--tblr-bg-surface, #fff);
+    border-top: 1px solid var(--tblr-border-color);
+    box-shadow: 0 -2px 8px rgb(0 0 0 / 6%);
+  }
+
+  .staff-bottom-nav-item {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.125rem;
+    min-height: 48px;
+    padding: 0.25rem;
+    font-size: 0.75rem;
+    line-height: 1.2;
+    color: var(--tblr-secondary-color);
+    background: none;
+    border: 0;
+    border-radius: var(--tblr-border-radius);
+    text-decoration: none;
+  }
+
+  .staff-bottom-nav-item i {
+    font-size: 1.125rem;
+  }
+
+  .staff-bottom-nav-item:hover,
+  .staff-bottom-nav-item:focus-visible {
+    color: var(--tblr-primary);
+    text-decoration: none;
+  }
+
+  .staff-bottom-nav-item[aria-current="page"] {
+    color: var(--tblr-primary);
+    font-weight: 600;
+  }
+
+  .staff-bottom-nav-add i {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    color: #fff;
+    background-color: var(--tblr-primary);
+    border-radius: 50%;
+  }
+
+  body:has(#staffBottomNav) .page-wrapper {
+    padding-bottom: calc(4rem + env(safe-area-inset-bottom));
+  }
+
+  body:has(#staffBottomNav) #fab-container {
+    display: none !important;
+  }
+
+  .offcanvas.staff-add-sheet {
+    height: auto;
+    max-height: 70vh;
+    border-top-left-radius: 1rem;
+    border-top-right-radius: 1rem;
+  }
+
+  .staff-add-sheet .list-group-item {
+    min-height: 48px;
+    font-size: 1rem;
+  }
+}

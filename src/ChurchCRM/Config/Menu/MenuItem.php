@@ -15,6 +15,7 @@ class MenuItem
     private bool $activeOverride = false;
     private array $subItems = [];
     private array $counters = [];
+    private string $section = '';
 
     public function __construct($name, $uri, $hasPermission = true, $icon = '')
     {
@@ -30,6 +31,17 @@ class MenuItem
             $menuItem->setIcon('fa-angles-right');
         }
         $this->subItems[] = $menuItem;
+    }
+
+    /** A top-level item can open a labelled group of the sidebar; items after it share the label until the next one. */
+    public function setSection(string $section): void
+    {
+        $this->section = $section;
+    }
+
+    public function getSection(): string
+    {
+        return $this->section;
     }
 
     public function addCounter(MenuCounter $counter): void
