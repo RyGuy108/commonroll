@@ -1038,10 +1038,26 @@ class User extends BaseUser
         return false;
     }
 
-    public function adminSetUserPassword(string $newPassword): void
+    /**
+     * The last sign-in for display: "Never" until the account has signed in once. A new
+     * account stores its creation time as its last login so inactivity rules don't lock it.
+     */
+    public function getLastLoginLabel(string $format): string
+    {
+        if ((int) $this->getLoginCount() === 0) {
+            return gettext('Never');
+        }
+
+        return (string) $this->getLastLogin($format);
+    }
+
+    /**
+     * @param bool $mustChange true asks the user to choose their own password at their next sign-in
+     */
+    public function adminSetUserPassword(string $newPassword, bool $mustChange = false): void
     {
         $this->updatePassword($newPassword);
-        $this->setNeedPasswordChange(false);
+        $this->setNeedPasswordChange($mustChange);
         $this->save();
         $this->createTimeLineNote('password-changed-admin');
     }

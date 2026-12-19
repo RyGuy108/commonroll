@@ -876,7 +876,7 @@ function adminViewUserAccount(Request $request, Response $response, array $args)
     $canAdminister = AuthenticationManager::getCurrentUser()->isAdmin();
     $statusRows = [
         ['label' => gettext('Sign-in status'), 'value' => $user->getSignInBlockedLabel() ?? gettext('Enabled')],
-        ['label' => gettext('Last successful login'), 'value' => $user->getLastLogin(SystemConfig::getValue('sDateTimeFormat')) ?: gettext('Never')],
+        ['label' => gettext('Last successful login'), 'value' => $user->getLastLoginLabel(SystemConfig::getValue('sDateTimeFormat')) ?: gettext('Never')],
         ['label' => gettext('Failed login attempts'), 'value' => (string) $user->getFailedLogins()],
         ['label' => gettext('Lockout state'), 'value' => $isLocked ? gettext('Locked') : gettext('Not locked')],
         ['label' => gettext('Password change required at next login'), 'value' => $user->getNeedPasswordChange() ? gettext('Yes') : gettext('No')],
@@ -955,9 +955,11 @@ function adminChangeUserPassword(Request $request, Response $response, array $ar
                 throw new PasswordChangeException('New', gettext('You must enter the same password in both boxes'));
             }
 
-            $user->adminSetUserPassword($newPassword);
+            $mustChange = ($loginRequestBody['MustChangePassword'] ?? '') === '1';
+            $user->adminSetUserPassword($newPassword, $mustChange);
 
             $pageArgs['sPasswordChangeSuccess'] = true;
+            $pageArgs['bMustChangePassword'] = $mustChange;
 
             return $renderer->render($response, 'adminchangepassword.php', $pageArgs);
         } catch (PasswordChangeException $pwChangeExc) {
