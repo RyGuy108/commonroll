@@ -24,8 +24,8 @@ use Propel\Runtime\Propel;
  *
  * A field's FieldSecurity is an option id of list 5 (`*_custom_master`); canView() maps it to
  * the permission a user needs. The `cN` value columns are added per install, so the generated
- * Propel models do not know them: they are read with virtual columns and written here through
- * Propel Criteria with fixed table and column patterns, never SQL built from request input.
+ * Propel models do not know them: they are read with virtual columns and written here with
+ * fixed table and column patterns and bound values, never SQL built from request input.
  */
 class CustomFieldService
 {
@@ -264,16 +264,30 @@ class CustomFieldService
     {
         $this->assertTable($table);
 
-        $select = new Criteria(PersonCustomTableMap::DATABASE_NAME);
-        $select->add($table . '.' . $keyColumn, $key);
-
-        $update = new Criteria(PersonCustomTableMap::DATABASE_NAME);
-        foreach ($values as $column => $value) {
-            $this->assertColumn((string) $column);
-            $update->add($table . '.' . $column, $value);
+        if (preg_match('/^[a-z]+_ID$/i', $keyColumn) !== 1) {
+            throw new \InvalidArgumentException('Invalid custom field key column');
         }
 
-        $select->doUpdate($update, Propel::getWriteConnection(PersonCustomTableMap::DATABASE_NAME));
+        // Plain SQL: the ORM has no map for these runtime columns (c1, c2, ...), so a Criteria
+        // update raised a notice per column, which broke the redirect after saving.
+        $assignments = [];
+        foreach (array_keys($values) as $column) {
+            $this->assertColumn((string) $column);
+            $assignments[] = '`' . $column . '` = ?';
+        }
+        if ($assignments === []) {
+            return;
+        }
+
+        $statement = Propel::getWriteConnection(PersonCustomTableMap::DATABASE_NAME)->prepare(
+            'UPDATE `' . $table . '` SET ' . implode(', ', $assignments) . ' WHERE `' . $keyColumn . '` = ?'
+        );
+        $position = 1;
+        foreach ($values as $value) {
+            $statement->bindValue($position++, $value, $value === null ? \PDO::PARAM_NULL : \PDO::PARAM_STR);
+        }
+        $statement->bindValue($position, $key, \PDO::PARAM_INT);
+        $statement->execute();
     }
 
     private function assertTable(string $table): void

@@ -79,6 +79,7 @@ class MenuRenderer
             ?>
             <span class="badge menu-counter <?= $counter->getCss() ?> me-1"
                   id="<?= $counter->getName() ?>"
+                  data-count="<?= (int) $counter->getInitValue() ?>"
                   <?php if ($counter->getTitle()): ?>title="<?= $counter->getTitle() ?>"<?php endif; ?>><?= $counter->getInitValue() ?></span>
             <?php
         }

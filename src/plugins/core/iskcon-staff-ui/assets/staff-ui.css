@@ -431,6 +431,41 @@ a[href^="tel:"] {
   --tblr-btn-active-border-color: #9a4a00;
 }
 
+/* Sidebar counters only show when there is something to count. */
+.menu-counter[data-count="0"],
+.menu-counter[data-count=""] {
+  display: none !important;
+}
+
+/* Phones: one header row. Language is under Change Settings and Documentation is in the
+   user menu, and the cart only shows once something is in it. */
+@media (max-width: 767.98px) {
+  #topbarLanguage,
+  #topbarSupport,
+  #topbarFeedback,
+  #topbarCart:has(#iconCount.d-none) {
+    display: none !important;
+  }
+}
+
+/* Profile initials are a round 96 px badge (64 px on phones), like the small ones in lists.
+   An uploaded photo keeps the stock square frame. */
+.profile-photo-thumb:has(img.initials-avatar) {
+  width: 96px;
+  height: 96px;
+}
+
+.profile-photo-thumb img.initials-avatar {
+  border-radius: 50% !important;
+}
+
+@media (max-width: 575.98px) {
+  .profile-photo-thumb:has(img.initials-avatar) {
+    width: 64px;
+    height: 64px;
+  }
+}
+
 /* The Today panel lists today's programs under Coming up, so the thin Today's Events strip repeats it. */
 body:has(#todayPanel) #todayEventsCard {
   display: none;

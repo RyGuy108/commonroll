@@ -19,6 +19,7 @@ const columnTexts = (title) =>
 const visitPeopleList = () => {
     cy.visit("/people/list");
     cy.get("#members tbody tr", { timeout: 10000 }).should("have.length.greaterThan", 0);
+    cy.openPeopleFilters();
     cy.get(".filter-DeceasedStatus").siblings(".ts-wrapper").find(".ts-control .item").should("contain", "Living");
 };
 

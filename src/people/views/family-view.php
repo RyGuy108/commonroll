@@ -16,6 +16,7 @@ use ChurchCRM\model\ChurchCRM\PersonQuery;
 use ChurchCRM\Service\FinancialService;
 use ChurchCRM\Service\PropertyService;
 use ChurchCRM\Utils\InputUtils;
+use ChurchCRM\Utils\PhoneUtils;
 use ChurchCRM\view\PersonDeleteGuard;
 use Propel\Runtime\ActiveQuery\Criteria;
 
@@ -196,7 +197,7 @@ $taxEmailError = filter_input(INPUT_GET, 'TaxEmailError', FILTER_DEFAULT);
                 <div class="d-flex flex-wrap align-items-center column-gap-4 row-gap-2" id="family-contact">
                     <?php if (!empty($family->getHomePhone())) { ?>
                     <span class="text-nowrap" title="<?= gettext('Home') ?>">
-                        <i class="fa-solid fa-house me-1 text-body-secondary"></i><a href="tel:<?= InputUtils::escapeAttribute($family->getHomePhone()) ?>"><?= InputUtils::escapeHTML($family->getHomePhone()) ?></a>
+                        <i class="fa-solid fa-house me-1 text-body-secondary"></i><a href="tel:<?= InputUtils::escapeAttribute($family->getHomePhone()) ?>"><?= InputUtils::escapeHTML(PhoneUtils::display($family->getHomePhone())) ?></a>
                         <button class="btn btn-sm btn-ghost-secondary py-0 px-1 copy-phone-btn" type="button" data-phone="<?= InputUtils::escapeAttribute($family->getHomePhone()) ?>" title="<?= gettext('Copy to clipboard') ?>"><i class="fa-solid fa-copy"></i></button>
                     </span>
                     <?php } ?>
@@ -406,7 +407,7 @@ $taxEmailError = filter_input(INPUT_GET, 'TaxEmailError', FILTER_DEFAULT);
             <div class="d-flex flex-wrap column-gap-3 small mt-1 member-phones">
                 <?php foreach ($shown as [$number, $icon, $label, $canText]) { ?>
                 <span class="text-nowrap" title="<?= InputUtils::escapeAttribute($label) ?>">
-                    <i class="fa-solid <?= $icon ?> me-1 text-body-secondary"></i><a href="tel:<?= InputUtils::escapeAttribute($number) ?>"><?= InputUtils::escapeHTML($number) ?></a>
+                    <i class="fa-solid <?= $icon ?> me-1 text-body-secondary"></i><a href="tel:<?= InputUtils::escapeAttribute($number) ?>"><?= InputUtils::escapeHTML(PhoneUtils::display($number)) ?></a>
                     <?php if ($canText) { ?>
                     <a href="sms:<?= InputUtils::escapeAttribute(preg_replace('/[^\d+]/', '', $number)) ?>" class="ms-1 text-body-secondary" title="<?= gettext('Send text message') ?>"><i class="fa-solid fa-comment-sms"></i></a>
                     <?php } ?>

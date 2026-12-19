@@ -12,6 +12,10 @@ function startDesktopSidebarToggle() {
     const counters = [...link.querySelectorAll(".menu-counter")];
     if (!counters.length) continue;
     const updateIndicator = () => {
+      // data-count lets a theme hide counters that read 0.
+      for (const counter of counters) {
+        counter.dataset.count = counter.textContent.trim();
+      }
       link.classList.toggle(
         "sidebar-has-count",
         counters.some((counter) => Number(counter.textContent) > 0),
