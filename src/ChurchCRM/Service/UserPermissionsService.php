@@ -49,12 +49,12 @@ class UserPermissionsService
                     $row(
                         gettext('Manage Donations and Finance'),
                         $user->isFinanceEnabled(),
-                        $this->isOff('bEnabledFinance') ? gettext('Finance is turned off for this church') : null
+                        $this->isOff('bEnabledFinance') ? gettext('Finance is turned off') : null
                     ),
                     $row(
                         gettext('Manage Fundraisers'),
                         $user->isManageFundraisersEnabled(),
-                        $this->isOff('bEnabledFundraiser') ? gettext('Fundraisers are turned off for this church') : null
+                        $this->isOff('bEnabledFundraiser') ? gettext('Fundraisers are turned off') : null
                     ),
                 ],
             ],
