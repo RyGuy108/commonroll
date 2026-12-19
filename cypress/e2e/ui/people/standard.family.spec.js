@@ -116,7 +116,7 @@ describe("Standard Family", () => {
         cy.contains(`${weddingMonth}/${weddingDay}/${weddingYear}`);
 
         // Edit the family — use the toolbar Edit button (FABs removed)
-        cy.get('a.btn-ghost-primary').contains('Edit').click();
+        cy.get('#editFamilyButton').click();
         cy.get("#WeddingDate").clear();
 
         // Click FAB save button (on FamilyEditor page)
@@ -165,7 +165,7 @@ describe("Family Wedding Date Edit Workflow", () => {
         cy.get("i.fa-ring").should("not.exist");
         cy.contains(familyName).should("exist");
 
-        cy.get('a.btn-ghost-primary').contains("Edit").click();
+        cy.get('#editFamilyButton').click();
         cy.contains("Family Info");
 
         const weddingYear = "2020";

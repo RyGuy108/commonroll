@@ -240,7 +240,7 @@ $taxEmailError = filter_input(INPUT_GET, 'TaxEmailError', FILTER_DEFAULT);
             </button>
             <?php } ?>
             <?php if (AuthenticationManager::getCurrentUser()->isEditRecordsEnabled()) { ?>
-            <a class="btn <?= $notesOn ? 'btn-outline-primary' : 'btn-primary' ?>" href="<?= SystemURLs::getRootPath() ?>/FamilyEditor.php?FamilyID=<?= $family->getId() ?>">
+            <a class="btn <?= $notesOn ? 'btn-outline-primary' : 'btn-primary' ?>" id="editFamilyButton" href="<?= SystemURLs::getRootPath() ?>/FamilyEditor.php?FamilyID=<?= $family->getId() ?>">
                 <i class="fa-solid fa-pen me-1"></i><?= gettext('Edit') ?>
             </a>
             <?php } ?>

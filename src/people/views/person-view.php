@@ -167,7 +167,7 @@ if ($person->isMale()) {
             </button>
             <?php } ?>
             <?php if ($bOkToEdit) { ?>
-            <a class="btn <?= $notesOn ? 'btn-outline-primary' : 'btn-primary' ?>" href="<?= SystemURLs::getRootPath() ?>/PersonEditor.php?PersonID=<?= $iPersonID ?>" title="<?= gettext("Edit Person") ?>"><i class="fa-solid fa-pen me-1"></i><?= gettext("Edit") ?></a>
+            <a class="btn <?= $notesOn ? 'btn-outline-primary' : 'btn-primary' ?>" id="editPersonButton" href="<?= SystemURLs::getRootPath() ?>/PersonEditor.php?PersonID=<?= $iPersonID ?>" title="<?= gettext("Edit Person") ?>"><i class="fa-solid fa-pen me-1"></i><?= gettext("Edit") ?></a>
             <?php } ?>
             <button class="btn btn-ghost-secondary" id="printPerson" title="<?= gettext("Print") ?>" aria-label="<?= gettext("Print") ?>"><i class="fa-solid fa-print me-sm-1"></i><span class="d-none d-sm-inline"><?= gettext("Print") ?></span></button>
             <button class="btn btn-ghost-secondary AddToCart" id="AddPersonToCart" data-cart-id="<?= $iPersonID ?>" data-cart-type="person" title="<?= gettext("Add to Cart") ?>"><i class="fa-solid fa-cart-plus me-1"></i><span class="cartActionDescription"><?= gettext("Cart") ?></span></button>
