@@ -465,3 +465,8 @@ a[href^="tel:"] {
     height: 64px;
   }
 }
+
+/* Dashboard stat cards in one row share one height, even when a label wraps. */
+.row-cards > [class*="col"] > .card-sm {
+  height: 100%;
+}
