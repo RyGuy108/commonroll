@@ -26,7 +26,7 @@ describe("Today panel with the ISKCON staff UI plugin", () => {
         cy.get("#todayActions a").should("have.length", 4).first().should("have.attr", "href").and("match", /\/PersonEditor\.php$/);
         cy.get("#todayAttention").should("be.visible");
         cy.get("#todayPrograms").should("be.visible");
-        cy.get("#todayEventsCard").should("not.be.visible");
+        cy.get("#todayEventsCard").should("exist");
     });
 
     it("leaves out actions a volunteer cannot take", () => {

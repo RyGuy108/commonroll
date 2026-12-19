@@ -137,10 +137,11 @@ function peopleDashboardTodayPanel($user): array
 
     $programs = null;
     if ($eventsOn && $user->canViewEvents()) {
-        $from = new \DateTimeImmutable('today');
+        // Today's own events stay in the Today's Events card below, so this lists the rest of the week.
+        $from = new \DateTimeImmutable('tomorrow');
         $events = EventQuery::create()
             ->filterByInActive(0)
-            ->filterByStart(['min' => $from->format('Y-m-d H:i:s'), 'max' => $from->modify('+8 days')->format('Y-m-d H:i:s')])
+            ->filterByStart(['min' => $from->format('Y-m-d H:i:s'), 'max' => $from->modify('+7 days')->format('Y-m-d H:i:s')])
             ->orderByStart()
             ->limit(5)
             ->find();

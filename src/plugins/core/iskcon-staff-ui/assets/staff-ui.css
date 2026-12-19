@@ -466,7 +466,3 @@ a[href^="tel:"] {
   }
 }
 
-/* The Today panel lists today's programs under Coming up, so the thin Today's Events strip repeats it. */
-body:has(#todayPanel) #todayEventsCard {
-  display: none;
-}

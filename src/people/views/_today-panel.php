@@ -46,13 +46,13 @@ $whenLabel = static function (DateTimeInterface $start) use ($todayDate): string
         <div class="<?= $today['attention'] !== null ? 'col-lg-7' : 'col-12' ?>">
             <div class="card h-100" id="todayPrograms">
                 <div class="card-header">
-                    <h3 class="card-title"><?= gettext('Coming up') ?></h3>
+                    <h3 class="card-title"><?= gettext('Later this week') ?></h3>
                     <div class="card-actions">
                         <a href="<?= $sRootPath ?>/event/dashboard" class="small"><?= gettext('All events') ?></a>
                     </div>
                 </div>
                 <?php if ($today['programs'] === []) : ?>
-                <div class="card-body text-body-secondary"><?= gettext('No programs in the next 7 days.') ?></div>
+                <div class="card-body text-body-secondary"><?= gettext('No programs in the next 7 days after today.') ?></div>
                 <?php else : ?>
                 <div class="list-group list-group-flush">
                     <?php foreach ($today['programs'] as $program) : ?>
