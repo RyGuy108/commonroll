@@ -15,6 +15,11 @@ class Countries
 
     private static function initializeCountries(): void
     {
+        // Built once per request: callers such as Countries::toName() run once per address shown.
+        if (self::$countries !== null) {
+            return;
+        }
+
         self::$countries = [
             'AF' => new Country('AF', 'Afghanistan (‫افغانستان‬‎)'),
             'AX' => new Country('AX', 'Åland Islands (Åland)'),

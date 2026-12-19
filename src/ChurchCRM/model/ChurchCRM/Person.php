@@ -17,6 +17,7 @@ use ChurchCRM\Service\CustomFieldService;
 use ChurchCRM\Service\GradeService;
 use ChurchCRM\Service\GroupService;
 use ChurchCRM\Service\PersonDeletionService;
+use ChurchCRM\Service\PersonListPreloader;
 use ChurchCRM\Service\UserService;
 use ChurchCRM\Utils\CustomFieldUtils;
 use ChurchCRM\Utils\EmailAddress;
@@ -930,6 +931,7 @@ class Person extends BasePerson implements PhotoInterface
      * @param array  $CustomList             Counter map mutated in place (same as getCustomFields)
      * @param mixed  $name_func              Callable producing 'FieldName:OptionName' composite key
      * @param PersonCustomMaster[] $exportCustomDefs  Ordered, security-filtered defs for export cols
+     * @param PersonListPreloader|null $preloaded    Values already loaded for the whole list; no query when given
      *
      * @return array{filterNames: string[], exportValues: array<string,string>}
      */
@@ -938,24 +940,30 @@ class Person extends BasePerson implements PhotoInterface
         array $customMapping,
         array &$CustomList,
         $name_func,
-        array $exportCustomDefs
+        array $exportCustomDefs,
+        ?PersonListPreloader $preloaded = null
     ): array {
-        $customFieldService = new CustomFieldService();
-        $rawQry = PersonCustomQuery::create();
-        foreach ($allPersonCustomFields as $customfield) {
-            if ($customFieldService->canView($customfield->getFieldSecurity())) {
-                $rawQry->addAsColumn(
-                    str_replace(['.', '(', ')'], '', $customfield->getId()),
-                    $customfield->getId()
-                );
+        if ($preloaded !== null) {
+            $vcols = $preloaded->customColumns((int) $this->getId());
+        } else {
+            $customFieldService = new CustomFieldService();
+            $rawQry = PersonCustomQuery::create();
+            foreach ($allPersonCustomFields as $customfield) {
+                if ($customFieldService->canView($customfield->getFieldSecurity())) {
+                    $rawQry->addAsColumn(
+                        str_replace(['.', '(', ')'], '', $customfield->getId()),
+                        $customfield->getId()
+                    );
+                }
             }
+            $thisPersonCustomFields = $rawQry->findOneByPerId($this->getId());
+            $vcols = $thisPersonCustomFields ? $thisPersonCustomFields->getVirtualColumns() : null;
         }
-        $thisPersonCustomFields = $rawQry->findOneByPerId($this->getId());
 
         // Build filter name list (replicates getCustomFields logic)
         $filterNames = [];
-        if ($thisPersonCustomFields) {
-            foreach ($thisPersonCustomFields->getVirtualColumns() as $column => $value) {
+        if ($vcols !== null) {
+            foreach ($vcols as $column => $value) {
                 if (!empty($value)) {
                     $temp = $customMapping[$column]['Name'];
                     $filterNames[] = $temp;
@@ -971,8 +979,7 @@ class Person extends BasePerson implements PhotoInterface
 
         // Build per-field export values (replicates getCustomFieldExportValues logic)
         $exportValues = [];
-        if ($thisPersonCustomFields) {
-            $vcols = $thisPersonCustomFields->getVirtualColumns();
+        if ($vcols !== null) {
             foreach ($exportCustomDefs as $def) {
                 $alias = str_replace(['.', '(', ')'], '', $def->getId());
                 $raw   = $vcols[$alias] ?? null;
