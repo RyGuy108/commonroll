@@ -421,6 +421,15 @@ body.page-auth .alert {
   }
 }
 
+// The ISKCON staff UI's square temple mark (see ChurchLogo): keep it badge-sized,
+// where a wide uploaded banner would fill the card.
+.login-header-logo img.crm-temple-mark,
+.forgot-password-card-logo img.crm-temple-mark {
+  width: auto;
+  height: 72px;
+  max-height: 72px;
+}
+
 .forgot-password-card h2 {
   text-align: center;
   color: var(--tblr-body-color, #1a1a1a);
