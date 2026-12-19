@@ -271,7 +271,7 @@ function listPeople(Request $request, Response $response, array $args): Response
         'sMode'                           => $sMode,
         'sRootPath'                       => SystemURLs::getRootPath(),
         'sPageTitle'                      => gettext('Person Listing'),
-        'sPageSubtitle'                   => gettext('Browse all people in your congregation with filtering and search'),
+        'sPageSubtitle'                   => gettext('Browse all people with filtering and search'),
         'aBreadcrumbs'                    => PageHeader::breadcrumbs([
             [gettext('People'), '/people/dashboard'],
             [gettext('Person Listing')],
@@ -359,7 +359,7 @@ function viewPeoplePhotoGallery(Request $request, Response $response, array $arg
     $pageArgs = [
         'sRootPath'            => SystemURLs::getRootPath(),
         'sPageTitle'           => gettext('Photo Directory'),
-        'sPageSubtitle'        => gettext('Browse photos of congregation members'),
+        'sPageSubtitle'        => gettext('Browse photos of members'),
         'aBreadcrumbs'         => PageHeader::breadcrumbs([
             [gettext('People'), '/people/dashboard'],
             [gettext('Photo Directory')],

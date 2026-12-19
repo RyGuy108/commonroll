@@ -211,7 +211,7 @@ class User extends BaseUser
      * The Events module must still be enabled system-wide for the coordinator branch, for
      * the same defense-in-depth reason `canManageEvents()` requires it.
      *
-     * Used by `AddEventsOrMinistryRoleAuthMiddleware` and by the "Add Church Event" menu
+     * Used by `AddEventsOrMinistryRoleAuthMiddleware` and by the "Add Event" menu
      * item, so menu visibility mirrors the route gate exactly (design §3.5, A11).
      */
     public function canWriteEvents(): bool

@@ -64,12 +64,12 @@ class UserPermissionsService
                     $row(
                         gettext('View events'),
                         $user->canViewEvents(),
-                        $eventsOff ? gettext('Events are turned off for this church') : null
+                        $eventsOff ? gettext('Events are turned off') : null
                     ),
                     $row(
                         gettext('Add and edit events'),
                         $user->canManageEvents(),
-                        $eventsOff ? gettext('Events are turned off for this church') : null
+                        $eventsOff ? gettext('Events are turned off') : null
                     ),
                 ],
             ],

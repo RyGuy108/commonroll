@@ -37,6 +37,9 @@ release. Tick items in the pull request or the private record, not here.
 - [ ] Production has HTTPS, a private database and its own credentials; no
       demonstration data or test accounts.
 - [ ] The staff UI plugin is on in production.
+- [ ] The stock "Church Service" event type is renamed (for example to Sunday
+  Feast) at `/event/types`, and the "Bible Study" group type is renamed (for
+  example to Study Group) at `/admin/system/options?mode=grptypes`.
 - [ ] Staff accounts are created and two-factor sign-in is on for each.
 - [ ] A full backup is made right before the real contact import.
 - [ ] The real contact import follows [CONTACT_IMPORT.md](CONTACT_IMPORT.md),

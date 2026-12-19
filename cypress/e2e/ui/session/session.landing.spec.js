@@ -34,9 +34,9 @@ describe("Session landing", () => {
         setConfig("bEnableSelfRegistration", "1");
         cy.visit("/session/");
         cy.get("#sessionDoorMember").should("have.class", "login-door-primary").and("have.attr", "href").and("include", "/portal/login");
-        cy.get("#sessionDoorMember").should("contain", "Congregation login");
+        cy.get("#sessionDoorMember").should("contain", "Member sign-in");
         cy.get("#sessionDoorRegister").should("have.class", "login-door").and("not.have.class", "login-door-primary").and("have.attr", "href").and("include", "/portal/register");
-        cy.get("#sessionDoorRegister").should("contain", "Register your family to our church");
+        cy.get("#sessionDoorRegister").should("contain", "Register your family");
         cy.get("#sessionDoorStaff").should("have.class", "login-door").and("not.have.class", "login-door-primary").and("have.attr", "href").and("match", /\/session\/begin$/);
         cy.get("#sessionDoorStaff").should("contain", "Staff login");
         doors().should("have.length", 3);

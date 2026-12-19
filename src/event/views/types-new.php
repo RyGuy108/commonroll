@@ -24,7 +24,7 @@ require SystemURLs::getDocumentRoot() . '/Include/Header.php';
             </label>
             <input class="form-control" type="text" name="newEvtName" id="newEvtName"
                    maxlength="35"
-                   placeholder="<?= gettext('e.g., Sunday School, Bible Study...') ?>"
+                   placeholder="<?= gettext('e.g., Sunday School, Study Group...') ?>"
                    autofocus required>
           </div>
         </div>

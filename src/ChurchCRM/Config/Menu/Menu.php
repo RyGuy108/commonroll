@@ -314,7 +314,7 @@ class Menu
     {
         $eventsMenu = new MenuItem(gettext('Events'), '', $canViewEvents, 'fa-ticket');
         $eventsMenu->addSubMenu(new MenuItem(gettext('Events Dashboard'), 'event/dashboard', true, 'fa-gauge'));
-        $eventsMenu->addSubMenu(new MenuItem(gettext('Add Church Event'), 'event/editor', $canWriteEvents, 'fa-circle-plus'));
+        $eventsMenu->addSubMenu(new MenuItem(gettext('Add Event'), 'event/editor', $canWriteEvents, 'fa-circle-plus'));
         // Every check-in and check-out action requires AddEvent, so the entry follows that right.
         $eventsMenu->addSubMenu(new MenuItem(gettext('Check-in and Check-out'), 'event/checkin', $isAddEventEnabled, 'fa-user-check'));
 

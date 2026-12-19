@@ -4,14 +4,14 @@
  * UI tests for the congregation map page (/people/map)
  * Powered by Leaflet + OpenStreetMap — no Google Maps API key required.
  */
-describe("Congregation Map (/people/map)", () => {
+describe("Member Map (/people/map)", () => {
     beforeEach(() => {
         cy.setupAdminSession();
     });
 
     it("shows the classified families as markers with a legend", () => {
         cy.visit("people/map");
-        cy.title().should("include", "Congregation Map");
+        cy.title().should("include", "Member Map");
         cy.get("#map").should("be.visible");
         cy.get(".leaflet-tile-pane", { timeout: 10000 }).should("exist");
         // Leaflet renders SVG circle markers via path elements

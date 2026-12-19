@@ -14,7 +14,7 @@ require __DIR__ . '/_dashboard-overview.php';
 
 <div class="d-flex align-items-baseline gap-2 mt-4 mb-2">
     <h2 class="h3 mb-0"><?= gettext('Insights') ?></h2>
-    <span class="text-body-secondary small"><?= gettext('How the congregation is made up') ?></span>
+    <span class="text-body-secondary small"><?= gettext('How your community is made up') ?></span>
 </div>
 <div>
 

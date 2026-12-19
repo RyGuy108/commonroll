@@ -141,6 +141,12 @@ $customFields = [
     'WhatsApp Consent' => ensurePersonCustomField($pdo, 'WhatsApp Consent', 3, 'VARCHAR(50)'),
 ];
 
+// Temple names for the stock event and group types. Only renames a name still at its stock
+// value, so an admin's own choice is never overwritten. Production does this at /event/types
+// and /admin/system/options (Group Types); see RELEASE_CHECKLIST.md.
+$pdo->prepare("UPDATE event_types SET type_name = 'Sunday Feast' WHERE type_name = 'Church Service'")->execute();
+$pdo->prepare("UPDATE list_lst SET lst_OptionName = 'Study Group' WHERE lst_ID = 3 AND lst_OptionName = 'Bible Study'")->execute();
+
 echo "Applied ISKCON of Round Rock local configuration.\n";
 foreach ($customFields as $name => $field) {
     echo "Custom field {$field}: {$name}\n";

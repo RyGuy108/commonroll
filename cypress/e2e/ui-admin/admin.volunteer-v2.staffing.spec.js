@@ -191,7 +191,7 @@ function openNeedsEditor(trigger) {
 function fillScheduleBasics(name) {
     cy.get("#schedule-form-name").clear().type(name);
     cy.get("#schedule-form-team").select(TEAM_NAME);
-    // "Church events of a type" lists the church's event types from the core
+    // "Events of a type" lists the church's event types from the core
     // endpoint, which answers `{ EventTypes: [...] }` (fixed 2026-09-18); the seed
     // carries Church Service and Sunday School.
     cy.get("#schedule-form-link-mode").select("event_type");

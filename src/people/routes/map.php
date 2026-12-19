@@ -82,7 +82,7 @@ function getMapView(Request $request, Response $response, array $args): Response
 
     $pageArgs = [
         'sRootPath'          => SystemURLs::getRootPath(),
-        'sPageTitle'         => $groupName !== null ? gettext('Group Map') : gettext('Congregation Map'),
+        'sPageTitle'         => $groupName !== null ? gettext('Group Map') : gettext('Member Map'),
         'sPageSubtitle'      => $groupName !== null
             ? sprintf(gettext('Showing members of: %s'), $groupName)
             : gettext('View all families on an interactive map'),
