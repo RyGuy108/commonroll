@@ -43,6 +43,26 @@ describe("ISKCON staff UI plugin", () => {
         cy.get("#fab-container").should("not.be.visible");
         cy.get('#sidebar-menu a[href$="/PersonEditor.php"]').should("exist");
     });
+
+    it("shows the temple mark beside the temple name instead of the ChurchCRM symbol", () => {
+        cy.get("#sidebar .navbar-brand .crm-brand-logo-light")
+            .should("have.attr", "src")
+            .and("include", `/plugins/core/${PLUGIN_ID}/assets/temple-mark-ink.svg`);
+        cy.get("#sidebar .navbar-brand .crm-brand-logo-dark")
+            .should("have.attr", "src")
+            .and("include", `/plugins/core/${PLUGIN_ID}/assets/temple-mark-paper.svg`);
+        cy.get("#sidebar .navbar-brand-text").should("exist");
+        cy.get('#sidebar .navbar-brand img[src*="churchcrm-symbol"]').should("not.exist");
+    });
+
+    it("shows the temple mark on the sign-in page", () => {
+        cy.clearCookies();
+        cy.visit("/session/begin");
+        cy.get(".login-header-logo img.crm-temple-mark")
+            .should("have.attr", "src")
+            .and("include", `/plugins/core/${PLUGIN_ID}/assets/temple-mark-ink.svg`);
+        cy.get(".login-header-church-name").should("exist");
+    });
 });
 
 describe("Stock ChurchCRM menu without the plugin", () => {

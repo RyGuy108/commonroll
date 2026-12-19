@@ -37,6 +37,9 @@ release. Tick items in the pull request or the private record, not here.
 - [ ] Production has HTTPS, a private database and its own credentials; no
       demonstration data or test accounts.
 - [ ] The staff UI plugin is on in production.
+- [ ] The temple's own logo is uploaded on Church Information
+      (`/admin/system/church-info`) as a PNG or JPG, up to 1200 × 400 px. Until
+      then the header and sign-in pages show the plugin's lotus mark.
 - [ ] Staff accounts are created and two-factor sign-in is on for each.
 - [ ] A full backup is made right before the real contact import.
 - [ ] The real contact import follows [CONTACT_IMPORT.md](CONTACT_IMPORT.md),
