@@ -9,7 +9,7 @@
   <div><label for="fy">Fiscal year</label><select id="fy" name="fy">{% for y in years %}<option value="{{ y }}" {% if y == fy %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></div>
   <button type="submit">Show</button>
 </form>
-<p class="help">Given so far counts gifts to the pledge's fund in this fiscal year: by the person, if the pledge names one, otherwise by the whole family.</p>
+<p class="help">Given so far counts gifts to the pledge's fund in this fiscal year: by the {{ terms.person|lower }}, if the pledge names one, otherwise by the whole {{ terms.household|lower }}.</p>
 <div class="table-wrap"><table>
   <thead><tr><th>Pledged by</th><th>Fund</th><th class="hide-phone">How often</th><th class="num">Pledged</th><th class="num">Given so far</th><th class="num">Still to give</th><th><span class="sr-only">Actions</span></th></tr></thead>
   <tbody>

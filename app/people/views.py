@@ -10,6 +10,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from accounts.roles import has, require
+from core.models import TempleSettings
 
 from .forms import ContactForm, FamilyForm, MemberFormSet, NoteForm, PersonForm
 from .models import Family, Note, Person
@@ -43,7 +44,7 @@ def person_list(request):
         request,
         "people/person_list.html",
         {
-            "title": "People",
+            "title": TempleSettings.load().terms.people,
             "page": page,
             "q": q,
             "status": status,
@@ -170,7 +171,7 @@ def person_contact(request, pk):
 def person_delete(request, pk):
     person = get_object_or_404(Person, pk=pk)
     if person.payments.exists():
-        messages.error(request, f"{person.full_name} has donations on file, so mark them Inactive instead of deleting.")
+        messages.error(request, f"{person.full_name} has {TempleSettings.load().terms.gifts.lower()} on file, so mark them Inactive instead of deleting.")
         return redirect(person)
     name = person.full_name
     person.delete()
@@ -211,7 +212,7 @@ def family_list(request):
         Prefetch("members", queryset=Person.objects.only("id", "first_name", "last_name", "family_id", "family_role"))
     )
     page = Paginator(qs, PAGE).get_page(request.GET.get("page"))
-    return render(request, "people/family_list.html", {"title": "Families", "page": page, "q": q})
+    return render(request, "people/family_list.html", {"title": TempleSettings.load().terms.households, "page": page, "q": q})
 
 
 def family_detail(request, pk):
@@ -250,7 +251,7 @@ def family_add(request):
                         email_ok=row.get("email_ok", False),
                         text_ok=row.get("text_ok", False),
                     )
-            messages.success(request, f"Added {family.name} with {len(rows)} {'person' if len(rows) == 1 else 'people'}.")
+            messages.success(request, f"Added {family.name} with {len(rows)} {(TempleSettings.load().terms.person if len(rows) == 1 else TempleSettings.load().terms.people).lower()}.")
             return redirect(family)
     return render(request, "people/family_add.html", {"title": "Add family", "form": form, "members": members})
 
@@ -261,6 +262,6 @@ def family_edit(request, pk):
     form = FamilyForm(request.POST or None, instance=family)
     if request.method == "POST" and form.is_valid():
         form.save()
-        messages.success(request, "Family saved.")
+        messages.success(request, f"{TempleSettings.load().terms.household} saved.")
         return redirect(family)
     return render(request, "people/family_form.html", {"title": f"Edit {family.name}", "form": form, "f": family})

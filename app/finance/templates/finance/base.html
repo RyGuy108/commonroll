@@ -3,7 +3,7 @@
 {% block head %}<link rel="stylesheet" href="{% static 'finance/finance.css' %}"><script src="{% static 'finance/finance.js' %}" defer></script>{% endblock %}
 {% block content %}
 {% with n=request.resolver_match.url_name %}
-<nav class="fin-nav" aria-label="Donations">
+<nav class="fin-nav" aria-label="{{ terms.gifts }}">
   <a href="{% url 'finance:home' %}" {% if n == 'home' %}aria-current="page"{% endif %}>Overview</a>
   <a href="{% url 'finance:deposits' %}" {% if n == 'deposits' or n == 'deposit' or n == 'deposit_add' or n == 'deposit_close' or n == 'payment_edit' %}aria-current="page"{% endif %}>Deposits</a>
   <a href="{% url 'finance:pledges' %}" {% if n == 'pledges' or n == 'pledge_add' or n == 'pledge_edit' %}aria-current="page"{% endif %}>Pledges</a>

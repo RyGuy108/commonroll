@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="pagehead">
-  <div><h1>Extra fields</h1><p class="sub">Extra questions shown on person and family forms and included in exports.</p></div>
+  <div><h1>Extra fields</h1><p class="sub">Extra questions shown on {{ terms.person|lower }} and {{ terms.household|lower }} forms and included in exports.</p></div>
   <div class="actions"><a class="btn" href="{% url 'core:admin_home' %}">Admin</a><a class="btn btn-primary" href="{% url 'core:custom_field_add' %}">Add a field</a></div>
 </div>
 <div class="table-wrap">

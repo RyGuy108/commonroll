@@ -70,7 +70,7 @@ def home(request):
     month_lines = giving.lines_between(m_start, m_end)
     fy_lines = giving.lines_between(fy_start, fy_end)
     return render(request, "finance/home.html", {
-        "title": "Donations",
+        "title": TempleSettings.load().terms.gifts,
         "today": today,
         "open_deposits": list(_with_totals(Deposit.objects.filter(closed=False)).order_by("-date", "-pk")),
         "recent": _with_totals(Deposit.objects.filter(closed=True)).order_by("-date", "-pk")[:8],

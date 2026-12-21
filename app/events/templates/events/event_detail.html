@@ -6,7 +6,7 @@
     <p class="sub">{{ e.starts_at|date:"l, F j, Y" }} · {{ e.starts_at|time:"g:i A" }}{% if e.ends_at %} to {{ e.ends_at|time:"g:i A" }}{% endif %}{% if e.location %} · {{ e.location }}{% endif %}</p>
   </div>
   <div class="actions">
-    {% if can.checkin and not e.cancelled %}<a class="btn btn-primary" href="{% url 'events:checkin' e.pk %}">Check people in</a>{% endif %}
+    {% if can.checkin and not e.cancelled %}<a class="btn btn-primary" href="{% url 'events:checkin' e.pk %}">Check {{ terms.people|lower }} in</a>{% endif %}
     <a class="btn" href="{% url 'events:attendance_csv' e.pk %}">Download attendance</a>
     {% if can.manage_events %}<a class="btn" href="{% url 'events:edit' e.pk %}">Edit event</a>
     <form method="post" action="{% url 'events:cancel' e.pk %}">{% csrf_token %}{% if e.cancelled %}<input type="hidden" name="restore" value="1"><button type="submit">Restore event</button>{% else %}<button type="submit" class="btn-danger" data-confirm="Cancel {{ e.title }}? Check-ins are kept.">Cancel event</button>{% endif %}</form>{% endif %}

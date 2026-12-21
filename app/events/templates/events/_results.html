@@ -4,7 +4,7 @@
   {% for p in results %}
   <li>
     <div class="who">
-      <b>{{ p.full_name }}</b>{% if p.spiritual_name %} <span class="muted">{{ p.spiritual_name }}</span>{% endif %}{% if p.status == "inactive" %} <span class="tag">Inactive</span>{% endif %}
+      <b>{{ p.full_name }}</b>{% if terms.spiritual_name and p.spiritual_name %} <span class="muted">{{ p.spiritual_name }}</span>{% endif %}{% if p.status == "inactive" %} <span class="tag">Inactive</span>{% endif %}
       <div class="help">{% if p.family_id %}{{ p.family.name }}{% endif %}{% if p.family_id and p.mobile %} · {% endif %}{{ p.mobile }}{% if not p.mobile and not p.family_id %}{{ p.email }}{% endif %}</div>
     </div>
     {% if p.checked_at %}
@@ -12,7 +12,7 @@
     {% else %}
     <form method="post" action="{% url 'events:checkin_add' e.pk %}" data-inline="#board" class="go">{% csrf_token %}<input type="hidden" name="person" value="{{ p.pk }}">
       <button type="submit" class="btn-primary btn-big">Check in</button>
-      {% if p.family_size > 1 %}<button type="submit" name="family" value="1" class="btn-big">Check in family ({{ p.family_size }})</button>{% endif %}
+      {% if p.family_size > 1 %}<button type="submit" name="family" value="1" class="btn-big">Check in {{ terms.household|lower }} ({{ p.family_size }})</button>{% endif %}
     </form>
     {% endif %}
   </li>

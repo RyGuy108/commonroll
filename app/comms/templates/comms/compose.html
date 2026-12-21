@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="pagehead">
-  <div><h1>Email</h1><p class="sub">Only people marked Email OK with an address receive it. Each person gets their own copy.</p></div>
+  <div><h1>Email</h1><p class="sub">Only {{ terms.people|lower }} marked Email OK with an address receive it. Each {{ terms.person|lower }} gets their own copy.</p></div>
   <div class="actions"><a class="btn" href="{% url 'comms:history' %}">Sent email</a></div>
 </div>
 <form method="post" class="form" action="{% url 'comms:compose' %}">{% csrf_token %}{{ form.non_field_errors }}
@@ -13,7 +13,7 @@
       {% include "includes/field.html" with field=form.group %}
       {% include "includes/field.html" with field=form.status %}
     </div>
-    <p class="help">Pick a group for "A group", or a status for "People by status".</p>
+    <p class="help">Pick a group for "A group", or a status for "{{ terms.people }} by status".</p>
   </fieldset>
   {% include "includes/field.html" with field=form.subject %}
   {% include "includes/field.html" with field=form.body %}

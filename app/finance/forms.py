@@ -10,7 +10,6 @@ from people.models import Family, Person
 from .models import Deposit, Fund, Payment, Pledge
 
 MAX_LINES = 4
-GIVER_KINDS = [("person", "Person"), ("family", "Family"), ("anonymous", "Anonymous")]
 
 
 def _pk_from_label(label):
@@ -28,7 +27,11 @@ class GiverMixin:
     allow_anonymous = True
 
     def add_giver_fields(self, person=None, family=None, kind=None):
-        kinds = GIVER_KINDS if self.allow_anonymous else GIVER_KINDS[:2]
+        from core.models import TempleSettings
+
+        t = TempleSettings.load().terms
+        kinds = [("person", t.person), ("family", t.household), ("anonymous", "Anonymous")]
+        kinds = kinds if self.allow_anonymous else kinds[:2]
         if kind is None:
             kind = "person" if person else ("family" if family else ("anonymous" if self.allow_anonymous and self.instance.pk else "person"))
         label = ""

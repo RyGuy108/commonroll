@@ -4,7 +4,7 @@
 {% block content %}
 <div class="pagehead"><div><h1>Check-in</h1><p class="sub">{{ today|date:"l, F j" }}</p></div></div>
 {% if events %}
-<p>More than one event today. Pick the one you're checking people in to.</p>
+<p>More than one event today. Pick the one you're checking {{ terms.people|lower }} in to.</p>
 <ul class="list-plain picklist">
   {% for e in events %}<li><a class="btn btn-big" href="{% url 'events:checkin' e.pk %}">{{ e.title }} <span class="muted">{{ e.starts_at|time:"g:i A" }} · {{ e.checked_in }} in</span></a></li>{% endfor %}
 </ul>

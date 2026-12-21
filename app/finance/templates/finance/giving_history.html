@@ -4,7 +4,7 @@
 <div class="pagehead">
   <div>
     <h1>Giving: {% if kind == 'person' %}{{ donor.full_name }}{% else %}{{ donor.name }}{% endif %}</h1>
-    <p class="sub"><a href="{{ donor.get_absolute_url }}">{% if kind == 'person' %}Person page{% else %}Family page{% endif %}</a>{% if kind == 'person' and donor.family_id %} · <a href="{% url 'finance:family_giving' donor.family_id %}">Giving of the {{ donor.family.name }}</a>{% endif %}
+    <p class="sub"><a href="{{ donor.get_absolute_url }}">{% if kind == 'person' %}{{ terms.person }} page{% else %}{{ terms.household }} page{% endif %}</a>{% if kind == 'person' and donor.family_id %} · <a href="{% url 'finance:family_giving' donor.family_id %}">Giving of the {{ donor.family.name }}</a>{% endif %}
       · {{ all.total|money }} in {{ all.gifts }} gift{{ all.gifts|pluralize }} on file</p>
   </div>
 </div>
@@ -13,7 +13,7 @@
 <div class="table-wrap"><table>
   <thead><tr><th>Year</th><th class="num">Gifts</th><th class="num">Total</th><th class="num">Not deductible</th><th class="num">Deductible</th><th>Statement</th></tr></thead>
   <tbody>{% for y in years %}<tr><td>{{ y.year }}</td><td class="num">{{ y.gifts }}</td><td class="num">{{ y.total|money }}</td><td class="num">{{ y.non_deductible|money }}</td><td class="num">{{ y.deductible|money }}</td>
-    <td>{% if kind == 'person' and donor.family_id %}<a href="{% url 'finance:statement_pdf' y.year 'family' donor.family_id %}">Family statement (PDF)</a>{% else %}<a href="{% url 'finance:statement_pdf' y.year kind donor.pk %}">Statement (PDF)</a>{% endif %}</td></tr>
+    <td>{% if kind == 'person' and donor.family_id %}<a href="{% url 'finance:statement_pdf' y.year 'family' donor.family_id %}">{{ terms.household }} statement (PDF)</a>{% else %}<a href="{% url 'finance:statement_pdf' y.year kind donor.pk %}">Statement (PDF)</a>{% endif %}</td></tr>
   {% empty %}<tr><td colspan="6" class="empty">No gifts on file.</td></tr>{% endfor %}</tbody>
 </table></div>
 <h2>All gifts</h2>

@@ -1,10 +1,33 @@
 from django.conf import settings
 from django.db import models
 
+from .presets import ORG_TYPES, TERMS
+
+_T = TERMS["temple"]
+
+
+def _term(label, key):
+    return models.CharField(label, max_length=40, default=_T[key])
+
+
+class Terms:
+    """The organization's own words, for templates (`{{ terms.gifts }}`) and code."""
+
+    def __init__(self, s):
+        self.org = s.term_org
+        self.person, self.people = s.term_person, s.term_people
+        self.household, self.households = s.term_household, s.term_households
+        self.gift, self.gifts = s.term_gift, s.term_gifts
+        self.giver, self.givers = s.term_giver, s.term_givers
+        self.spiritual_name = s.spiritual_name_enabled
+        self.spiritual_label = s.spiritual_name_label or "Spiritual name"
+        self.spiritual_help = s.spiritual_name_help
+
 
 class TempleSettings(models.Model):
-    """One row with the temple's own details, used on screens, emails and statements."""
+    """One row with the organization's own details and words, used on screens, emails and statements."""
 
+    org_type = models.CharField("type of organization", max_length=20, choices=ORG_TYPES, default="temple")
     name = models.CharField(max_length=120, default="ISKCON of Round Rock")
     address = models.CharField(max_length=200, default="4305 Sam Bass Road", blank=True)
     city = models.CharField(max_length=80, default="Round Rock", blank=True)
@@ -25,9 +48,25 @@ class TempleSettings(models.Model):
     )
     statement_signer = models.CharField(max_length=120, blank=True)
 
+    term_org = _term("your organization, in a sentence", "term_org")
+    term_person = _term("one person", "term_person")
+    term_people = _term("people", "term_people")
+    term_household = _term("one household", "term_household")
+    term_households = _term("households", "term_households")
+    term_gift = _term("one gift", "term_gift")
+    term_gifts = _term("gifts", "term_gifts")
+    term_giver = _term("one giver", "term_giver")
+    term_givers = _term("givers", "term_givers")
+    spiritual_name_enabled = models.BooleanField(
+        "keep a second name", default=True,
+        help_text="An extra name field on each person, such as a spiritual, religious or preferred name.",
+    )
+    spiritual_name_label = models.CharField("second name is called", max_length=40, default="Spiritual name")
+    spiritual_name_help = models.CharField("hint under the second name", max_length=120, blank=True, default=_T["spiritual_name_help"])
+
     class Meta:
-        verbose_name = "temple settings"
-        verbose_name_plural = "temple settings"
+        verbose_name = "organization settings"
+        verbose_name_plural = "organization settings"
 
     def __str__(self):
         return self.name
@@ -38,6 +77,14 @@ class TempleSettings(models.Model):
         if obj is None:
             obj = cls.objects.create()
         return obj
+
+    @property
+    def terms(self):
+        return Terms(self)
+
+    def apply_preset_terms(self, org_type=None):
+        for key, value in TERMS.get(org_type or self.org_type, TERMS["other"]).items():
+            setattr(self, key, value)
 
     @property
     def address_line(self):

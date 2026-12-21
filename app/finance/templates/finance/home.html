@@ -2,7 +2,7 @@
 {% load money %}
 {% block finance %}
 <div class="pagehead">
-  <div><h1>Donations</h1><p class="sub">Fiscal year {{ fy }} runs {{ fy_label }}.</p></div>
+  <div><h1>{{ terms.gifts }}</h1><p class="sub">Fiscal year {{ fy }} runs {{ fy_label }}.</p></div>
   <div class="actions"><a class="btn" href="{% url 'finance:deposit_add' %}">New deposit</a></div>
 </div>
 

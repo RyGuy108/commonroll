@@ -70,7 +70,7 @@ class Person(Timestamped):
     first_name = models.CharField(max_length=80)
     last_name = models.CharField(max_length=80, blank=True)
     spiritual_name = models.CharField(
-        max_length=120, blank=True, help_text="Initiated or devotional name, e.g. Radha Devi Dasi."
+        max_length=120, blank=True, help_text="A second name, such as a spiritual, religious or preferred name. Named in Settings."
     )
     gender = models.CharField(max_length=1, choices=GENDER_CHOICES, blank=True)
     birth_year = models.PositiveSmallIntegerField(null=True, blank=True)
@@ -82,9 +82,9 @@ class Person(Timestamped):
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="guest")
     first_visit = models.DateField(null=True, blank=True)
     joined_on = models.DateField("member since", null=True, blank=True)
-    email_ok = models.BooleanField("Email OK", default=False, help_text="Agreed to receive temple email.")
+    email_ok = models.BooleanField("Email OK", default=False, help_text="Agreed to receive email from us.")
     text_ok = models.BooleanField("Text OK", default=False, help_text="Agreed to receive texts or WhatsApp.")
-    photo_ok = models.BooleanField("Photo OK", default=False, help_text="Agreed to appear in temple photos.")
+    photo_ok = models.BooleanField("Photo OK", default=False, help_text="Agreed to appear in our photos.")
     contact_source = models.CharField(max_length=40, blank=True)
     custom = models.JSONField(default=dict, blank=True)
     phone_digits = models.CharField(max_length=40, blank=True, editable=False, db_index=True)
@@ -145,7 +145,7 @@ class Person(Timestamped):
 
 
 class CustomField(models.Model):
-    """An extra question the temple keeps for people or families, stored in their `custom` data."""
+    """An extra question the organization keeps for people or families, stored in their `custom` data."""
 
     audited = True
 

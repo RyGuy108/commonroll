@@ -4,7 +4,7 @@
 <div class="pagehead">
   <div>
     <h1>{{ p.full_name }}</h1>
-    <p class="sub">{% if p.spiritual_name %}{{ p.spiritual_name }} · {% endif %}{{ p.get_status_display }}{% if p.family_id %} · <a href="{{ p.family.get_absolute_url }}">{{ p.family.name }}</a>{% if p.family_role %} ({{ p.get_family_role_display|lower }}){% endif %}{% endif %}</p>
+    <p class="sub">{% if terms.spiritual_name and p.spiritual_name %}{{ p.spiritual_name }} · {% endif %}{{ p.get_status_display }}{% if p.family_id %} · <a href="{{ p.family.get_absolute_url }}">{{ p.family.name }}</a>{% if p.family_role %} ({{ p.get_family_role_display|lower }}){% endif %}{% endif %}</p>
   </div>
   <div class="actions">
     {% if can.edit_people %}<a class="btn" id="edit-person" href="{% url 'people:edit_person' p.pk %}">Edit details</a>{% endif %}
@@ -36,9 +36,9 @@
       <dt>On file since</dt><dd>{{ p.created_at|date:"M j, Y" }}</dd>
     </dl>
     {% if p.family_id %}
-    <h3>Family</h3>
+    <h3>{{ terms.household }}</h3>
     <ul class="list-plain">
-      {% for r in relatives %}<li><a href="{{ r.get_absolute_url }}">{{ r.full_name }}</a> <span class="muted">{{ r.get_family_role_display }}</span></li>{% empty %}<li class="muted">No one else in this family.</li>{% endfor %}
+      {% for r in relatives %}<li><a href="{{ r.get_absolute_url }}">{{ r.full_name }}</a> <span class="muted">{{ r.get_family_role_display }}</span></li>{% empty %}<li class="muted">No one else in this {{ terms.household|lower }}.</li>{% endfor %}
     </ul>
     {% endif %}
   </section>

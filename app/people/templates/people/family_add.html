@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="pagehead"><div><h1>Add family</h1><p class="sub">The household and everyone in it, in one save.</p></div></div>
+<div class="pagehead"><div><h1>Add {{ terms.household|lower }}</h1><p class="sub">The household and everyone in it, in one save.</p></div></div>
 <form method="post" class="form" style="max-width:60rem" novalidate>{% csrf_token %}
   <fieldset><legend>Household</legend><div class="form">{% include "people/_family_fields.html" %}</div></fieldset>
-  <fieldset><legend>People</legend>
+  <fieldset><legend>{{ terms.people }}</legend>
     {{ members.management_form }}{{ members.non_form_errors }}
     <div id="member-rows" class="form" style="max-width:none">
     {% for m in members %}
@@ -14,9 +14,9 @@
       </div>
     {% endfor %}
     </div>
-    <p><button type="button" id="add-member">Add another person</button></p>
+    <p><button type="button" id="add-member">Add another {{ terms.person|lower }}</button></p>
   </fieldset>
-  <div class="formbar"><button type="submit" class="btn-primary">Save family</button><a href="{% url 'people:families' %}">Cancel</a></div>
+  <div class="formbar"><button type="submit" class="btn-primary">Save {{ terms.household|lower }}</button><a href="{% url 'people:families' %}">Cancel</a></div>
 </form>
 <template id="member-template">
   <div class="member-row row" data-row>

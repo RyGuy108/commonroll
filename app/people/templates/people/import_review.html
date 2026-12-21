@@ -12,7 +12,7 @@
   <div class="stat"><b>{{ batch.result.updated }}</b><span>updated</span></div>
   <div class="stat"><b>{{ batch.result.unchanged }}</b><span>already up to date</span></div>
   <div class="stat"><b>{{ batch.result.skipped }}</b><span>skipped</span></div>
-  <div class="stat"><b>{{ batch.result.families }}</b><span>families started</span></div>
+  <div class="stat"><b>{{ batch.result.families }}</b><span>{{ terms.households|lower }} started</span></div>
 </div>
 {% else %}
 <div class="stats">
@@ -63,7 +63,7 @@
 </table>
 </div>
 {% if batch.state == "review" %}
-<p class="help">Updating never erases what's on file. It fills empty fields and turns Email OK or Text OK on only when the file clearly says yes. New people are added as Guest, with the source "{{ batch.source }}". Addresses go on the person's family; one is started if they have none.</p>
+<p class="help">Updating never erases what's on file. It fills empty fields and turns Email OK or Text OK on only when the file clearly says yes. New {{ terms.people|lower }} are added as Guest, with the source "{{ batch.source }}". Addresses go on the {{ terms.person|lower }}'s {{ terms.household|lower }}; one is started if they have none.</p>
 <div class="formbar">
   <button type="submit" name="action" value="commit" class="btn-primary" data-confirm="Import these rows now?">Import</button>
   <button type="submit" name="action" value="discard" data-confirm="Discard this file? Nothing will be saved.">Discard</button>

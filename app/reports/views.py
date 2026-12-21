@@ -10,6 +10,7 @@ from django.http import HttpResponse
 from django.shortcuts import render
 from django.utils import timezone
 
+from core.models import TempleSettings
 from events.models import Attendance, Event, EventType
 from groups.models import Membership, TempleGroup
 from people.models import CustomField, Family, Person
@@ -93,16 +94,18 @@ def people_csv(request):
     fields = list(CustomField.objects.filter(applies_to="person", active=True))
     qs = _filtered_people(f).select_related("family").order_by(Lower("last_name"), Lower("first_name"), "pk")
     response = _csv_response("people.csv")
+    t = TempleSettings.load().terms
+    second = [t.spiritual_label] if t.spiritual_name else []
     w = csv.writer(response)
     w.writerow(
-        ["ID", "First name", "Last name", "Spiritual name", "Family", "Family role", "Status", "Email", "Mobile",
+        ["ID", "First name", "Last name"] + second + [t.household, f"{t.household} role", "Status", "Email", "Mobile",
          "Work phone", "Birthday", "Birth year", "First visit", "Member since", "Email OK", "Text OK", "Photo OK",
          "Contact source"] + [cf.label for cf in fields]
     )
     for p in qs.iterator(chunk_size=500):
         custom = p.custom or {}
         w.writerow(
-            [p.pk, p.first_name, p.last_name, p.spiritual_name, p.family.name if p.family_id else "",
+            [p.pk, p.first_name, p.last_name] + ([p.spiritual_name] if second else []) + [p.family.name if p.family_id else "",
              p.get_family_role_display() if p.family_role else "", p.get_status_display(), p.email, p.mobile,
              p.work_phone, p.birthday, p.birth_year or "", p.first_visit or "", p.joined_on or "",
              _yes(p.email_ok), _yes(p.text_ok), _yes(p.photo_ok), p.contact_source]

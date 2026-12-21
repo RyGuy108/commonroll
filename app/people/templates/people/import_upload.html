@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="pagehead">
-  <div><h1>Import contacts</h1><p class="sub">Nothing is saved to people until you review every row and press Import.</p></div>
+  <div><h1>Import contacts</h1><p class="sub">Nothing is saved to {{ terms.people|lower }} until you review every row and press Import.</p></div>
   <div class="actions"><a class="btn" href="{% url 'core:admin_home' %}">Admin</a></div>
 </div>
 <div class="cols">

@@ -105,7 +105,7 @@ def _donor_story(temple, year, donor, st, today):
         tail.append(_p(f"{temple.name} is a tax-exempt organization, EIN {temple.tax_id}.", st["small"]))
     tail.append(Spacer(1, 0.35 * inch))
     tail.append(_p("______________________________", st["normal"]))
-    tail.append(_p(temple.statement_signer or "For the temple", st["normal"]))
+    tail.append(_p(temple.statement_signer or f"For {temple.name}", st["normal"]))
     story.append(KeepTogether(tail))
     return story
 

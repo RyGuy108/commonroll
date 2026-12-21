@@ -18,7 +18,7 @@ compile and the whole app is a few hundred kilobytes.
 | Donations | funds, deposits, fast payment entry split across funds, closed deposits locked, pledges, year-end statements (PDF) |
 | Email | to a group, a status or everyone; only people marked Email OK with an address, one copy each; preview shows who is skipped and why; sent history |
 | Reports | printable directory, people / families / group roster CSVs, birthdays, anniversaries, attendance, consent summary; giving reports are under Donations |
-| Admin | staff accounts and roles (temporary passwords, two-factor reset), temple settings, extra fields, CSV contact import with review, audit log, latest backups |
+| Admin | staff accounts and roles (temporary passwords, two-factor reset), settings (name, type of organization and the words used on screens), extra fields, CSV contact import with review, audit log, latest backups |
 
 Staff roles: **Admin**, **CRM coordinator**, **Event coordinator**, **Finance
 coordinator** (see `accounts/roles.py`). Every account needs two-factor sign-in

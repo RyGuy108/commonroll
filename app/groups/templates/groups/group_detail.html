@@ -5,7 +5,7 @@
 <div class="pagehead">
   <div>
     <h1>{{ g.name }}</h1>
-    <p class="sub">{{ g.get_kind_display }} · {{ roster|length }} {% if roster|length == 1 %}person{% else %}people{% endif %}{% if not g.active %} · <span class="tag">Inactive</span>{% endif %}</p>
+    <p class="sub">{{ g.get_kind_display }} · {{ roster|length }} {% if roster|length == 1 %}{{ terms.person|lower }}{% else %}{{ terms.people|lower }}{% endif %}{% if not g.active %} · <span class="tag">Inactive</span>{% endif %}</p>
   </div>
   <div class="actions">
     {% if can.email %}<a class="btn" href="{% url 'comms:compose' %}?group={{ g.pk }}">Email this group</a>{% endif %}
@@ -19,7 +19,7 @@
 {% if can.manage_groups %}
 <form method="post" action="{% url 'groups:add_members' g.pk %}" class="panel add-members" id="add-members">
   {% csrf_token %}
-  <label for="pick-person"><b>Add people</b> <span class="help">as {{ g.role_list.0 }}. Pick one or more names, then press Add.</span></label>
+  <label for="pick-person"><b>Add {{ terms.people|lower }}</b> <span class="help">as {{ g.role_list.0 }}. Pick one or more names, then press Add.</span></label>
   <div class="actions">
     <input id="pick-person" name="person_text" type="search" list="pick-options" data-suggest="{% url 'people:suggest' %}" data-target="#pick-id" placeholder="Type a name, email or phone" autocomplete="off">
     <datalist id="pick-options"></datalist>
