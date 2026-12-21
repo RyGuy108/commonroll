@@ -1,0 +1,7 @@
+<form method="post" action="{% url 'people:person_contact' p.pk %}" data-inline="#contact" class="form">
+  {% csrf_token %}
+  {% if saved %}<p class="tag tag-ok" role="status">Saved</p>{% endif %}
+  <div class="row">{% include "includes/field.html" with field=contact_form.email %}{% include "includes/field.html" with field=contact_form.mobile %}</div>
+  <div class="checks">{% include "includes/field.html" with field=contact_form.email_ok %}{% include "includes/field.html" with field=contact_form.text_ok %}{% include "includes/field.html" with field=contact_form.photo_ok %}</div>
+  <div class="formbar"><button type="submit" class="btn-primary">Save contact</button></div>
+</form>

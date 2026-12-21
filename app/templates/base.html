@@ -1,0 +1,55 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ title|default:"Temple CRM" }}{% endblock %} · {{ temple.name|default:"Temple CRM" }}</title>
+<link rel="icon" href="{% static 'crm/temple-mark.svg' %}" type="image/svg+xml">
+<link rel="stylesheet" href="{% static 'crm/app.css' %}">
+<script src="{% static 'crm/app.js' %}" defer></script>
+{% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+<header class="topbar">
+  <a class="brand" href="{% url 'core:today' %}"><img src="{% static 'crm/temple-mark.svg' %}" alt="" width="26" height="26"><span>{{ temple.name }}</span></a>
+  <form class="search" action="{% url 'people:list' %}" method="get" role="search">
+    <label class="sr-only" for="q">Search people and families</label>
+    <input id="q" name="q" type="search" placeholder="Search name, email or phone" value="{{ request.GET.q|default:'' }}" autocomplete="off">
+  </form>
+  <details class="usermenu">
+    <summary>{{ user.get_full_name|default:user.get_username }}</summary>
+    <div>
+      <a href="{% url 'accounts:me' %}">My account</a>
+      <form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}<button type="submit" class="linklike">Sign out</button></form>
+    </div>
+  </details>
+</header>
+<div class="shell">
+<nav class="sidebar" aria-label="Main">
+  {% with s=request.resolver_match.app_name n=request.resolver_match.url_name %}
+  <a href="{% url 'core:today' %}" {% if s == 'core' and n == 'today' %}aria-current="page"{% endif %}>Today</a>
+  <a href="{% url 'people:list' %}" {% if s == 'people' and n != 'families' and n != 'family' %}aria-current="page"{% endif %}>People</a>
+  <a href="{% url 'people:families' %}" {% if n == 'families' or n == 'family' %}aria-current="page"{% endif %}>Families</a>
+  <a href="{% url 'groups:list' %}" {% if s == 'groups' %}aria-current="page"{% endif %}>Groups</a>
+  <a href="{% url 'events:list' %}" {% if s == 'events' and n != 'checkin' %}aria-current="page"{% endif %}>Events</a>
+  {% if can.checkin %}<a href="{% url 'events:checkin' %}" {% if n == 'checkin' %}aria-current="page"{% endif %}>Check-in</a>{% endif %}
+  {% if can.finance %}<a href="{% url 'finance:home' %}" {% if s == 'finance' %}aria-current="page"{% endif %}>Donations</a>{% endif %}
+  {% if can.email %}<a href="{% url 'comms:compose' %}" {% if s == 'comms' %}aria-current="page"{% endif %}>Email</a>{% endif %}
+  <a href="{% url 'reports:home' %}" {% if s == 'reports' %}aria-current="page"{% endif %}>Reports</a>
+  {% if can.admin %}<a class="sep" href="{% url 'core:admin_home' %}" {% if s == 'core' and n != 'today' %}aria-current="page"{% endif %}>Admin</a>{% endif %}
+  {% endwith %}
+</nav>
+<main id="main">
+  {% if messages %}<ul class="messages">{% for m in messages %}<li class="msg-{{ m.tags }}">{{ m }}</li>{% endfor %}</ul>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+</div>
+<nav class="bottomnav" aria-label="Quick">
+  <a href="{% url 'core:today' %}">Today</a>
+  <a href="{% url 'people:list' %}">People</a>
+  {% if can.edit_people %}<a href="{% url 'people:add_family' %}">Add</a>{% endif %}
+  {% if can.checkin %}<a href="{% url 'events:checkin' %}">Check-in</a>{% endif %}
+  {% if can.finance %}<a href="{% url 'finance:home' %}">Donations</a>{% endif %}
+</nav>
+</body>
+</html>

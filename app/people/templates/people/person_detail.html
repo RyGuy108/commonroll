@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block content %}
+<div class="pagehead">
+  <div>
+    <h1>{{ p.full_name }}</h1>
+    <p class="sub">{% if p.spiritual_name %}{{ p.spiritual_name }} · {% endif %}{{ p.get_status_display }}{% if p.family_id %} · <a href="{{ p.family.get_absolute_url }}">{{ p.family.name }}</a>{% if p.family_role %} ({{ p.get_family_role_display|lower }}){% endif %}{% endif %}</p>
+  </div>
+  <div class="actions">
+    {% if can.edit_people %}<a class="btn" id="edit-person" href="{% url 'people:edit_person' p.pk %}">Edit details</a>{% endif %}
+    {% if can.delete %}<form method="post" action="{% url 'people:delete_person' p.pk %}">{% csrf_token %}<button class="btn-danger" data-confirm="Delete {{ p.full_name }}? This can't be undone.">Delete</button></form>{% endif %}
+  </div>
+</div>
+<div class="cols">
+  <section class="panel">
+    <h2>Contact</h2>
+    {% if can.edit_people %}
+      <div id="contact">{% include "people/_contact.html" %}</div>
+    {% else %}
+      <dl class="facts">
+        <dt>Email</dt><dd>{{ p.email|default:"—" }}</dd><dt>Mobile</dt><dd>{{ p.mobile|default:"—" }}</dd>
+        <dt>Consent</dt><dd>{% if p.email_ok %}<span class="tag tag-ok">Email OK</span>{% endif %} {% if p.text_ok %}<span class="tag tag-ok">Text OK</span>{% endif %} {% if p.photo_ok %}<span class="tag tag-ok">Photo OK</span>{% endif %}{% if not p.email_ok and not p.text_ok and not p.photo_ok %}None given{% endif %}</dd>
+      </dl>
+    {% endif %}
+  </section>
+  <section class="panel">
+    <h2>Details</h2>
+    <dl class="facts">
+      {% if p.birthday %}<dt>Birthday</dt><dd>{{ p.birthday }}{% if p.birth_year %}, {{ p.birth_year }} (age {{ p.age }}){% endif %}</dd>{% endif %}
+      {% if p.gender %}<dt>Gender</dt><dd>{{ p.get_gender_display }}</dd>{% endif %}
+      {% if p.work_phone %}<dt>Work phone</dt><dd>{{ p.work_phone }}</dd>{% endif %}
+      {% if p.first_visit %}<dt>First visit</dt><dd>{{ p.first_visit|date:"M j, Y" }}</dd>{% endif %}
+      {% if p.joined_on %}<dt>Member since</dt><dd>{{ p.joined_on|date:"M j, Y" }}</dd>{% endif %}
+      {% if p.contact_source %}<dt>Came from</dt><dd>{{ p.contact_source }}</dd>{% endif %}
+      {% for label, value in custom %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+      <dt>On file since</dt><dd>{{ p.created_at|date:"M j, Y" }}</dd>
+    </dl>
+    {% if p.family_id %}
+    <h3>Family</h3>
+    <ul class="list-plain">
+      {% for r in relatives %}<li><a href="{{ r.get_absolute_url }}">{{ r.full_name }}</a> <span class="muted">{{ r.get_family_role_display }}</span></li>{% empty %}<li class="muted">No one else in this family.</li>{% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+  <section class="panel">
+    <h2>Groups</h2>
+    <ul class="list-plain">{% for m in memberships %}<li><a href="{{ m.group.get_absolute_url }}">{{ m.group.name }}</a> <span class="muted">{{ m.role }}</span></li>{% empty %}<li class="muted">Not in any group.</li>{% endfor %}</ul>
+    <h3>Recent attendance</h3>
+    <ul class="list-plain">{% for a in attendance %}<li><a href="{{ a.event.get_absolute_url }}">{{ a.event.title }}</a> <span class="muted">{{ a.event.starts_at|date:"M j, Y" }}</span></li>{% empty %}<li class="muted">No check-ins yet.</li>{% endfor %}</ul>
+  </section>
+  {% if giving %}
+  <section class="panel">
+    <h2>Giving in {{ giving.year }}</h2>
+    <div class="stats"><div class="stat"><b>${{ giving.total|floatformat:2|intcomma }}</b><span>{{ giving.count }} gift{{ giving.count|pluralize }}</span></div></div>
+  </section>
+  {% endif %}
+</div>
+{% if note_form %}
+<h2>Notes</h2>
+<form method="post" action="{% url 'people:add_note' 'person' p.pk %}" class="form">{% csrf_token %}{% include "includes/field.html" with field=note_form.text %}<div class="formbar"><button type="submit">Add note</button></div></form>
+<ul class="list-plain" style="margin-top:1rem">
+  {% for n in notes %}<li><div>{{ n.text|linebreaksbr }}</div><div class="help">{{ n.created_by.get_full_name|default:n.created_by }} · {{ n.created_at|date:"M j, Y g:i A" }}
+    <form method="post" action="{% url 'people:delete_note' n.pk %}" style="display:inline">{% csrf_token %}<button class="linklike" data-confirm="Delete this note?">Delete</button></form></div></li>{% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

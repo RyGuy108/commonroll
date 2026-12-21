@@ -1,0 +1,54 @@
+name: Temple CRM
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['app/**', '.github/workflows/temple-crm.yml']
+  push:
+    branches: [main]
+    paths: ['app/**', '.github/workflows/temple-crm.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: crm
+          POSTGRES_PASSWORD: crm
+          POSTGRES_DB: crm
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U crm" --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: app
+    env:
+      CRM_TESTING: '1'
+      CRM_DATABASE_URL: postgres://crm:crm@localhost:5432/crm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            app
+            .github
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: app/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python manage.py check --deploy --fail-level ERROR
+        env:
+          CRM_SECRET_KEY: ci-only-${{ github.run_id }}-not-a-real-secret-key-value-1234567890
+      - run: python manage.py makemigrations --check --dry-run
+      - run: python manage.py test --parallel 2 -v 2
+      - name: Tests on SQLite too
+        run: python manage.py test
+        env:
+          CRM_DATABASE_URL: ''

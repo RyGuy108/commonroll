@@ -1,0 +1,8 @@
+{% extends "bare.html" %}
+{% block title %}Recovery codes{% endblock %}
+{% block content %}
+<h1>Save your recovery codes</h1>
+<p>If you lose your phone, each of these codes signs you in once. Print them or keep them somewhere safe. They won't be shown again.</p>
+<ol class="codes">{% for c in codes %}<li>{{ c }}</li>{% endfor %}</ol>
+<p><a class="btn btn-primary" href="{{ next }}">I saved them</a></p>
+{% endblock %}

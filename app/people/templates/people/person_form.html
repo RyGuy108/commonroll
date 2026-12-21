@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead"><div><h1>{{ title }}</h1></div></div>
+{% if dupes %}
+<div class="messages"><li class="msg-warning">Someone with this email or phone is already on file:
+  {% for d in dupes %}<a href="{{ d.get_absolute_url }}">{{ d.full_name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}. Check before adding a second record.</li></div>
+{% endif %}
+<form method="post" class="form" novalidate>
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  <div class="row">{% include "includes/field.html" with field=form.first_name %}{% include "includes/field.html" with field=form.last_name %}</div>
+  <div class="row">{% include "includes/field.html" with field=form.email %}{% include "includes/field.html" with field=form.mobile %}</div>
+  <fieldset><legend>Consent</legend><div class="checks">
+    {% include "includes/field.html" with field=form.email_ok %}{% include "includes/field.html" with field=form.text_ok %}{% include "includes/field.html" with field=form.photo_ok %}
+  </div></fieldset>
+  <div class="row">{% include "includes/field.html" with field=form.status %}{% include "includes/field.html" with field=form.spiritual_name %}</div>
+  <div class="row"><div class="field"><label for="family-pick">Family</label>{{ form.family }}<input id="family-pick" type="search" list="family-options" data-suggest="{% url 'people:suggest' %}?kind=family" data-target="#{{ form.family.id_for_label }}" value="{{ form.family_label }}" placeholder="Type a family name" autocomplete="off"><datalist id="family-options"></datalist>{{ form.family.errors }}</div>{% include "includes/field.html" with field=form.family_name_new %}{% include "includes/field.html" with field=form.family_role %}</div>
+  <details class="more" {% if p or form.errors %}open{% endif %}>
+    <summary>More details</summary>
+    <div class="form" style="margin-top:.75rem">
+      <div class="row">{% include "includes/field.html" with field=form.birth_month %}{% include "includes/field.html" with field=form.birth_day %}{% include "includes/field.html" with field=form.birth_year %}</div>
+      <div class="row">{% include "includes/field.html" with field=form.gender %}{% include "includes/field.html" with field=form.work_phone %}</div>
+      <div class="row">{% include "includes/field.html" with field=form.first_visit %}{% include "includes/field.html" with field=form.joined_on %}{% include "includes/field.html" with field=form.contact_source %}</div>
+      {% for f in form.custom_bound_fields %}{% include "includes/field.html" with field=f %}{% endfor %}
+    </div>
+  </details>
+  <div class="formbar">
+    <button type="submit" class="btn-primary">Save</button>
+    {% if not p %}<button type="submit" name="add_another" value="1">Save and add another</button>{% endif %}
+    <a href="{% if p %}{{ p.get_absolute_url }}{% else %}{% url 'people:list' %}{% endif %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

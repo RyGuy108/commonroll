@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>My account</h1>
+<dl class="facts" style="margin:1rem 0">
+  <dt>Username</dt><dd>{{ user.get_username }}</dd>
+  <dt>Email</dt><dd>{{ user.email|default:"—" }}</dd>
+  <dt>Roles</dt><dd>{% for g in user.groups.all %}<span class="tag tag-accent">{{ g.name }}</span> {% empty %}{% if user.is_superuser %}<span class="tag tag-accent">Admin</span>{% else %}None yet. Ask an admin.{% endif %}{% endfor %}</dd>
+  <dt>Two-factor sign-in</dt><dd>{% if profile.totp_confirmed %}On · {{ profile.recovery_hashes|length }} recovery codes left{% else %}Off{% endif %}</dd>
+</dl>
+<div class="actions">
+  <a class="btn" href="{% url 'accounts:password_change' %}">Change password</a>
+  {% if profile.totp_confirmed %}<form method="post" action="{% url 'accounts:2fa_recovery' %}">{% csrf_token %}<button data-confirm="Make new recovery codes? The old ones stop working.">New recovery codes</button></form>
+  {% else %}<a class="btn btn-primary" href="{% url 'accounts:2fa_setup' %}">Turn on two-factor sign-in</a>{% endif %}
+</div>
+{% endblock %}

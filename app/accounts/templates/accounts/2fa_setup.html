@@ -1,0 +1,18 @@
+{% extends "bare.html" %}
+{% block title %}Set up two-factor sign-in{% endblock %}
+{% block content %}
+<h1>Set up two-factor sign-in</h1>
+<p>{% if required %}Every staff account needs this before it can open temple records.{% endif %} It takes about a minute.</p>
+<ol>
+  <li>Install an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or 1Password.</li>
+  <li>In the app, add an account and choose to enter a setup key. Use this key:
+    <p class="mono" style="font-size:1.1rem;letter-spacing:.05em;user-select:all">{{ secret_groups }}</p>
+    <p class="help">On this phone you can instead <a href="{{ uri }}">open it in your app</a>.</p></li>
+  <li>Type the 6-digit code the app shows.</li>
+</ol>
+<form method="post" class="form">{% csrf_token %}
+  {% include "includes/field.html" with field=form.code %}
+  <input type="hidden" name="next" value="{{ next }}">
+  <div class="formbar"><button type="submit" class="btn-primary">Turn on</button></div>
+</form>
+{% endblock %}
