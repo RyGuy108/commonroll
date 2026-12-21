@@ -17,7 +17,7 @@ from django.urls import reverse
 class Fund(models.Model):
     audited = True
 
-    name = models.CharField(max_length=80, unique=True, help_text="e.g. General, Building, Food for Life, Nitya Seva.")
+    name = models.CharField(max_length=80, unique=True, help_text="e.g. General, Building, Scholarships.")
     description = models.CharField(max_length=200, blank=True)
     deductible = models.BooleanField(default=True, help_text="Gifts to this fund are tax-deductible by default.")
     active = models.BooleanField(default=True)

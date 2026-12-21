@@ -32,12 +32,14 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 export CRM_DEBUG=1 CRM_REQUIRE_2FA=0
 python manage.py migrate
-python manage.py createsuperuser
 python manage.py seed_demo        # optional: made-up demo data
 python manage.py runserver
 ```
 
-Open http://localhost:8000.
+Open http://localhost:8000. The first visit opens setup: your organization's
+name and type, currency, fiscal year, starter funds and the first admin
+account. The type fills in the words and lists (Admin > Settings and
+Admin > Lists), and all of them can be changed later.
 
 ## Tests
 
@@ -47,7 +49,7 @@ CRM_TESTING=1 python manage.py test
 
 CI runs them on PostgreSQL and SQLite (`.github/workflows/temple-crm.yml`).
 
-## Run it for the temple
+## Run it on a server
 
 On any small Linux server with Docker:
 
@@ -61,11 +63,15 @@ CRM_CSRF_ORIGINS=https://crm.example.org
 CRM_EMAIL_HOST=smtp.example.org
 CRM_EMAIL_USER=...
 CRM_EMAIL_PASSWORD=...
-CRM_EMAIL_FROM=ISKCON of Round Rock <crm@example.org>
+CRM_EMAIL_FROM=Your organization <crm@example.org>
+CRM_SETUP_CODE=<a code you'll type on the setup page>
 ENV
 docker compose up -d
-docker compose exec web python manage.py createsuperuser
 ```
+
+Then open the site and finish setup. With `CRM_SETUP_CODE` set, the setup
+page asks for it, so nobody else can claim the first admin account before
+you do. Setup closes for good once any staff account exists.
 
 Put HTTPS in front of it (Caddy or the host's proxy). The same image runs on
 Railway or Render with `CRM_DATABASE_URL` pointing at their Postgres.

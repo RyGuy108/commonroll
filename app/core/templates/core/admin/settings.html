@@ -31,6 +31,7 @@
     <legend>Giving statements</legend>
     <div class="row">
       {% include "includes/field.html" with field=form.tax_id %}
+      {% include "includes/field.html" with field=form.currency %}
       {% include "includes/field.html" with field=form.fiscal_year_start_month %}
     </div>
     {% include "includes/field.html" with field=form.statement_note %}

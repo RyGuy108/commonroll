@@ -10,13 +10,17 @@ from .testing import make_user, settings_form_data, sign_in
 class WordsTests(TestCase):
     def setUp(self):
         sign_in(self.client, make_user("admin", ADMIN))
+        org = TempleSettings.load()
+        org.org_type = "temple"
+        org.apply_preset_terms()
+        org.save()
 
     def save(self, **changes):
         r = self.client.post(reverse("core:temple_settings"), settings_form_data(TempleSettings.load(), **changes))
         self.assertRedirects(r, reverse("core:temple_settings"))
         return TempleSettings.load()
 
-    def test_defaults_keep_the_temple_wording(self):
+    def test_temple_preset_keeps_the_temple_wording(self):
         org = TempleSettings.load()
         self.assertEqual((org.org_type, org.term_households, org.term_gifts), ("temple", "Families", "Donations"))
         r = self.client.get(reverse("people:add_person"))

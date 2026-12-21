@@ -1,9 +1,9 @@
 from django.conf import settings
 from django.db import models
 
-from .presets import LIST_KINDS, ORG_TYPES, TERMS
+from .presets import CURRENCIES, CURRENCY_SYMBOLS, LIST_KINDS, ORG_TYPES, TERMS
 
-_T = TERMS["temple"]
+_T = TERMS["other"]
 
 
 def _term(label, key):
@@ -27,14 +27,15 @@ class Terms:
 class TempleSettings(models.Model):
     """One row with the organization's own details and words, used on screens, emails and statements."""
 
-    org_type = models.CharField("type of organization", max_length=20, choices=ORG_TYPES, default="temple")
-    name = models.CharField(max_length=120, default="ISKCON of Round Rock")
-    address = models.CharField(max_length=200, default="4305 Sam Bass Road", blank=True)
-    city = models.CharField(max_length=80, default="Round Rock", blank=True)
-    state = models.CharField(max_length=40, default="TX", blank=True)
-    zip_code = models.CharField(max_length=20, default="78681", blank=True)
-    phone = models.CharField(max_length=40, default="(512) 655-9642", blank=True)
-    email = models.EmailField(default="iskconofroundrock@gmail.com", blank=True)
+    org_type = models.CharField("type of organization", max_length=20, choices=ORG_TYPES, default="other")
+    name = models.CharField(max_length=120, default="Our organization")
+    address = models.CharField(max_length=200, blank=True)
+    city = models.CharField(max_length=80, blank=True)
+    state = models.CharField(max_length=40, blank=True)
+    zip_code = models.CharField(max_length=20, blank=True)
+    phone = models.CharField(max_length=40, blank=True)
+    email = models.EmailField(blank=True)
+    currency = models.CharField(max_length=3, choices=[(c, c) for c, _ in CURRENCIES], default="USD")
     tax_id = models.CharField("EIN", max_length=20, blank=True, help_text="Printed on giving statements.")
     fiscal_year_start_month = models.PositiveSmallIntegerField(
         default=1, help_text="1 = January. Finance reports group gifts by this year."
@@ -58,7 +59,7 @@ class TempleSettings(models.Model):
     term_giver = _term("one giver", "term_giver")
     term_givers = _term("givers", "term_givers")
     spiritual_name_enabled = models.BooleanField(
-        "keep a second name", default=True,
+        "keep a second name", default=False,
         help_text="An extra name field on each person, such as a spiritual, religious or preferred name.",
     )
     spiritual_name_label = models.CharField("second name is called", max_length=40, default="Spiritual name")
@@ -73,10 +74,25 @@ class TempleSettings(models.Model):
 
     @classmethod
     def load(cls):
+        from . import choices
+
+        cached = choices.request_cached("_org")
+        if cached is not None:
+            return cached
         obj = cls.objects.first()
         if obj is None:
             obj = cls.objects.create()
-        return obj
+        return choices.request_cache_put("_org", obj)
+
+    def save(self, *args, **kwargs):
+        from . import choices
+
+        super().save(*args, **kwargs)
+        choices.request_cache_forget("_org")
+
+    @property
+    def currency_symbol(self):
+        return CURRENCY_SYMBOLS.get(self.currency, "")
 
     @property
     def terms(self):

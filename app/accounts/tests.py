@@ -42,6 +42,7 @@ class RoleTests(TestCase):
 @override_settings(REQUIRE_2FA=True)
 class SignInTests(TestCase):
     def test_pages_need_sign_in(self):
+        make_user("someone", CRM)  # with no accounts at all, pages go to first-run setup
         r = self.client.get("/people/")
         self.assertRedirects(r, "/accounts/login/?next=/people/", fetch_redirect_response=False)
 

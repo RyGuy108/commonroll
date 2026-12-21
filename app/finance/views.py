@@ -22,6 +22,7 @@ from people.models import Family, Person
 from . import fiscal, giving, statements
 from .forms import DepositForm, FundForm, PaymentForm, PledgeForm, line_formset
 from .models import Deposit, Fund, Payment, PaymentLine, Pledge
+from .templatetags.money import money
 
 PAGE = 50
 MONEY = DecimalField(max_digits=14, decimal_places=2)
@@ -219,7 +220,7 @@ def payment_add(request, pk):
         else:
             saved = {"payment": payment, "total": lines.total}
             if not _inline(request):
-                messages.success(request, f"Saved {payment.giver_name}, ${lines.total:,.2f}.")
+                messages.success(request, f"Saved {payment.giver_name}, {money(lines.total)}.")
                 return redirect(deposit)
             kind = form.cleaned_data["giver_kind"]
             form = _new_payment_form(deposit, kind=kind, date_=payment.date, method=payment.method)
@@ -415,7 +416,7 @@ def pledge_edit(request, pk=None):
     form = PledgeForm(request.POST or None, instance=pledge or Pledge(), initial=initial)
     if request.method == "POST" and form.is_valid():
         saved = form.save()
-        messages.success(request, f"Saved the pledge of ${saved.amount:,.2f} to {saved.fund}.")
+        messages.success(request, f"Saved the pledge of {money(saved.amount)} to {saved.fund}.")
         return redirect(f"{_url('finance:pledges')}?fy={saved.fiscal_year}")
     return render(request, "finance/pledge_form.html", {"title": "Edit pledge" if pledge else "Add pledge", "form": form, "pledge": pledge})
 

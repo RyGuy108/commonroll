@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load humanize %}
+{% load humanize money %}
 {% block content %}
 <div class="pagehead">
   <div>
@@ -59,7 +59,7 @@
   {% if giving %}
   <section class="panel">
     <h2>Giving in {{ giving.year }}</h2>
-    <div class="stats"><div class="stat"><b>${{ giving.total|floatformat:2|intcomma }}</b><span>{{ giving.count }} gift{{ giving.count|pluralize }}</span></div></div>
+    <div class="stats"><div class="stat"><b>{{ giving.total|money }}</b><span>{{ giving.count }} gift{{ giving.count|pluralize }}</span></div></div>
     <ul class="list-plain">
       <li><a href="{% url 'finance:person_giving' p.pk %}">Giving history</a></li>
       {% if p.family_id %}<li><a href="{% url 'finance:statement_pdf' giving.year 'family' p.family_id %}">{{ giving.year }} statement for the {{ p.family.name }} (PDF)</a></li>
