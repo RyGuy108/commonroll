@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead"><div><h1>Attendance</h1><p class="sub">{{ start|date:"M j, Y" }} to {{ end|date:"M j, Y" }}</p></div></div>
+<form method="get" class="actions no-print" style="margin-bottom:1rem">
+  <label>From <input type="date" name="start" value="{{ start|date:'Y-m-d' }}"></label>
+  <label>To <input type="date" name="end" value="{{ end|date:'Y-m-d' }}"></label>
+  <select name="type" aria-label="Event type"><option value="">All event types</option>{% for t in types %}<option value="{{ t.pk }}" {% if kind == t.pk|stringformat:"s" %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select>
+  <button type="submit">Show</button>
+</form>
+<div class="stats">
+  <div class="stat"><b>{{ events|length }}</b><span>events</span></div>
+  <div class="stat"><b>{{ total_checkins }}</b><span>check-ins</span></div>
+  <div class="stat"><b>{{ first_timers|length }}</b><span>first-time visitors</span></div>
+</div>
+<h2>Events</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Date</th><th>Event</th><th class="hide-phone">Type</th><th class="num">Checked in</th><th class="num">Head count</th></tr></thead>
+  <tbody>
+  {% for e in events %}
+  <tr><td class="nowrap">{{ e.starts_at|date:"D M j, Y" }}</td><td><a href="{{ e.get_absolute_url }}">{{ e.title }}</a></td><td class="hide-phone">{{ e.event_type.name|default:"" }}</td><td class="num">{{ e.checked_in }}</td><td class="num">{{ e.headcount|default_if_none:"" }}</td></tr>
+  {% empty %}
+  <tr><td colspan="5" class="empty">No events in this range.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<div class="cols" style="margin-top:1rem">
+  <section>
+    <h2>Most check-ins</h2>
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th>Person</th><th class="num">Check-ins</th></tr></thead>
+      <tbody>
+      {% for p, n in ranked %}<tr><td><a href="{{ p.get_absolute_url }}">{{ p.full_name }}</a></td><td class="num">{{ n }}</td></tr>
+      {% empty %}<tr><td colspan="2" class="empty">No check-ins in this range.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <p class="help">Top 50.</p>
+  </section>
+  <section>
+    <h2>First-time visitors</h2>
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th>Person</th><th>First check-in</th></tr></thead>
+      <tbody>
+      {% for p, first in first_timers %}<tr><td><a href="{{ p.get_absolute_url }}">{{ p.full_name }}</a></td><td class="nowrap">{{ first|date:"M j, Y" }}</td></tr>
+      {% empty %}<tr><td colspan="2" class="empty">No one checked in for the first time in this range.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

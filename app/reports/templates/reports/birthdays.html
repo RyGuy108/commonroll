@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead"><div><h1>{{ title }}</h1><p class="sub">{{ rows|length }} people</p></div></div>
+{% include "reports/_month_picker.html" %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Day</th><th>Name</th><th class="hide-phone">Family</th><th class="num">Turning</th><th class="hide-phone">Mobile</th></tr></thead>
+  <tbody>
+  {% for p, turning in rows %}
+  <tr><td class="num">{{ p.birth_day }}</td><td><a href="{{ p.get_absolute_url }}">{{ p.full_name }}</a>{% if p.spiritual_name %}<div class="help">{{ p.spiritual_name }}</div>{% endif %}</td><td class="hide-phone">{{ p.family.name|default:"" }}</td><td class="num">{{ turning|default_if_none:"" }}</td><td class="hide-phone nowrap">{{ p.mobile }}</td></tr>
+  {% empty %}
+  <tr><td colspan="5" class="empty">No birthdays on file for this month.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

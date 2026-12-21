@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% load static %}
+{% block head %}<link rel="stylesheet" href="{% static 'crm/reports.css' %}">{% endblock %}
+{% block content %}
+<div class="pagehead">
+  <div><h1>{{ temple.name }} directory</h1><p class="sub">{{ rows|length }} families · printed {{ printed|date:"F j, Y" }}</p></div>
+  <div class="actions"><button type="button" onclick="window.print()">Print</button></div>
+</div>
+<div class="directory">
+{% for fam, members in rows %}
+  <section class="dir-entry">
+    <h3><a href="{{ fam.get_absolute_url }}">{{ fam.name }}</a></h3>
+    {% for line in fam.address_lines %}<div>{{ line }}</div>{% endfor %}
+    {% if fam.home_phone %}<div>Home {{ fam.home_phone }}</div>{% endif %}
+    {% if fam.email %}<div>{{ fam.email }}</div>{% endif %}
+    <ul class="list-plain">
+      {% for p in members %}<li>{{ p.first_name }}{% if p.last_name and p.last_name not in fam.name %} {{ p.last_name }}{% endif %}{% if p.spiritual_name %} <span class="muted">({{ p.spiritual_name }})</span>{% endif %}{% if p.mobile %} <span class="muted nowrap">{{ p.mobile }}</span>{% endif %}</li>{% endfor %}
+    </ul>
+  </section>
+{% empty %}
+  <p class="muted">No families on file yet.</p>
+{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,10 @@
+/* Reports: the printable directory. */
+.directory { columns: 2 18rem; column-gap: 2rem; }
+.dir-entry { break-inside: avoid; padding: .6rem 0 .8rem; border-bottom: 1px solid var(--rule); }
+.dir-entry h3 { margin: 0 0 .2rem; }
+.dir-entry h3 a { color: var(--ink); text-decoration: none; }
+.dir-entry .list-plain li { padding: .1rem 0; border: 0; }
+@media print {
+  .directory { columns: 2; font-size: 10pt; }
+  .dir-entry { padding: .3rem 0 .4rem; }
+}

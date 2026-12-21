@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead"><div><h1>Consent summary</h1><p class="sub">{{ c.total }} people not marked inactive</p></div></div>
+<div class="stats">
+  <div class="stat"><b>{{ c.n_email_ok }}</b><span>Email OK</span></div>
+  <div class="stat"><b>{{ c.n_text_ok }}</b><span>Text OK</span></div>
+  <div class="stat"><b>{{ c.n_photo_ok }}</b><span>Photo OK</span></div>
+</div>
+<dl class="facts" style="margin-bottom:1.25rem">
+  <dt>Have an email address</dt><dd>{{ c.with_email }}</dd>
+  <dt>Email address but not Email OK</dt><dd>{{ c.email_no_ok }}</dd>
+  <dt>Email OK but no address</dt><dd>{{ c.ok_no_email }}</dd>
+  <dt>Mobile but not Text OK</dt><dd>{{ c.mobile_no_ok }}</dd>
+</dl>
+<h2>Email address but not Email OK</h2>
+<p class="help">They don't get temple email until someone confirms they agreed and ticks Email OK on their page.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Name</th><th>Email</th><th class="hide-phone">Family</th><th class="hide-phone">Status</th></tr></thead>
+  <tbody>
+  {% for p in page %}
+  <tr><td><a href="{{ p.get_absolute_url }}">{{ p.full_name }}</a></td><td>{{ p.email }}</td><td class="hide-phone">{{ p.family.name|default:"" }}</td><td class="hide-phone"><span class="tag">{{ p.get_status_display }}</span></td></tr>
+  {% empty %}
+  <tr><td colspan="4" class="empty">Everyone with an address is marked Email OK.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% include "includes/pager.html" %}
+{% endblock %}
