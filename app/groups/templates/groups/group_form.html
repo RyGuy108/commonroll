@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead"><div><h1>{{ title }}</h1>{% if g %}<p class="sub"><a href="{{ g.get_absolute_url }}">Back to {{ g.name }}</a></p>{% endif %}</div></div>
+<form method="post" class="form">
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  <div class="row">{% include "includes/field.html" with field=form.name %}{% include "includes/field.html" with field=form.kind %}</div>
+  {% include "includes/field.html" with field=form.description %}
+  {% include "includes/field.html" with field=form.roles %}
+  {% include "includes/field.html" with field=form.active %}
+  <div class="formbar"><button type="submit" class="btn-primary">Save group</button><a href="{% if g %}{{ g.get_absolute_url }}{% else %}{% url 'groups:list' %}{% endif %}">Cancel</a></div>
+</form>
+{% if g and can.delete %}
+<form method="post" action="{% url 'groups:delete' g.pk %}" style="margin-top:2rem">{% csrf_token %}<button class="btn-danger" data-confirm="Delete {{ g.name }} and its roster? People stay on file. This can't be undone.">Delete group</button></form>
+{% endif %}
+{% endblock %}

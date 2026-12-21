@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% load static %}
+{% block head %}<link rel="stylesheet" href="{% static 'groups/groups.css' %}"><script src="{% static 'groups/groups.js' %}" defer></script>{% endblock %}
+{% block content %}
+<div class="pagehead">
+  <div>
+    <h1>{{ g.name }}</h1>
+    <p class="sub">{{ g.get_kind_display }} · {{ roster|length }} {% if roster|length == 1 %}person{% else %}people{% endif %}{% if not g.active %} · <span class="tag">Inactive</span>{% endif %}</p>
+  </div>
+  <div class="actions">
+    {% if can.email %}<a class="btn" href="{% url 'comms:compose' %}?group={{ g.pk }}">Email this group</a>{% endif %}
+    <a class="btn" href="{% url 'groups:roster_csv' g.pk %}">Download roster</a>
+    {% if can.manage_groups %}<a class="btn" href="{% url 'groups:edit' g.pk %}">Edit group</a>{% endif %}
+  </div>
+</div>
+{% if g.description %}<p>{{ g.description|linebreaksbr }}</p>{% endif %}
+<p class="help">Roles: {{ g.role_list|join:", " }}</p>
+
+{% if can.manage_groups %}
+<form method="post" action="{% url 'groups:add_members' g.pk %}" class="panel add-members" id="add-members">
+  {% csrf_token %}
+  <label for="pick-person"><b>Add people</b> <span class="help">as {{ g.role_list.0 }}. Pick one or more names, then press Add.</span></label>
+  <div class="actions">
+    <input id="pick-person" name="person_text" type="search" list="pick-options" data-suggest="{% url 'people:suggest' %}" data-target="#pick-id" placeholder="Type a name, email or phone" autocomplete="off">
+    <datalist id="pick-options"></datalist>
+    <input type="hidden" id="pick-id" data-pick-into="#picked">
+    <button type="submit" class="btn-primary">Add</button>
+  </div>
+  <ul class="picked" id="picked" aria-live="polite"></ul>
+</form>
+{% endif %}
+
+<div class="table-wrap" style="margin-top:1rem">
+<table>
+  <thead><tr><th>Name</th><th>Role</th><th>Mobile</th><th class="hide-phone">Email</th><th class="hide-phone">Consent</th>{% if can.manage_groups %}<th><span class="sr-only">Remove</span></th>{% endif %}</tr></thead>
+  <tbody>
+  {% for m in roster %}
+  <tr id="m{{ m.pk }}">{% include "groups/_member_row.html" %}</tr>
+  {% empty %}
+  <tr><td colspan="6" class="empty">No one in this group yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

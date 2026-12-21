@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% load static %}
+{% block head %}<link rel="stylesheet" href="{% static 'events/events.css' %}">{% endblock %}
+{% block content %}
+<div class="pagehead">
+  <div><h1>{{ month|date:"F Y" }}</h1><p class="sub"><a href="{% url 'events:list' %}">Event list</a></p></div>
+  <div class="actions">
+    <a class="btn" href="?month={{ prev }}" rel="prev">Previous month</a>
+    {% if this_month != month|date:"Y-m" %}<a class="btn" href="?month={{ this_month }}">This month</a>{% endif %}
+    <a class="btn" href="?month={{ next }}" rel="next">Next month</a>
+  </div>
+</div>
+<div class="table-wrap">
+<table class="cal">
+  <thead><tr>{% for d in day_names %}<th scope="col">{{ d }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for week in weeks %}
+  <tr>
+    {% for cell in week %}
+    <td class="{% if not cell.in_month %}out{% endif %}{% if cell.day == today %} today{% endif %}">
+      {% if cell.in_month %}
+      <div class="daynum">{% if can.manage_events %}<a href="{% url 'events:add' %}?date={{ cell.day|date:'Y-m-d' }}" title="Add an event on {{ cell.day|date:'M j' }}">{{ cell.day.day }}</a>{% else %}{{ cell.day.day }}{% endif %}</div>
+      {% for e in cell.events %}<a class="calev{% if e.cancelled %} cancelled{% endif %}" href="{{ e.get_absolute_url }}"><span class="muted">{{ e.starts_at|time:"g:i" }}</span> {{ e.title }}</a>{% endfor %}
+      {% else %}<div class="daynum">{{ cell.day.day }}</div>{% endif %}
+    </td>
+    {% endfor %}
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

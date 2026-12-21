@@ -1,0 +1,10 @@
+/* Groups: the multi-person picker on a group page. */
+.add-members label { display: block; margin-bottom: .4rem; }
+.add-members input[type=search] { flex: 1; min-width: 14rem; }
+.picked { list-style: none; padding: 0; margin: .5rem 0 0; display: flex; flex-wrap: wrap; gap: .4rem; }
+.picked:empty { display: none; }
+.picked li { display: inline-flex; align-items: center; gap: .35rem; padding: .15rem .25rem .15rem .6rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--page); }
+.picked button { min-height: 1.7rem; padding: 0 .45rem; }
+.role-form { display: flex; gap: .4rem; align-items: center; }
+.role-form select { min-height: 2rem; padding: .2rem .4rem; }
+.js .js-hide { display: none; }
