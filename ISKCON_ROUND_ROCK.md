@@ -21,6 +21,15 @@ in later phases.
 
 ## Local development
 
+Clone without old file contents. The full history is about 3 GB, almost all
+of it upstream's old Playwright screenshots and videos (1.6 GB) and old
+translation files (1.4 GB). A partial clone keeps every commit but downloads
+file contents only when you check them out, about 60 MB:
+
+```bash
+git clone --filter=blob:none https://github.com/RyGuy108/iskcon-round-rock-crm.git
+```
+
 ChurchCRM runs locally in containers managed by DDEV. After installing a
 supported Docker provider and DDEV:
 

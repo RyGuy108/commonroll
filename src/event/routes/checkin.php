@@ -60,21 +60,40 @@ $app->get('/checkin[/{eventId}]', function (Request $request, Response $response
                 ->filterByEventId($eventId)
                 ->find();
 
+            // Load every attendee and every check-in/check-out person in one query
+            // instead of up to three queries per attendee.
+            $peopleIds = [];
             foreach ($eventAttendees as $att) {
-                $person = PersonQuery::create()->findOneById($att->getPersonId());
+                $peopleIds[] = (int) $att->getPersonId();
+                if ($att->getCheckinId()) {
+                    $peopleIds[] = (int) $att->getCheckinId();
+                }
+                if ($att->getCheckoutId()) {
+                    $peopleIds[] = (int) $att->getCheckoutId();
+                }
+            }
+            $peopleById = [];
+            if ($peopleIds !== []) {
+                foreach (PersonQuery::create()->filterById(array_values(array_unique($peopleIds)), Criteria::IN)->find() as $p) {
+                    $peopleById[(int) $p->getId()] = $p;
+                }
+            }
+
+            foreach ($eventAttendees as $att) {
+                $person = $peopleById[(int) $att->getPersonId()] ?? null;
                 if ($person === null) {
                     continue;
                 }
 
                 $checkinByName = '';
                 if ($att->getCheckinId()) {
-                    $checkinBy = PersonQuery::create()->findOneById($att->getCheckinId());
+                    $checkinBy = $peopleById[(int) $att->getCheckinId()] ?? null;
                     $checkinByName = $checkinBy ? $checkinBy->getFullName() : '';
                 }
 
                 $checkoutByName = '';
                 if ($att->getCheckoutId()) {
-                    $checkoutBy = PersonQuery::create()->findOneById($att->getCheckoutId());
+                    $checkoutBy = $peopleById[(int) $att->getCheckoutId()] ?? null;
                     $checkoutByName = $checkoutBy ? $checkoutBy->getFullName() : '';
                 }
 

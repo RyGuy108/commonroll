@@ -107,6 +107,8 @@ function listFamilies(Request $request, Response $response, array $args): Respon
     }
 
     $families = $familiesQuery->find();
+    // Load every family's members in one query; the list calls getPeople() for each row.
+    $families->populateRelation('Person');
     $pageArgs = [
         'sMode' => $sMode,
         'sRootPath' => SystemURLs::getRootPath(),

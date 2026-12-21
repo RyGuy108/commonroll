@@ -17,6 +17,14 @@ class   SystemConfig
      */
     private static ?array $configs = null;
 
+    /**
+     * Dynamic plugin.* rows loaded with the rest of config_cfg at init, keyed by name.
+     * Null when init() ran without DB rows; lookups then fall back to a query.
+     *
+     * @var array<string, string>|null
+     */
+    private static ?array $dynamicConfigs = null;
+
     private static function getSupportedLocales(): array
     {
         $localesFile = file_get_contents(SystemURLs::getDocumentRoot() . '/locale/locales.json');
@@ -361,7 +369,9 @@ class   SystemConfig
     public static function init($configs = null, bool $pruneUnknown = false): void
     {
         self::$configs = self::buildConfigs();
+        self::$dynamicConfigs = null;
         if (!empty($configs)) {
+            self::$dynamicConfigs = [];
             self::scrapeDBConfigs($configs, $pruneUnknown);
         }
     }
@@ -377,6 +387,9 @@ class   SystemConfig
     private static function scrapeDBConfigs($configs, bool $pruneUnknown): void
     {
         foreach ($configs as $config) {
+            if (strpos($config->getName(), 'plugin.') === 0) {
+                self::$dynamicConfigs[$config->getName()] = (string) $config->getValue();
+            }
             if (isset(self::$configs[$config->getName()])) {
                 //if the current config set defined by code contains the current config retrieved from the db, then cache it
                 self::$configs[$config->getName()]->setDBConfigObject($config);
@@ -497,6 +510,10 @@ class   SystemConfig
         if (!isset(self::$configs[$name])) {
             // For dynamic config keys (like plugin.*), query the database directly
             if (strpos($name, 'plugin.') === 0) {
+                // Already loaded with every other config row at init: no extra query.
+                if (self::$dynamicConfigs !== null) {
+                    return self::$dynamicConfigs[$name] ?? '';
+                }
                 $dbConfig = \ChurchCRM\model\ChurchCRM\ConfigQuery::create()->findOneByName($name);
                 return $dbConfig ? $dbConfig->getValue() : '';
             }
@@ -568,6 +585,9 @@ class   SystemConfig
                 }
                 $dbConfig->setValue($value);
                 $dbConfig->save();
+                if (self::$dynamicConfigs !== null) {
+                    self::$dynamicConfigs[$name] = (string) $dbConfig->getValue();
+                }
                 return;
             }
             throw new \Exception(gettext('An invalid configuration name has been requested') . ': ' . $name);

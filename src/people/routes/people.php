@@ -202,7 +202,8 @@ function listPeople(Request $request, Response $response, array $args): Response
         $personActiveStatus = 'all';
     }
 
-    $members->leftJoinFamily();
+    // Hydrate each row's Family in the same query (the view calls getFamily() per row).
+    $members->leftJoinWithFamily();
 
     (new ClassificationService())->filterByActiveStatus($members, $personActiveStatus);
 
