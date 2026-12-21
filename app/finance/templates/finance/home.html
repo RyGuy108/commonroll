@@ -1,0 +1,49 @@
+{% extends "finance/base.html" %}
+{% load money %}
+{% block finance %}
+<div class="pagehead">
+  <div><h1>Donations</h1><p class="sub">Fiscal year {{ fy }} runs {{ fy_label }}.</p></div>
+  <div class="actions"><a class="btn" href="{% url 'finance:deposit_add' %}">New deposit</a></div>
+</div>
+
+<section class="panel">
+  {% for d in open_deposits %}
+  <div class="open-deposit">
+    <div>
+      <h2><a href="{{ d.get_absolute_url }}">Deposit {{ d.date|date:"M j, Y" }}</a> <span class="tag tag-accent">Open</span></h2>
+      <p class="muted" style="margin:.2rem 0 0">{{ d.get_kind_display }}{% if d.comment %} · {{ d.comment }}{% endif %} · {{ d.n_payments }} gift{{ d.n_payments|pluralize }} · <b class="num">{{ d.amount|money }}</b></p>
+    </div>
+    <a class="btn btn-primary btn-big" href="{{ d.get_absolute_url }}#entry">Add payment</a>
+  </div>
+  {% empty %}
+  <div class="open-deposit">
+    <div><h2>No deposit is open</h2><p class="muted" style="margin:.2rem 0 0">Start one to enter today's gifts.</p></div>
+    <div class="actions">
+      <form method="post" action="{% url 'finance:start_deposit' %}">{% csrf_token %}<button type="submit" class="btn-primary btn-big">Start today's deposit</button></form>
+      <a href="{% url 'finance:deposit_add' %}">Other date or type</a>
+    </div>
+  </div>
+  {% endfor %}
+</section>
+
+<div class="cols" style="margin-top:1.5rem">
+  <section class="panel">
+    <h2>{{ month_start|date:"F Y" }}</h2>
+    <div class="stats"><div class="stat"><b>{{ month_total.total|money }}</b><span>{{ month_total.gifts }} gift{{ month_total.gifts|pluralize }}</span></div></div>
+    {% include "finance/_fund_table.html" with rows=month_funds total=month_total %}
+  </section>
+  <section class="panel">
+    <h2>Fiscal year {{ fy }} so far</h2>
+    <div class="stats"><div class="stat"><b>{{ fy_total.total|money }}</b><span>{{ fy_total.gifts }} gift{{ fy_total.gifts|pluralize }}</span></div></div>
+    {% include "finance/_fund_table.html" with rows=fy_funds total=fy_total %}
+  </section>
+</div>
+
+<h2>Recent closed deposits</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Date</th><th>Type</th><th class="num">Gifts</th><th class="num">Total</th></tr></thead>
+  <tbody>{% for d in recent %}<tr><td><a href="{{ d.get_absolute_url }}">{{ d.date|date:"M j, Y" }}</a></td><td>{{ d.get_kind_display }}</td><td class="num">{{ d.n_payments }}</td><td class="num">{{ d.amount|money }}</td></tr>
+  {% empty %}<tr><td colspan="4" class="empty">No closed deposits yet.</td></tr>{% endfor %}</tbody>
+</table></div>
+<p><a href="{% url 'finance:deposits' %}">All deposits</a></p>
+{% endblock %}

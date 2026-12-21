@@ -1,0 +1,38 @@
+{% load money %}
+{% if form %}
+<form method="post" action="{% url 'finance:payment_add' d.pk %}" data-inline="#entry" class="panel entry" novalidate>
+  {% csrf_token %}
+  {% if saved %}<p class="saved-note" role="status"><span class="tag tag-ok">Saved</span> {{ saved.payment.giver_name }}, <b>{{ saved.total|money }}</b>. Next gift.</p>{% endif %}
+  {% include "finance/_payment_fields.html" with focus=saved %}
+  <div class="formbar"><button type="submit" class="btn-primary">Save gift</button><span class="help">Enter saves. Date, method and fund stay for the next gift.</span></div>
+</form>
+{% endif %}
+
+<section class="panel">
+  <div class="totals-bar">
+    <div class="stat"><b>{{ totals.total|money }}</b><span>{{ totals.gifts }} gift{{ totals.gifts|pluralize }}</span></div>
+    {% if totals.non_deductible %}<div class="stat"><b>{{ totals.non_deductible|money }}</b><span>not deductible</span></div>{% endif %}
+  </div>
+  {% if fund_totals %}{% include "finance/_fund_table.html" with rows=fund_totals total=None %}{% endif %}
+</section>
+
+<h2>Gifts in this deposit</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Given by</th><th class="hide-phone">Date</th><th>Method</th><th>Funds</th><th class="num">Total</th>{% if not d.closed %}<th><span class="sr-only">Actions</span></th>{% endif %}</tr></thead>
+  <tbody>
+  {% for p in page %}
+  <tr>
+    <td>{% if p.person_id %}<a href="{% url 'finance:person_giving' p.person_id %}">{{ p.person.full_name }}</a>{% elif p.family_id %}<a href="{% url 'finance:family_giving' p.family_id %}">{{ p.family.name }}</a>{% else %}<span class="muted">Anonymous</span>{% endif %}{% if p.comment %}<div class="help">{{ p.comment }}</div>{% endif %}</td>
+    <td class="hide-phone nowrap">{{ p.date|date:"M j" }}</td>
+    <td class="nowrap">{{ p.get_method_display }}{% if p.check_number %} #{{ p.check_number }}{% endif %}</td>
+    <td class="lines-cell">{% for ln in p.lines.all %}<div>{{ ln.fund.name }} {{ ln.amount|money }}{% if ln.non_deductible %} <span class="muted">({{ ln.non_deductible|money }} not deductible)</span>{% endif %}</div>{% endfor %}</td>
+    <td class="num">{{ p.total|money }}</td>
+    {% if not d.closed %}<td><div class="row-actions"><a href="{% url 'finance:payment_edit' p.pk %}">Edit</a>
+      <form method="post" action="{% url 'finance:payment_delete' p.pk %}">{% csrf_token %}<button type="submit" class="linklike" data-confirm="Delete the gift from {{ p.giver_name }}?">Delete</button></form></div></td>{% endif %}
+  </tr>
+  {% empty %}
+  <tr><td colspan="6" class="empty">No gifts in this deposit yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% include "includes/pager.html" %}

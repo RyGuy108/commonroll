@@ -1,0 +1,29 @@
+{% extends "finance/base.html" %}
+{% load money %}
+{% block finance %}
+<div class="pagehead">
+  <div><h1>Pledges for fiscal year {{ fy }}</h1><p class="sub">{{ fy_label }} · {{ page.paginator.count }} pledge{{ page.paginator.count|pluralize }} · {{ pledged_total|money }} pledged</p></div>
+  <div class="actions"><a class="btn btn-primary" href="{% url 'finance:pledge_add' %}">Add pledge</a></div>
+</div>
+<form class="filters" method="get">
+  <div><label for="fy">Fiscal year</label><select id="fy" name="fy">{% for y in years %}<option value="{{ y }}" {% if y == fy %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></div>
+  <button type="submit">Show</button>
+</form>
+<p class="help">Given so far counts gifts to the pledge's fund in this fiscal year: by the person, if the pledge names one, otherwise by the whole family.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Pledged by</th><th>Fund</th><th class="hide-phone">How often</th><th class="num">Pledged</th><th class="num">Given so far</th><th class="num">Still to give</th><th><span class="sr-only">Actions</span></th></tr></thead>
+  <tbody>
+  {% for p in page %}
+  <tr>
+    <td>{% if p.person_id %}<a href="{% url 'finance:person_giving' p.person_id %}">{{ p.person.full_name }}</a>{% else %}<a href="{% url 'finance:family_giving' p.family_id %}">{{ p.family.name }}</a>{% endif %}{% if p.comment %}<div class="help">{{ p.comment }}</div>{% endif %}</td>
+    <td>{{ p.fund.name }}</td><td class="hide-phone">{{ p.get_frequency_display }}</td>
+    <td class="num">{{ p.amount|money }}</td><td class="num">{{ p.given|money }}</td>
+    <td class="num {% if p.remaining %}under{% else %}met{% endif %}">{% if p.remaining %}{{ p.remaining|money }}{% else %}Met{% endif %}</td>
+    <td><div class="row-actions"><a href="{% url 'finance:pledge_edit' p.pk %}">Edit</a>
+      <form method="post" action="{% url 'finance:pledge_delete' p.pk %}">{% csrf_token %}<button type="submit" class="linklike" data-confirm="Delete this pledge?">Delete</button></form></div></td>
+  </tr>
+  {% empty %}<tr><td colspan="7" class="empty">No pledges for fiscal year {{ fy }}.</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+{% include "includes/pager.html" %}
+{% endblock %}

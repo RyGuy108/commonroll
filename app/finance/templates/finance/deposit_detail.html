@@ -1,0 +1,19 @@
+{% extends "finance/base.html" %}
+{% load money %}
+{% block finance %}
+<div class="pagehead">
+  <div>
+    <h1>Deposit {{ d.date|date:"M j, Y" }}</h1>
+    <p class="sub">{{ d.get_kind_display }}{% if d.comment %} · {{ d.comment }}{% endif %} ·
+      {% if d.closed %}<span class="tag">Closed</span> {% if d.closed_at %}{{ d.closed_at|date:"M j, Y g:i A" }}{% endif %}{% if d.closed_by %} by {{ d.closed_by.get_full_name|default:d.closed_by.get_username }}{% endif %}{% else %}<span class="tag tag-accent">Open</span>{% endif %}</p>
+  </div>
+  <div class="actions">
+    <a class="btn" href="{% url 'finance:deposit_slip' d.pk %}">Deposit slip</a>
+    <a class="btn" href="{% url 'finance:deposit_csv' d.pk %}">CSV</a>
+    {% if not d.closed %}<a class="btn" href="{% url 'finance:deposit_close' d.pk %}">Close deposit</a>
+    {% elif can.admin %}<form method="post" action="{% url 'finance:deposit_reopen' d.pk %}">{% csrf_token %}<button type="submit" class="btn" data-confirm="Reopen this deposit so its gifts can change? Close it again when you are done.">Reopen</button></form>{% endif %}
+  </div>
+</div>
+{% if d.closed %}<p class="muted">This deposit is closed, so its gifts can't change.{% if not can.admin %} An admin can reopen it.{% endif %}</p>{% endif %}
+<div id="entry">{% include "finance/_entry.html" with autofocus=True %}</div>
+{% endblock %}
