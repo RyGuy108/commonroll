@@ -1,7 +1,8 @@
 # ISKCON of Round Rock CRM
 
-The temple's own people, groups, events and donations system. It replaces the
-ChurchCRM fork that used to live in this repository.
+The temple's own people, groups, events and donations system. It replaced the
+ChurchCRM fork that used to live in this repository (kept on the
+`churchcrm-final` branch).
 
 Built with Django and PostgreSQL. Pages are plain HTML from the server with a
 few lines of JavaScript for check-in and quick edits, so there is nothing to
