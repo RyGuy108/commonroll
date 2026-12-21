@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% load static %}
+{% block head %}<link rel="stylesheet" href="{% static 'events/events.css' %}">{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>Check-in</h1><p class="sub">{{ today|date:"l, F j" }}</p></div></div>
+{% if events %}
+<p>More than one event today. Pick the one you're checking people in to.</p>
+<ul class="list-plain picklist">
+  {% for e in events %}<li><a class="btn btn-big" href="{% url 'events:checkin' e.pk %}">{{ e.title }} <span class="muted">{{ e.starts_at|time:"g:i A" }} · {{ e.checked_in }} in</span></a></li>{% endfor %}
+</ul>
+{% else %}
+<p>Nothing is on the calendar for today.</p>
+{% if can.manage_events %}
+<p class="help">Start today's event and go straight to check-in:</p>
+<div class="picklist">
+  {% for t in types %}
+  <form method="post" action="{% url 'events:checkin_start' %}">{% csrf_token %}<input type="hidden" name="type" value="{{ t.pk }}"><button type="submit" class="btn-big{% if forloop.first %} btn-primary{% endif %}">Start {{ t.name }}{% if t.default_start %} <span class="muted">{{ t.default_start|time:"g:i A" }}</span>{% endif %}</button></form>
+  {% empty %}
+  <form method="post" action="{% url 'events:checkin_start' %}" class="actions">{% csrf_token %}
+    <label class="sr-only" for="start-title">Event name</label>
+    <input id="start-title" type="text" name="title" value="Sunday Feast" maxlength="140">
+    <button type="submit" class="btn-primary btn-big">Start check-in</button>
+  </form>
+  <p class="help">Add <a href="{% url 'events:types' %}">event types</a> so each one is a single tap with its usual time.</p>
+  {% endfor %}
+</div>
+{% else %}
+<p class="help">Ask an event coordinator to add today's event.</p>
+{% endif %}
+{% endif %}
+<p style="margin-top:2rem"><a href="{% url 'events:list' %}">All events</a></p>
+{% endblock %}

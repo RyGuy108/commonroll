@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% load static %}
+{% block head %}<link rel="stylesheet" href="{% static 'events/events.css' %}"><script src="{% static 'events/events.js' %}" defer></script>{% endblock %}
+{% block body_class %}checkin-page{% endblock %}
+{% block content %}
+<div class="pagehead">
+  <div>
+    <h1>{{ e.title }}{% if e.cancelled %} <span class="tag tag-warn">Cancelled</span>{% endif %}</h1>
+    <p class="sub">{{ e.starts_at|date:"l, F j" }} · {{ e.starts_at|time:"g:i A" }} · <a href="{{ e.get_absolute_url }}">Event page</a></p>
+  </div>
+</div>
+<div class="stats" id="counts" aria-live="polite">{% include "events/_counts.html" %}</div>
+
+<form method="get" action="{% url 'events:checkin' e.pk %}" class="checkin-search" role="search">
+  <label for="checkin-q" class="sr-only">Find a person by name, email or phone</label>
+  <input id="checkin-q" name="q" type="search" value="{{ q }}" placeholder="Name, email or phone" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" autofocus
+    data-checkin-search data-url="{% url 'events:checkin_search' e.pk %}" data-results="#results">
+  <button type="submit" class="hide-js">Search</button>
+</form>
+<div id="results" aria-live="polite">{% include "events/_results.html" %}</div>
+
+<div class="checkin-cols">
+  <div id="board" data-board-url="{% url 'events:checkin_board' e.pk %}">{% include "events/_board.html" %}</div>
+  <section class="panel">
+    <h2>Walk-in</h2>
+    <p class="help">New to the temple? Add them here and they're checked in.</p>
+    <div id="walkin">{% include "events/_walkin.html" %}</div>
+  </section>
+</div>
+{% endblock %}

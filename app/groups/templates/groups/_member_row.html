@@ -1,0 +1,14 @@
+<td><a href="{{ m.person.get_absolute_url }}">{{ m.person.last_name }}{% if m.person.last_name %}, {% endif %}{{ m.person.first_name }}</a></td>
+<td>{% if can.manage_groups %}
+  <form method="post" action="{% url 'groups:member_role' g.pk m.pk %}" data-inline="#m{{ m.pk }}" class="role-form">
+    {% csrf_token %}
+    <label class="sr-only" for="role{{ m.pk }}">Role for {{ m.person.full_name }}</label>
+    <select id="role{{ m.pk }}" name="role" data-autosubmit>{% for r in role_choices %}<option {% if r == m.role %}selected{% endif %}>{{ r }}</option>{% endfor %}</select>
+    <button type="submit" class="btn-small js-hide">Save</button>
+    {% if saved %}<span class="tag tag-ok" role="status">Saved</span>{% endif %}
+  </form>
+  {% else %}{{ m.role }}{% endif %}</td>
+<td class="nowrap">{{ m.person.mobile }}</td>
+<td class="hide-phone">{{ m.person.email }}</td>
+<td class="hide-phone">{% if m.person.email_ok %}<span class="tag tag-ok">Email OK</span>{% endif %} {% if m.person.text_ok %}<span class="tag tag-ok">Text OK</span>{% endif %}</td>
+{% if can.manage_groups %}<td><form method="post" action="{% url 'groups:member_remove' g.pk m.pk %}">{% csrf_token %}<button class="linklike" data-confirm="Remove {{ m.person.full_name }} from {{ g.name }}?">Remove</button></form></td>{% endif %}

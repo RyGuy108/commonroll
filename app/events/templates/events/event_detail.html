@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead">
+  <div>
+    <h1>{{ e.title }}{% if e.cancelled %} <span class="tag tag-warn">Cancelled</span>{% endif %}</h1>
+    <p class="sub">{{ e.starts_at|date:"l, F j, Y" }} · {{ e.starts_at|time:"g:i A" }}{% if e.ends_at %} to {{ e.ends_at|time:"g:i A" }}{% endif %}{% if e.location %} · {{ e.location }}{% endif %}</p>
+  </div>
+  <div class="actions">
+    {% if can.checkin and not e.cancelled %}<a class="btn btn-primary" href="{% url 'events:checkin' e.pk %}">Check people in</a>{% endif %}
+    <a class="btn" href="{% url 'events:attendance_csv' e.pk %}">Download attendance</a>
+    {% if can.manage_events %}<a class="btn" href="{% url 'events:edit' e.pk %}">Edit event</a>
+    <form method="post" action="{% url 'events:cancel' e.pk %}">{% csrf_token %}{% if e.cancelled %}<input type="hidden" name="restore" value="1"><button type="submit">Restore event</button>{% else %}<button type="submit" class="btn-danger" data-confirm="Cancel {{ e.title }}? Check-ins are kept.">Cancel event</button>{% endif %}</form>{% endif %}
+  </div>
+</div>
+<div class="stats">
+  <div class="stat"><b>{{ page.paginator.count }}</b><span>checked in</span></div>
+  <div class="stat"><b>{{ e.headcount|default:"—" }}</b><span>headcount</span></div>
+  {% if e.event_type %}<div class="stat"><b>{{ e.event_type.name }}</b><span>type</span></div>{% endif %}
+  {% if e.group %}<div class="stat"><b><a href="{{ e.group.get_absolute_url }}">{{ e.group.name }}</a></b><span>group</span></div>{% endif %}
+</div>
+{% if e.description %}<p>{{ e.description|linebreaksbr }}</p>{% endif %}
+<h2>Attendance</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Name</th><th>Checked in</th><th class="hide-phone">By</th>{% if can.checkin %}<th><span class="sr-only">Remove</span></th>{% endif %}</tr></thead>
+  <tbody>
+  {% for a in page %}
+  <tr>
+    <td><a href="{{ a.person.get_absolute_url }}">{{ a.person.full_name }}</a>{% if a.person.first_visit == day %} <span class="tag tag-accent">First visit</span>{% endif %}</td>
+    <td class="nowrap">{{ a.checked_in_at|time:"g:i A" }}{% if a.checked_in_at|date:"Ymd" != e.starts_at|date:"Ymd" %} <span class="help">{{ a.checked_in_at|date:"M j" }}</span>{% endif %}</td>
+    <td class="hide-phone">{% if a.checked_in_by %}{{ a.checked_in_by.get_full_name|default:a.checked_in_by.username }}{% else %}—{% endif %}</td>
+    {% if can.checkin %}<td><form method="post" action="{% url 'events:attendance_remove' e.pk a.pk %}">{% csrf_token %}<button class="linklike" data-confirm="Remove {{ a.person.full_name }}'s check-in?">Remove</button></form></td>{% endif %}
+  </tr>
+  {% empty %}
+  <tr><td colspan="4" class="empty">No one checked in yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% include "includes/pager.html" %}
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead"><div><h1>{{ title }}</h1><p class="sub"><a href="{% url 'events:types' %}">All event types</a></p></div></div>
+<form method="post" class="form">
+  {% csrf_token %}
+  {% include "includes/field.html" with field=form.name %}
+  <div class="row">{% include "includes/field.html" with field=form.default_start %}{% include "includes/field.html" with field=form.default_minutes %}</div>
+  <div class="formbar"><button type="submit" class="btn-primary">Save type</button><a href="{% url 'events:types' %}">Cancel</a></div>
+</form>
+<div style="margin-top:2rem">
+{% if used %}<p class="help">Events use this type, so it can't be deleted.</p>
+{% else %}<form method="post" action="{% url 'events:type_delete' t.pk %}">{% csrf_token %}<button class="btn-danger" data-confirm="Delete the type {{ t.name }}?">Delete type</button></form>{% endif %}
+</div>
+{% endblock %}

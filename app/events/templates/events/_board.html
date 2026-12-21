@@ -1,0 +1,33 @@
+<div hidden data-counts>{% include "events/_counts.html" %}</div>
+{% if note %}<p class="tag tag-ok board-note" role="status">{{ note }}</p>{% endif %}
+{% if roster %}
+<section class="panel">
+  <h2>{{ e.group.name }}</h2>
+  <ul class="list-plain checklist">
+    {% for p, at in roster %}
+    <li>
+      <span class="who">{{ p.full_name }}</span>
+      {% if at %}
+      <form method="post" action="{% url 'events:checkin_undo' e.pk %}" data-inline="#board">{% csrf_token %}<input type="hidden" name="person" value="{{ p.pk }}"><span class="tag tag-ok">In {{ at|time:"g:i A" }}</span> <button type="submit" class="btn-small">Undo</button></form>
+      {% else %}
+      <form method="post" action="{% url 'events:checkin_add' e.pk %}" data-inline="#board">{% csrf_token %}<input type="hidden" name="person" value="{{ p.pk }}"><button type="submit" class="btn-primary">Check in</button></form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+<section class="panel">
+  <h2>Checked in</h2>
+  {% if recent %}
+  <ul class="list-plain checklist">
+    {% for a in recent %}
+    <li>
+      <span class="who"><a href="{{ a.person.get_absolute_url }}">{{ a.person.full_name }}</a> <span class="help">{{ a.checked_in_at|time:"g:i A" }}{% if a.checked_in_by %} · {{ a.checked_in_by.get_full_name|default:a.checked_in_by.username }}{% endif %}</span></span>
+      <form method="post" action="{% url 'events:checkin_undo' e.pk %}" data-inline="#board">{% csrf_token %}<input type="hidden" name="person" value="{{ a.person_id }}"><button type="submit" class="btn-small">Undo</button></form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if count > recent|length %}<p class="help"><a href="{{ e.get_absolute_url }}">See all {{ count }}</a></p>{% endif %}
+  {% else %}<p class="muted">No one yet.</p>{% endif %}
+</section>

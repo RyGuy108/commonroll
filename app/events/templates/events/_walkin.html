@@ -1,0 +1,26 @@
+{% if note %}<p class="tag tag-ok board-note" role="status">{{ note }}</p>{% endif %}
+{% if refresh %}<span hidden data-refresh-board></span>{% endif %}
+{% if dupes %}
+<div class="dupes" role="alert">
+  <p><b>Someone with that email or phone is already on file.</b> Check them in instead?</p>
+  <ul class="list-plain checklist">
+    {% for d in dupes %}
+    <li>
+      <span class="who">{{ d.full_name }} <span class="help">{% if d.family_id %}{{ d.family.name }} · {% endif %}{{ d.mobile|default:d.email }}</span></span>
+      <form method="post" action="{% url 'events:checkin_add' e.pk %}" data-inline="#walkin">{% csrf_token %}<input type="hidden" name="person" value="{{ d.pk }}"><input type="hidden" name="back" value="walkin"><button type="submit" class="btn-primary">Check in {{ d.first_name }}</button></form>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+<form method="post" action="{% url 'events:walkin' e.pk %}" data-inline="#walkin" class="form walkin-form">
+  {% csrf_token %}
+  {{ walkin.non_field_errors }}
+  <div class="row">{% include "includes/field.html" with field=walkin.first_name %}{% include "includes/field.html" with field=walkin.last_name %}</div>
+  <div class="row">{% include "includes/field.html" with field=walkin.mobile %}{% include "includes/field.html" with field=walkin.email %}</div>
+  <div class="checks">{% include "includes/field.html" with field=walkin.email_ok %}{% include "includes/field.html" with field=walkin.text_ok %}</div>
+  <div class="formbar">
+    {% if dupes %}<button type="submit" name="confirm_new" value="1">No, add as a new person</button>
+    {% else %}<button type="submit" class="btn-primary">Add and check in</button>{% endif %}
+  </div>
+</form>

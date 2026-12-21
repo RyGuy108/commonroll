@@ -1,0 +1,4 @@
+<div class="stat"><b>{{ count }}</b><span>checked in now</span></div>
+<div class="stat"><b>{{ first_timers }}</b><span>first-time visitor{{ first_timers|pluralize }}</span></div>
+{% if roster %}<div class="stat"><b>{{ roster_count }} / {{ roster|length }}</b><span>of {{ e.group.name }}</span></div>{% endif %}
+{% if e.headcount %}<div class="stat"><b>{{ e.headcount }}</b><span>headcount</span></div>{% endif %}
