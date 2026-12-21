@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead">
+  <div><h1>Lists</h1><p class="sub">The choices offered on {{ terms.person|lower }}, {{ terms.household|lower }} and group forms. Rename, reorder or add items at any time; records keep their value.</p></div>
+  <div class="actions"><a class="btn" href="{% url 'core:admin_home' %}">Admin</a></div>
+</div>
+<div class="cols">
+  {% for key, title, help, items in lists %}
+  <section class="panel">
+    <h2><a href="{% url 'core:list_edit' key %}">{{ title }}</a></h2>
+    <p class="help">{{ help }}</p>
+    <ul class="list-plain">
+      {% for c in items %}<li>{% if not c.active %}<s class="muted">{{ c.label }}</s>{% else %}{{ c.label }}{% endif %}{% if c.is_default %} <span class="tag">default</span>{% endif %}{% if c.means_inactive %} <span class="tag">not active</span>{% endif %}</li>{% empty %}<li class="muted">Nothing yet.</li>{% endfor %}
+    </ul>
+    <p><a class="btn" href="{% url 'core:list_edit' key %}">Edit {{ title|lower }}</a></p>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

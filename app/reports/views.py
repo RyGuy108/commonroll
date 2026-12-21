@@ -10,6 +10,7 @@ from django.http import HttpResponse
 from django.shortcuts import render
 from django.utils import timezone
 
+from core import choices
 from core.models import TempleSettings
 from events.models import Attendance, Event, EventType
 from groups.models import Membership, TempleGroup
@@ -34,7 +35,7 @@ def _filters(request):
     consent = request.GET.get("consent", "")
     group = request.GET.get("group", "")
     return {
-        "status": status if status in dict(Person.STATUS_CHOICES) else "",
+        "status": status if status in dict(choices.choices(choices.STATUS)) else "",
         "consent": consent if consent in CONSENTS else "",
         "group": group if group.isdigit() else "",
     }
@@ -45,7 +46,7 @@ def _filtered_people(f):
     if f["status"]:
         qs = qs.filter(status=f["status"])
     else:
-        qs = qs.exclude(status="inactive")
+        qs = qs.exclude(status__in=choices.inactive_statuses())
     if f["consent"]:
         qs = qs.filter(**{f["consent"]: True})
     if f["group"]:
@@ -59,7 +60,7 @@ def home(request):
         "reports/home.html",
         {
             "title": "Reports",
-            "statuses": Person.STATUS_CHOICES,
+            "statuses": choices.choices(choices.STATUS),
             "consents": CONSENTS.items(),
             "groups": TempleGroup.objects.filter(active=True).only("id", "name"),
             "today": date.today(),
@@ -74,16 +75,16 @@ def directory(request):
         .prefetch_related(
             Prefetch(
                 "members",
-                queryset=Person.objects.exclude(status="inactive").only(
+                queryset=Person.objects.exclude(status__in=choices.inactive_statuses()).only(
                     "id", "family_id", "first_name", "last_name", "spiritual_name", "family_role", "mobile", "email"
                 ),
             )
         )
     )
-    order = {"head": 0, "spouse": 1, "child": 2, "relative": 3, "other": 4, "": 5}
+    order = choices.order_of(choices.FAMILY_ROLE)
     rows = []
     for fam in families:
-        members = sorted(fam.members.all(), key=lambda p: (order.get(p.family_role, 5), p.first_name))
+        members = sorted(fam.members.all(), key=lambda p: (order.get(p.family_role, len(order)), p.first_name))
         if members:
             rows.append((fam, members))
     return render(request, "reports/directory.html", {"title": "Directory", "rows": rows, "printed": timezone.localdate()})
@@ -120,12 +121,13 @@ def families_csv(request):
     qs = Family.objects.filter(active=True)
     if any_filter:
         qs = qs.filter(pk__in=_filtered_people(f).exclude(family=None).values("family_id"))
+    inactive = choices.inactive_statuses()
     qs = qs.order_by(Lower("name"), "pk").annotate(
-        n_members=Count("members", filter=~Q(members__status="inactive"), distinct=True),
-        n_email=Count("members", filter=Q(members__email_ok=True) & ~Q(members__status="inactive"), distinct=True),
-        n_text=Count("members", filter=Q(members__text_ok=True) & ~Q(members__status="inactive"), distinct=True),
-        n_photo=Count("members", filter=Q(members__photo_ok=True) & ~Q(members__status="inactive"), distinct=True),
-    ).prefetch_related(Prefetch("members", queryset=Person.objects.exclude(status="inactive").only("id", "family_id", "first_name")))
+        n_members=Count("members", filter=~Q(members__status__in=inactive), distinct=True),
+        n_email=Count("members", filter=Q(members__email_ok=True) & ~Q(members__status__in=inactive), distinct=True),
+        n_text=Count("members", filter=Q(members__text_ok=True) & ~Q(members__status__in=inactive), distinct=True),
+        n_photo=Count("members", filter=Q(members__photo_ok=True) & ~Q(members__status__in=inactive), distinct=True),
+    ).prefetch_related(Prefetch("members", queryset=Person.objects.exclude(status__in=choices.inactive_statuses()).only("id", "family_id", "first_name")))
     response = _csv_response("families.csv")
     w = csv.writer(response)
     w.writerow(
@@ -153,7 +155,7 @@ def _months():
 def birthdays(request):
     month = _month(request)
     people = (
-        Person.objects.exclude(status="inactive")
+        Person.objects.exclude(status__in=choices.inactive_statuses())
         .filter(birth_month=month, birth_day__isnull=False)
         .select_related("family")
         .only("id", "first_name", "last_name", "spiritual_name", "birth_year", "birth_month", "birth_day", "family__name", "mobile")
@@ -234,7 +236,7 @@ def attendance(request):
 
 
 def consent(request):
-    active = Person.objects.exclude(status="inactive")
+    active = Person.objects.exclude(status__in=choices.inactive_statuses())
     counts = active.aggregate(
         total=Count("id"),
         n_email_ok=Count("id", filter=Q(email_ok=True)),

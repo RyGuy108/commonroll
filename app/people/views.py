@@ -10,6 +10,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from accounts.roles import has, require
+from core import choices
 from core.models import TempleSettings
 
 from .forms import ContactForm, FamilyForm, MemberFormSet, NoteForm, PersonForm
@@ -31,7 +32,7 @@ def person_list(request):
     if status:
         qs = qs.filter(status=status)
     elif not q:
-        qs = qs.exclude(status="inactive")
+        qs = qs.exclude(status__in=choices.inactive_statuses())
     if consent in {"email_ok", "text_ok", "photo_ok"}:
         qs = qs.filter(**{consent: True})
     if q:
@@ -49,7 +50,7 @@ def person_list(request):
             "q": q,
             "status": status,
             "consent": consent,
-            "statuses": Person.STATUS_CHOICES,
+            "statuses": choices.choices(choices.STATUS),
             "families": families,
         },
     )
@@ -65,7 +66,7 @@ def suggest(request):
             for f in families_matching(q)[:12]:
                 results.append({"id": f.pk, "label": f"{f.name} · #{f.pk}"})
         else:
-            for p in people_matching(q).exclude(status="inactive")[:12]:
+            for p in people_matching(q).exclude(status__in=choices.inactive_statuses())[:12]:
                 extra = p.family.name if p.family_id else (p.email or p.mobile)
                 results.append({"id": p.pk, "label": f"{p.full_name}{' · ' + extra if extra else ''} · #{p.pk}"})
     return JsonResponse({"results": results})
@@ -217,8 +218,8 @@ def family_list(request):
 
 def family_detail(request, pk):
     family = get_object_or_404(Family, pk=pk)
-    order = {"head": 0, "spouse": 1, "child": 2, "relative": 3, "other": 4, "": 5}
-    members = sorted(family.members.all(), key=lambda p: (order.get(p.family_role, 5), -(p.age() or 0)))
+    order = choices.order_of(choices.FAMILY_ROLE)
+    members = sorted(family.members.all(), key=lambda p: (order.get(p.family_role, len(order)), -(p.age() or 0)))
     context = {"title": family.name, "f": family, "members": members, "custom": _custom_values(family, "family")}
     if has(request.user, "notes"):
         context["notes"] = family.notes.select_related("created_by")

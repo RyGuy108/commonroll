@@ -7,12 +7,13 @@ from django.utils import timezone
 from accounts.roles import has
 from events.models import Event
 from finance.models import Deposit
+from core import choices
 from people.models import Person
 
 
 def _birthdays(today, days=7):
     pairs = {((today + timedelta(d)).month, (today + timedelta(d)).day): d for d in range(days)}
-    people = Person.objects.exclude(status="inactive").filter(birth_month__isnull=False, birth_day__isnull=False)
+    people = Person.objects.exclude(status__in=choices.inactive_statuses()).filter(birth_month__isnull=False, birth_day__isnull=False)
     from django.db.models import Q
 
     q = Q()
@@ -39,7 +40,7 @@ def today(request):
         "upcoming": upcoming,
         "birthdays": _birthdays(now.date()),
         "new_people": Person.objects.order_by("-created_at")[:6],
-        "people_count": Person.objects.exclude(status="inactive").count(),
+        "people_count": Person.objects.exclude(status__in=choices.inactive_statuses()).count(),
     }
     if has(request.user, "finance"):
         context["open_deposits"] = Deposit.objects.filter(closed=False).order_by("-date")[:3]

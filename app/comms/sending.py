@@ -6,6 +6,7 @@ gets their own message (To: just them), so no one sees anyone else's address.
 from django.conf import settings
 from django.core import mail
 
+from core import choices
 from core.models import TempleSettings
 from groups.models import TempleGroup
 from people.models import Person
@@ -24,9 +25,9 @@ def audience_people(kind, group=None, status=None):
     if kind == "group" and group is not None:
         return qs.filter(memberships__group=group).distinct(), f"{group.name} group"
     if kind == "status" and status:
-        label = dict(Person.STATUS_CHOICES).get(status, status)
+        label = choices.label(choices.STATUS, status)
         return qs.filter(status=status), f"Status: {label}"
-    return qs.exclude(status="inactive"), "Everyone (not inactive)"
+    return qs.exclude(status__in=choices.inactive_statuses()), "Everyone (not inactive)"
 
 
 def split_audience(people):
@@ -38,7 +39,7 @@ def split_audience(people):
             skipped.append((p, "No email address"))
         elif not p.email_ok:
             skipped.append((p, "Not marked Email OK"))
-        elif p.status == "inactive":
+        elif p.is_inactive:
             skipped.append((p, "Marked inactive"))
         elif address in seen:
             skipped.append((p, f"Same address as {seen[address].full_name}"))

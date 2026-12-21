@@ -15,6 +15,8 @@ import re
 from django.db import transaction
 from django.db.models.functions import Lower
 
+from core.choices import default_status
+
 from .forms import digits, normalize_phone
 from .models import Family, Person
 
@@ -315,7 +317,7 @@ def commit(batch, choices):
                     last_name=r["last_name"][:80],
                     email=r["email"],
                     mobile=r["mobile"][:30],
-                    status="guest",
+                    status=default_status(),
                     contact_source=batch.source,
                     email_ok=r["email_consent"] == "yes" and bool(r["email"]),
                     text_ok=r["text_consent"] == "yes" and bool(r["mobile"]),

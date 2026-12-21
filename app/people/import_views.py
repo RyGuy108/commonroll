@@ -4,6 +4,8 @@ from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 
 from accounts.roles import require
+from core.choices import STATUS, default_status
+from core.choices import label as choice_label
 from core.audit import record
 
 from . import importer
@@ -104,5 +106,6 @@ def review(request, pk):
             "summary": _summary(rows),
             "source_label": dict(importer.SOURCES).get(batch.source, batch.source),
             "labels": {"new": "Add as new", "update": "Update match", "skip": "Skip"},
+            "new_status": choice_label(STATUS, default_status()),
         },
     )

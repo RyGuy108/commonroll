@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead">
+  <div><h1>{{ title }}</h1><p class="sub">{{ help }} Fill in an empty row to add one. Untick In use to stop offering an item; records that have it keep it.</p></div>
+  <div class="actions"><a class="btn" href="{% url 'core:lists' %}">Lists</a></div>
+</div>
+<form method="post" class="form">{% csrf_token %}
+  {{ formset.management_form }}
+  {% if formset.non_form_errors %}<div class="errorlist">{{ formset.non_form_errors }}</div>{% endif %}
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Name</th><th class="num">Order</th><th>In use</th>{% if list_name != "family_role" %}<th>Default</th>{% endif %}{% if list_name == "status" %}<th>Means no longer active</th>{% endif %}<th class="num hide-phone">Records</th></tr></thead>
+    <tbody>
+    {% for f, used in rows %}
+    <tr>
+      <td>{% for h in f.hidden_fields %}{{ h }}{% endfor %}<label class="sr-only" for="{{ f.label.id_for_label }}">Name</label>{{ f.label }}{{ f.label.errors }}</td>
+      <td class="num">{{ f.order }}</td>
+      <td>{{ f.active }}</td>
+      {% if list_name != "family_role" %}<td>{{ f.is_default }}</td>{% endif %}
+      {% if list_name == "status" %}<td>{{ f.means_inactive }}</td>{% endif %}
+      <td class="num hide-phone">{% if used is not None %}{{ used }}{% else %}<span class="muted">new</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if list_name == "status" %}<p class="help">The default status is given to people added at check-in or by an import. People whose status means no longer active are left out of email to everyone, directories and counts.</p>{% endif %}
+  <div class="formbar"><button type="submit" class="btn-primary">Save</button><a href="{% url 'core:lists' %}">Cancel</a></div>
+</form>
+{% endblock %}

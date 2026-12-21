@@ -11,6 +11,7 @@ from django.utils.text import slugify
 from django.views.decorators.http import require_POST
 
 from accounts.roles import require
+from core import choices
 from people.models import Person
 
 from .csvutil import csv_response
@@ -40,7 +41,7 @@ def group_list(request):
     kind = request.GET.get("kind", "")
     show_inactive = request.GET.get("inactive") == "1"
     qs = TempleGroup.objects.annotate(member_count=Count("memberships")).order_by(Lower("name"), "pk")
-    if kind in dict(TempleGroup.KIND_CHOICES):
+    if kind in dict(choices.choices(choices.GROUP_KIND)):
         qs = qs.filter(kind=kind)
     else:
         kind = ""
@@ -50,7 +51,7 @@ def group_list(request):
     return render(
         request,
         "groups/group_list.html",
-        {"title": "Groups", "page": page, "kind": kind, "kinds": TempleGroup.KIND_CHOICES, "show_inactive": show_inactive},
+        {"title": "Groups", "page": page, "kind": kind, "kinds": choices.choices(choices.GROUP_KIND), "show_inactive": show_inactive},
     )
 
 

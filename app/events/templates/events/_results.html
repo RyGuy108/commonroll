@@ -4,7 +4,7 @@
   {% for p in results %}
   <li>
     <div class="who">
-      <b>{{ p.full_name }}</b>{% if terms.spiritual_name and p.spiritual_name %} <span class="muted">{{ p.spiritual_name }}</span>{% endif %}{% if p.status == "inactive" %} <span class="tag">Inactive</span>{% endif %}
+      <b>{{ p.full_name }}</b>{% if terms.spiritual_name and p.spiritual_name %} <span class="muted">{{ p.spiritual_name }}</span>{% endif %}{% if p.is_inactive %} <span class="tag">{{ p.get_status_display }}</span>{% endif %}
       <div class="help">{% if p.family_id %}{{ p.family.name }}{% endif %}{% if p.family_id and p.mobile %} · {% endif %}{{ p.mobile }}{% if not p.mobile and not p.family_id %}{{ p.email }}{% endif %}</div>
     </div>
     {% if p.checked_at %}
