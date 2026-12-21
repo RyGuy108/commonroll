@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% load static %}
+{% block head %}<link rel="stylesheet" href="{% static 'crm/admin.css' %}">{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>Audit log</h1><p class="sub">{{ page.paginator.count }} entries</p></div><div class="actions"><a class="btn" href="{% url 'core:admin_home' %}">Admin</a></div></div>
+<form method="get" class="actions" style="margin-bottom:1rem">
+  <select name="model" aria-label="Record type"><option value="">All records</option>{% for m in models %}<option value="{{ m }}" {% if m == f.model %}selected{% endif %}>{{ m }}</option>{% endfor %}</select>
+  <select name="action" aria-label="Action"><option value="">Any action</option>{% for v, l in actions %}<option value="{{ v }}" {% if v == f.action %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  <select name="user" aria-label="Who"><option value="">Anyone</option>{% for u in users %}<option value="{{ u.pk }}" {% if u.pk|stringformat:"s" == f.user %}selected{% endif %}>{{ u.get_full_name|default:u.username }}</option>{% endfor %}</select>
+  <label>From <input type="date" name="start" value="{{ f.start }}"></label>
+  <label>To <input type="date" name="end" value="{{ f.end }}"></label>
+  <button type="submit">Filter</button>
+  {% if f.model or f.action or f.user or f.start or f.end or f.object %}<a href="{% url 'core:audit_log' %}">Clear</a>{% endif %}
+</form>
+<div class="table-wrap">
+<table class="audit">
+  <thead><tr><th>When</th><th>Who</th><th>What</th><th>Changes</th></tr></thead>
+  <tbody>
+  {% for e, rows in entries %}
+  <tr>
+    <td class="nowrap">{{ e.at|date:"M j, Y" }}<div class="help">{{ e.at|date:"g:i:s A" }}</div></td>
+    <td>{% if e.actor %}{{ e.actor.get_full_name|default:e.actor.username }}{% else %}<span class="muted">System</span>{% endif %}</td>
+    <td><span class="tag {% if e.action == 'delete' %}tag-warn{% elif e.action == 'create' %}tag-ok{% endif %}">{{ e.get_action_display }}</span> {{ e.summary }}<div class="help"><a href="?model={{ e.model|urlencode }}&amp;object={{ e.object_id|urlencode }}">{{ e.model }}{% if e.object_id %} #{{ e.object_id }}{% endif %}</a></div></td>
+    <td>
+      {% if rows %}
+      <table class="changes">
+        {% for field, old, new in rows %}<tr><th scope="row">{{ field }}</th><td>{% if old %}<del>{{ old }}</del>{% endif %}{% if old and new %} → {% endif %}{% if new %}<ins>{{ new }}</ins>{% endif %}</td></tr>{% endfor %}
+      </table>
+      {% endif %}
+    </td>
+  </tr>
+  {% empty %}
+  <tr><td colspan="4" class="empty">Nothing matches.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% include "includes/pager.html" %}
+{% endblock %}

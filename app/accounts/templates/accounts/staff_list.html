@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead">
+  <div><h1>Staff accounts</h1><p class="sub">Who can sign in to the CRM and what each person can do.</p></div>
+  <div class="actions"><a class="btn" href="{% url 'core:admin_home' %}">Admin</a><a class="btn btn-primary" href="{% url 'accounts:staff_add' %}">Add a staff account</a></div>
+</div>
+<p class="actions">{% if show == "all" %}<a href="?">Only accounts that can sign in</a>{% else %}<a href="?show=all">Include turned-off accounts</a>{% endif %}</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Username</th><th>Name</th><th class="hide-phone">Email</th><th>Roles</th><th>Two-factor</th><th class="hide-phone">Last sign-in</th><th>Can sign in</th></tr></thead>
+  <tbody>
+  {% for u in page %}
+  <tr>
+    <td><a href="{% url 'accounts:staff_edit' u.pk %}">{{ u.username }}</a>{% if u.pk == user.pk %} <span class="muted">(you)</span>{% endif %}</td>
+    <td>{{ u.get_full_name }}</td>
+    <td class="hide-phone">{{ u.email }}</td>
+    <td>{% for g in u.groups.all %}<span class="tag tag-accent">{{ g.name }}</span> {% empty %}{% if u.is_superuser %}<span class="tag tag-accent">Admin</span>{% else %}<span class="muted">None</span>{% endif %}{% endfor %}</td>
+    <td>{% if u.staff.totp_confirmed %}<span class="tag tag-ok">On</span>{% else %}<span class="tag tag-warn">Off</span>{% endif %}</td>
+    <td class="hide-phone nowrap">{% if u.last_login %}{{ u.last_login|date:"M j, Y g:i A" }}{% else %}<span class="muted">Never</span>{% endif %}</td>
+    <td>{% if u.is_active %}Yes{% else %}<span class="tag">No</span>{% endif %}</td>
+  </tr>
+  {% empty %}
+  <tr><td colspan="7" class="empty">No accounts.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% include "includes/pager.html" %}
+{% endblock %}

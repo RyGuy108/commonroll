@@ -4,7 +4,7 @@ from django.db.models import Count
 from django.shortcuts import render
 from django.utils import timezone
 
-from accounts.roles import has, require
+from accounts.roles import has
 from events.models import Event
 from finance.models import Deposit
 from people.models import Person
@@ -44,8 +44,3 @@ def today(request):
     if has(request.user, "finance"):
         context["open_deposits"] = Deposit.objects.filter(closed=False).order_by("-date")[:3]
     return render(request, "core/today.html", context)
-
-
-@require("admin")
-def admin_home(request):
-    return render(request, "core/coming_soon.html", {"title": "Admin"})

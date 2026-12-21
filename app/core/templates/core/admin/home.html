@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead"><div><h1>Admin</h1><p class="sub">Staff accounts, temple settings, imports and records of who changed what.</p></div></div>
+<div class="cols">
+  <section class="panel">
+    <h2>People and access</h2>
+    <ul class="list-plain">
+      <li><a href="{% url 'accounts:staff_list' %}">Staff accounts</a> <span class="muted">roles, two-factor, temporary passwords</span></li>
+      <li><a href="{% url 'people:import' %}">Import contacts</a> <span class="muted">CSV from the email list, Google Sheets or a WhatsApp roster, with review</span></li>
+      <li><a href="{% url 'core:audit_log' %}">Audit log</a> <span class="muted">every change, with old and new values</span></li>
+    </ul>
+  </section>
+  <section class="panel">
+    <h2>Temple</h2>
+    <ul class="list-plain">
+      <li><a href="{% url 'core:temple_settings' %}">Temple settings</a> <span class="muted">name, address, email, statement wording</span></li>
+      <li><a href="{% url 'core:custom_fields' %}">Extra fields</a> <span class="muted">questions kept for people or families</span></li>
+      <li><a href="{% url 'admin:index' %}" class="muted">Raw data admin</a> <span class="muted">for fixing records by hand</span></li>
+    </ul>
+  </section>
+  <section class="panel">
+    <h2>Backups</h2>
+    {% if backups %}
+    <ul class="list-plain">{% for b in backups %}<li><code>{{ b.name }}</code> <span class="muted">{{ b.size|filesizeformat }} · {{ b.modified|date:"M j, Y g:i A" }}</span></li>{% endfor %}</ul>
+    {% elif backups is not None %}
+    <p class="muted">No backup files in the folder yet.</p>
+    {% else %}
+    <p class="muted">No backup folder on this server yet.</p>
+    {% endif %}
+    <p class="help">Made on the server with <code>python manage.py backup</code>. Folder: <code>{{ backup_dir }}</code></p>
+  </section>
+</div>
+{% endblock %}

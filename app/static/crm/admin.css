@@ -1,0 +1,10 @@
+/* Admin area: audit log change lists, staff and import review tables. */
+table.changes { width: auto; border-collapse: collapse; font-size: .9rem; }
+table.changes th, table.changes td { padding: .1rem .5rem .1rem 0; border: 0; background: none; text-transform: none; letter-spacing: 0; font-size: .9rem; }
+table.changes th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+table.audit tbody tr:hover td table.changes td, table.audit tbody tr:hover td table.changes th { background: none; }
+del { color: var(--bad); text-decoration: line-through; }
+ins { color: var(--ok); text-decoration: none; }
+.flags { margin: .2rem 0 0; padding-left: 1rem; color: var(--warn); font-size: .87rem; }
+.import-row-skip td { color: var(--muted); }
+.import-table select { min-height: 2rem; padding: .2rem .4rem; }

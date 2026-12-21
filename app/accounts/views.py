@@ -111,6 +111,11 @@ class PasswordChangeView(auth_views.PasswordChangeView):
     template_name = "accounts/password_change.html"
     success_url = reverse_lazy("accounts:me")
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["must_change"] = profile_for(self.request.user).must_change_password
+        return context
+
     def form_valid(self, form):
         messages.success(self.request, "Password changed.")
         profile = profile_for(self.request.user)

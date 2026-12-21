@@ -4,10 +4,15 @@ from django.urls import reverse
 
 OPEN_PREFIXES = ("/static/", "/accounts/login", "/accounts/password-reset", "/accounts/reset/", "/healthz")
 TWO_FACTOR_PREFIXES = ("/accounts/2fa/", "/accounts/logout")
+PASSWORD_PREFIXES = ("/accounts/password/", "/accounts/logout", "/accounts/2fa/")
 
 
 class LoginRequiredMiddleware:
-    """Every page needs a signed-in staff account, and two-factor sign-in when required."""
+    """Every page needs a signed-in staff account, and two-factor sign-in when required.
+
+    After both, an account given a temporary password goes to the password
+    change page until they choose their own.
+    """
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -25,4 +30,9 @@ class LoginRequiredMiddleware:
             profile = profile_for(user)
             target = "accounts:2fa_verify" if profile.totp_confirmed else "accounts:2fa_setup"
             return redirect(f"{reverse(target)}?next={path}")
+        if not path.startswith(PASSWORD_PREFIXES):
+            from .models import StaffProfile
+
+            if StaffProfile.objects.filter(user_id=user.pk, must_change_password=True).exists():
+                return redirect("accounts:password_change")
         return self.get_response(request)
