@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead">
+  <div><h1>{{ now|date:"l, F j" }}</h1><p class="sub">{{ people_count }} people on file</p></div>
+  <div class="actions">
+    {% if can.edit_people %}<a class="btn" href="{% url 'people:add_family' %}">Add family</a><a class="btn" href="{% url 'people:add_person' %}">Add person</a>{% endif %}
+    {% if can.checkin %}<a class="btn btn-primary" href="{% url 'events:checkin' %}">Check-in</a>{% endif %}
+  </div>
+</div>
+<div class="cols">
+  <section class="panel">
+    <h2>Today's events</h2>
+    {% if events %}
+    <ul class="list-plain">
+      {% for e in events %}<li><a href="{{ e.get_absolute_url }}">{{ e.title }}</a> <span class="muted">{{ e.starts_at|time:"g:i A" }} · {{ e.checked_in }} checked in</span></li>{% endfor %}
+    </ul>
+    {% else %}<p class="muted">Nothing on the calendar today.</p>{% endif %}
+    {% if upcoming %}<h3>Coming up</h3>
+    <ul class="list-plain">{% for e in upcoming %}<li><a href="{{ e.get_absolute_url }}">{{ e.title }}</a> <span class="muted">{{ e.starts_at|date:"D M j, g:i A" }}</span></li>{% endfor %}</ul>{% endif %}
+  </section>
+  <section class="panel">
+    <h2>Birthdays this week</h2>
+    {% if birthdays %}
+    <ul class="list-plain">{% for p in birthdays %}<li><a href="{{ p.get_absolute_url }}">{{ p.full_name }}</a> <span class="muted">{{ p.birthday }}</span></li>{% endfor %}</ul>
+    {% else %}<p class="muted">No birthdays in the next 7 days.</p>{% endif %}
+  </section>
+  <section class="panel">
+    <h2>Recently added</h2>
+    {% if new_people %}
+    <ul class="list-plain">{% for p in new_people %}<li><a href="{{ p.get_absolute_url }}">{{ p.full_name }}</a> <span class="muted">{{ p.created_at|date:"M j" }}</span></li>{% endfor %}</ul>
+    {% else %}<p class="muted">No one yet.</p>{% endif %}
+  </section>
+  {% if can.finance %}
+  <section class="panel">
+    <h2>Open deposits</h2>
+    {% if open_deposits %}
+    <ul class="list-plain">{% for d in open_deposits %}<li><a href="{{ d.get_absolute_url }}">{{ d.date|date:"M j, Y" }}</a> <span class="muted">${{ d.total|floatformat:2 }}</span></li>{% endfor %}</ul>
+    {% else %}<p class="muted">No open deposit.</p>{% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

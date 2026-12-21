@@ -1,0 +1,32 @@
+# Runs the CRM and its database on one machine: docker compose up -d
+# Put the values in a file named .env next to this one (see README.md).
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: crm
+      POSTGRES_USER: crm
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes:
+      - db:/var/lib/postgresql/data
+  web:
+    build: .
+    restart: unless-stopped
+    depends_on: [db]
+    ports:
+      - "8000:8000"
+    environment:
+      CRM_SECRET_KEY: ${CRM_SECRET_KEY:?set CRM_SECRET_KEY in .env}
+      CRM_DATABASE_URL: postgres://crm:${DB_PASSWORD}@db:5432/crm
+      CRM_ALLOWED_HOSTS: ${CRM_ALLOWED_HOSTS:-localhost}
+      CRM_CSRF_ORIGINS: ${CRM_CSRF_ORIGINS:-}
+      CRM_EMAIL_HOST: ${CRM_EMAIL_HOST:-}
+      CRM_EMAIL_USER: ${CRM_EMAIL_USER:-}
+      CRM_EMAIL_PASSWORD: ${CRM_EMAIL_PASSWORD:-}
+      CRM_EMAIL_FROM: ${CRM_EMAIL_FROM:-}
+    volumes:
+      - media:/data/media
+volumes:
+  db:
+  media:

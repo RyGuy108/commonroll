@@ -1,0 +1,11 @@
+{% extends "bare.html" %}
+{% block content %}
+<h1>Sign in</h1>
+<form method="post" class="form">{% csrf_token %}
+  {% if form.non_field_errors %}<ul class="errorlist"><li>That username and password didn't match. Try again, or reset your password.</li></ul>{% endif %}
+  {% include "includes/field.html" with field=form.username %}
+  {% include "includes/field.html" with field=form.password %}
+  <input type="hidden" name="next" value="{{ next }}">
+  <div class="formbar"><button type="submit" class="btn-primary">Sign in</button><a href="{% url 'accounts:password_reset' %}">Forgot password?</a></div>
+</form>
+{% endblock %}

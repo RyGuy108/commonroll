@@ -1,0 +1,6 @@
+{{ form.non_field_errors }}
+{% include "includes/field.html" with field=form.name %}
+<div class="row">{% include "includes/field.html" with field=form.address1 %}{% include "includes/field.html" with field=form.address2 %}</div>
+<div class="row">{% include "includes/field.html" with field=form.city %}{% include "includes/field.html" with field=form.state %}{% include "includes/field.html" with field=form.zip_code %}</div>
+<div class="row">{% include "includes/field.html" with field=form.home_phone %}{% include "includes/field.html" with field=form.email %}{% include "includes/field.html" with field=form.anniversary %}</div>
+{% for cf in form.custom_bound_fields %}{% include "includes/field.html" with field=cf %}{% endfor %}

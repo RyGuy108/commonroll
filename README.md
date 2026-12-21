@@ -1,3 +1,7 @@
+> **This repository is moving to the temple's own CRM in [`app/`](app/README.md).**
+> The ChurchCRM code below stays until the new app covers everything the temple uses.
+> The last ChurchCRM version is kept under the tag `churchcrm-final`.
+
 # ISKCON Round Rock CRM
 
 An internal CRM for ISKCON of Round Rock, based on [ChurchCRM](https://github.com/ChurchCRM/CRM) 7.8.8. It brings people, households, groups, events, attendance, and finance records into one staff application. The public temple website is a separate system.

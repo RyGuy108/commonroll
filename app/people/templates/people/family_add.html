@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead"><div><h1>Add family</h1><p class="sub">The household and everyone in it, in one save.</p></div></div>
+<form method="post" class="form" style="max-width:60rem" novalidate>{% csrf_token %}
+  <fieldset><legend>Household</legend><div class="form">{% include "people/_family_fields.html" %}</div></fieldset>
+  <fieldset><legend>People</legend>
+    {{ members.management_form }}{{ members.non_form_errors }}
+    <div id="member-rows" class="form" style="max-width:none">
+    {% for m in members %}
+      <div class="member-row row" data-row>
+        {% include "includes/field.html" with field=m.first_name %}{% include "includes/field.html" with field=m.last_name %}{% include "includes/field.html" with field=m.family_role %}
+        {% include "includes/field.html" with field=m.email %}{% include "includes/field.html" with field=m.mobile %}
+        <div class="checks">{% include "includes/field.html" with field=m.email_ok %}{% include "includes/field.html" with field=m.text_ok %}</div>
+      </div>
+    {% endfor %}
+    </div>
+    <p><button type="button" id="add-member">Add another person</button></p>
+  </fieldset>
+  <div class="formbar"><button type="submit" class="btn-primary">Save family</button><a href="{% url 'people:families' %}">Cancel</a></div>
+</form>
+<template id="member-template">
+  <div class="member-row row" data-row>
+    {% with m=members.empty_form %}
+    {% include "includes/field.html" with field=m.first_name %}{% include "includes/field.html" with field=m.last_name %}{% include "includes/field.html" with field=m.family_role %}
+    {% include "includes/field.html" with field=m.email %}{% include "includes/field.html" with field=m.mobile %}
+    <div class="checks">{% include "includes/field.html" with field=m.email_ok %}{% include "includes/field.html" with field=m.text_ok %}</div>
+    {% endwith %}
+  </div>
+</template>
+<script>
+document.getElementById("add-member").addEventListener("click", function () {
+  var total = document.getElementById("id_m-TOTAL_FORMS");
+  var n = parseInt(total.value, 10);
+  var html = document.getElementById("member-template").innerHTML.replace(/__prefix__/g, n);
+  document.getElementById("member-rows").insertAdjacentHTML("beforeend", html);
+  total.value = n + 1;
+  var row = document.querySelectorAll("[data-row]");
+  var last = row[row.length - 1].querySelector("input");
+  var surname = document.getElementById("id_m-0-last_name");
+  var newSurname = document.getElementById("id_m-" + n + "-last_name");
+  if (surname && newSurname) newSurname.value = surname.value;
+  var role = document.getElementById("id_m-" + n + "-family_role");
+  if (role) role.value = "child";
+  if (last) last.focus();
+});
+</script>
+{% endblock %}

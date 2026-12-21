@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block content %}
+<div class="pagehead">
+  <div><h1>{{ f.name }}</h1><p class="sub">{{ members|length }} {{ members|length|pluralize:"person,people" }}{% if f.city %} · {{ f.city }}{% endif %}</p></div>
+  {% if can.edit_people %}<div class="actions"><a class="btn" href="{% url 'people:edit_family' f.pk %}">Edit family</a><a class="btn btn-primary" href="{% url 'people:add_person' %}?family={{ f.pk }}">Add person to family</a></div>{% endif %}
+</div>
+<div class="cols">
+  <section class="panel">
+    <h2>People</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Name</th><th>Role</th><th>Mobile</th><th class="hide-phone">Email</th></tr></thead>
+      <tbody>{% for m in members %}<tr><td><a href="{{ m.get_absolute_url }}">{{ m.full_name }}</a>{% if m.age is not None %} <span class="muted">{{ m.age }}</span>{% endif %}</td><td>{{ m.get_family_role_display }}</td><td class="nowrap">{{ m.mobile }}</td><td class="hide-phone">{{ m.email }}{% if m.email and not m.email_ok %} <span class="tag tag-no" title="Has not agreed to temple email">no email</span>{% endif %}</td></tr>{% empty %}<tr><td colspan="4" class="empty">No one in this family yet.</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  <section class="panel">
+    <h2>Household</h2>
+    <dl class="facts">
+      <dt>Address</dt><dd>{% for line in f.address_lines %}{{ line }}<br>{% empty %}—{% endfor %}</dd>
+      <dt>Home phone</dt><dd>{{ f.home_phone|default:"—" }}</dd>
+      <dt>Email</dt><dd>{{ f.email|default:"—" }}</dd>
+      {% if f.anniversary %}<dt>Anniversary</dt><dd>{{ f.anniversary|date:"F j, Y" }}</dd>{% endif %}
+      {% for label, value in custom %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}
+    </dl>
+  </section>
+  {% if giving %}
+  <section class="panel"><h2>Giving in {{ giving.year }}</h2><div class="stats"><div class="stat"><b>${{ giving.total|floatformat:2|intcomma }}</b><span>{{ giving.count }} gift{{ giving.count|pluralize }}</span></div></div></section>
+  {% endif %}
+</div>
+{% if note_form %}
+<h2>Notes</h2>
+<form method="post" action="{% url 'people:add_note' 'family' f.pk %}" class="form">{% csrf_token %}{% include "includes/field.html" with field=note_form.text %}<div class="formbar"><button type="submit">Add note</button></div></form>
+<ul class="list-plain" style="margin-top:1rem">{% for n in notes %}<li><div>{{ n.text|linebreaksbr }}</div><div class="help">{{ n.created_by.get_full_name|default:n.created_by }} · {{ n.created_at|date:"M j, Y g:i A" }}</div></li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}
