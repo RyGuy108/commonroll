@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead"><div><h1>Reports</h1><p class="sub">People, families, groups and attendance. Donation reports are under Donations.</p></div></div>
+<div class="cols">
+  <section class="panel">
+    <h2>Lists</h2>
+    <ul class="list-plain">
+      <li><a href="{% url 'reports:directory' %}">Directory</a> <span class="muted">families with address, phone and members, ready to print</span></li>
+      <li><a href="{% url 'reports:birthdays' %}">Birthdays by month</a></li>
+      <li><a href="{% url 'reports:anniversaries' %}">Anniversaries by month</a></li>
+      <li><a href="{% url 'reports:attendance' %}">Attendance</a> <span class="muted">events, regulars and first-time visitors</span></li>
+      <li><a href="{% url 'reports:consent' %}">Consent summary</a> <span class="muted">Email OK, Text OK, Photo OK</span></li>
+    </ul>
+  </section>
+  <section class="panel">
+    <h2>Spreadsheets</h2>
+    <form method="get" class="form">
+      <div class="row">
+        <div class="field"><label for="r-status">Status</label><select id="r-status" name="status"><option value="">Everyone not inactive</option>{% for v, l in statuses %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="r-consent">Consent</label><select id="r-consent" name="consent"><option value="">Any</option>{% for v, l in consents %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="r-group">Group</label><select id="r-group" name="group"><option value="">Any</option>{% for g in groups %}<option value="{{ g.pk }}">{{ g.name }}</option>{% endfor %}</select></div>
+      </div>
+      <div class="formbar">
+        <button type="submit" formaction="{% url 'reports:people_csv' %}">People CSV</button>
+        <button type="submit" formaction="{% url 'reports:families_csv' %}">Families CSV</button>
+        <button type="submit" formaction="{% url 'reports:group_rosters_csv' %}">Group rosters CSV</button>
+      </div>
+      <p class="help">The filters apply to people and families. Group rosters use only the group: every group if none is picked.</p>
+    </form>
+  </section>
+</div>
+{% endblock %}

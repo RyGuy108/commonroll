@@ -1,7 +1,7 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path, reverse_lazy
 
-from . import views
+from . import staff, views
 
 app_name = "accounts"
 
@@ -13,6 +13,11 @@ urlpatterns = [
     path("2fa/recovery/", views.new_recovery_codes, name="2fa_recovery"),
     path("me/", views.me, name="me"),
     path("password/", views.PasswordChangeView.as_view(), name="password_change"),
+    path("staff/", staff.staff_list, name="staff_list"),
+    path("staff/add/", staff.staff_add, name="staff_add"),
+    path("staff/<int:pk>/", staff.staff_edit, name="staff_edit"),
+    path("staff/<int:pk>/reset-2fa/", staff.staff_reset_2fa, name="staff_reset_2fa"),
+    path("staff/<int:pk>/password/", staff.staff_set_password, name="staff_set_password"),
     path(
         "password-reset/",
         auth_views.PasswordResetView.as_view(

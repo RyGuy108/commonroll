@@ -5,5 +5,7 @@ from . import views
 app_name = "comms"
 
 urlpatterns = [
-    path("", views.index, name="compose"),
+    path("", views.compose, name="compose"),
+    path("sent/", views.history, name="history"),
+    path("sent/<int:pk>/", views.detail, name="detail"),
 ]

@@ -14,5 +14,6 @@ def sign_in(client, user):
     client.force_login(user)
     session = client.session
     session["two_factor_ok"] = True
+    session["password_ok"] = not user.staff.must_change_password if hasattr(user, "staff") else True
     session.save()
     return client

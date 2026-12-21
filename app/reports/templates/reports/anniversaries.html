@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead"><div><h1>{{ title }}</h1><p class="sub">{{ rows|length }} families</p></div></div>
+{% include "reports/_month_picker.html" %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Date</th><th>Family</th><th class="num">Years</th><th class="hide-phone">Home phone</th></tr></thead>
+  <tbody>
+  {% for f, years in rows %}
+  <tr><td class="nowrap">{{ f.anniversary|date:"M j" }}</td><td><a href="{{ f.get_absolute_url }}">{{ f.name }}</a></td><td class="num">{{ years }}</td><td class="hide-phone nowrap">{{ f.home_phone }}</td></tr>
+  {% empty %}
+  <tr><td colspan="4" class="empty">No anniversaries on file for this month.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

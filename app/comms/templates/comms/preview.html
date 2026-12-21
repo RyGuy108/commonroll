@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead">
+  <div><h1>Check before sending</h1><p class="sub">{{ label }}</p></div>
+</div>
+<div class="stats">
+  <div class="stat"><b>{{ recipients|length }}</b><span>will receive it</span></div>
+  <div class="stat"><b>{{ skipped_count }}</b><span>skipped</span></div>
+</div>
+<div class="cols">
+  <section class="panel">
+    <h2>Subject: {{ form.cleaned_data.subject }}</h2>
+    <pre class="mono" style="white-space:pre-wrap;margin:0">{{ full_body }}</pre>
+  </section>
+  <section class="panel">
+    <h2>Skipped</h2>
+    {% if reasons %}
+    <ul class="list-plain">{% for reason, n in reasons %}<li>{{ reason }}: {{ n }}</li>{% endfor %}</ul>
+    <details class="more"><summary>Show who is skipped</summary>
+      <ul class="list-plain">{% for p, reason in skipped %}<li><a href="{{ p.get_absolute_url }}">{{ p.full_name }}</a> <span class="muted">{{ reason }}</span></li>{% endfor %}</ul>
+      {% if skipped_more %}<p class="muted">and {{ skipped_more }} more</p>{% endif %}
+    </details>
+    {% else %}<p class="muted">No one is skipped.</p>{% endif %}
+  </section>
+</div>
+<form method="post" action="{% url 'comms:compose' %}" style="margin-top:1.25rem">{% csrf_token %}
+  {% for f in form %}{% if f.name == "body" %}<textarea name="body" hidden>{{ f.value }}</textarea>{% else %}<input type="hidden" name="{{ f.html_name }}" value="{{ f.value|default_if_none:'' }}">{% endif %}{% endfor %}
+  <div class="formbar">
+    {% if recipients %}<button type="submit" name="action" value="send" class="btn-primary" data-confirm="Send this email to {{ recipients|length }} {% if recipients|length == 1 %}person{% else %}people{% endif %}?">Send to {{ recipients|length }} {% if recipients|length == 1 %}person{% else %}people{% endif %}</button>{% else %}<span class="muted">No one in this audience can receive email.</span>{% endif %}
+    <button type="submit" name="action" value="edit">Change the message</button>
+  </div>
+</form>
+{% endblock %}

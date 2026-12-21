@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead"><div><h1>{{ title }}</h1></div><div class="actions"><a class="btn" href="{% url 'core:custom_fields' %}">All extra fields</a></div></div>
+<form method="post" class="form">{% csrf_token %}{{ form.non_field_errors }}
+  <div class="row">
+    {% include "includes/field.html" with field=form.label %}
+    {% include "includes/field.html" with field=form.key %}
+  </div>
+  <div class="row">
+    {% include "includes/field.html" with field=form.applies_to %}
+    {% include "includes/field.html" with field=form.kind %}
+    {% include "includes/field.html" with field=form.order %}
+  </div>
+  {% include "includes/field.html" with field=form.choices %}
+  {% include "includes/field.html" with field=form.active %}
+  <div class="formbar">
+    <button type="submit" class="btn-primary">Save</button>
+    {% if obj and obj.active %}<button type="submit" name="deactivate" value="1" formnovalidate data-confirm="Stop using {{ obj.label }}? Saved answers are kept and it can be turned back on.">Stop using it</button>{% endif %}
+    <a href="{% url 'core:custom_fields' %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

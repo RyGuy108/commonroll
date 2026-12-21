@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead">
+  <div><h1>Extra fields</h1><p class="sub">Extra questions shown on person and family forms and included in exports.</p></div>
+  <div class="actions"><a class="btn" href="{% url 'core:admin_home' %}">Admin</a><a class="btn btn-primary" href="{% url 'core:custom_field_add' %}">Add a field</a></div>
+</div>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Label</th><th>For</th><th>Type</th><th class="hide-phone">Short name</th><th class="num hide-phone">Order</th><th>In use</th></tr></thead>
+  <tbody>
+  {% for cf in fields %}
+  <tr>
+    <td><a href="{% url 'core:custom_field_edit' cf.pk %}">{{ cf.label }}</a></td>
+    <td>{{ cf.get_applies_to_display }}</td>
+    <td>{{ cf.get_kind_display }}</td>
+    <td class="hide-phone"><code>{{ cf.key }}</code></td>
+    <td class="num hide-phone">{{ cf.order }}</td>
+    <td>{% if cf.active %}<span class="tag tag-ok">Yes</span>{% else %}<span class="tag">No</span>{% endif %}</td>
+  </tr>
+  {% empty %}
+  <tr><td colspan="6" class="empty">No extra fields yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

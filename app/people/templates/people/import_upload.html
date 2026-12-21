@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead">
+  <div><h1>Import contacts</h1><p class="sub">Nothing is saved to people until you review every row and press Import.</p></div>
+  <div class="actions"><a class="btn" href="{% url 'core:admin_home' %}">Admin</a></div>
+</div>
+<div class="cols">
+  <form method="post" enctype="multipart/form-data" class="form panel">{% csrf_token %}{{ form.non_field_errors }}
+    {% include "includes/field.html" with field=form.file %}
+    {% include "includes/field.html" with field=form.source %}
+    <div class="formbar"><button type="submit" class="btn-primary">Upload and review</button></div>
+  </form>
+  <section class="panel">
+    <h2>What the file can have</h2>
+    <dl class="facts">
+      <dt>Name</dt><dd>First Name and Last Name, or Full Name</dd>
+      <dt>Email</dt><dd>Email or Email Address</dd>
+      <dt>Phone</dt><dd>Mobile Phone, Phone or WhatsApp Number</dd>
+      <dt>Email consent</dt><dd>Email Consent or Subscription Status</dd>
+      <dt>Text consent</dt><dd>WhatsApp Consent or Messaging Consent</dd>
+      <dt>Address</dt><dd>Address, City, State, Zip, Country</dd>
+    </dl>
+    <p class="help">Email OK and Text OK are set only when a consent column clearly says yes. A general Consent column, or being in a WhatsApp group, sets nothing. Photo OK is never set by an import. Back up first: <code>python manage.py backup</code>.</p>
+  </section>
+</div>
+<h2>Earlier files</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Uploaded</th><th>File</th><th class="hide-phone">Source</th><th class="hide-phone">By</th><th>State</th></tr></thead>
+  <tbody>
+  {% for b in batches %}
+  <tr><td class="nowrap">{{ b.uploaded_at|date:"M j, Y g:i A" }}</td><td><a href="{% url 'people:import_review' b.pk %}">{{ b.filename }}</a></td><td class="hide-phone">{{ b.source }}</td><td class="hide-phone">{{ b.uploaded_by.username|default:"—" }}</td><td><span class="tag {% if b.state == 'review' %}tag-warn{% elif b.state == 'done' %}tag-ok{% endif %}">{{ b.get_state_display }}</span></td></tr>
+  {% empty %}
+  <tr><td colspan="5" class="empty">No files uploaded yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

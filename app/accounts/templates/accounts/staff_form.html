@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead">
+  <div><h1>{{ title }}</h1>{% if staff_user %}<p class="sub">Last sign-in {% if staff_user.last_login %}{{ staff_user.last_login|date:"M j, Y g:i A" }}{% else %}never{% endif %} · two-factor {% if profile.totp_confirmed %}on{% else %}off{% endif %}{% if profile.must_change_password %} · must choose a new password{% endif %}</p>{% endif %}</div>
+  <div class="actions"><a class="btn" href="{% url 'accounts:staff_list' %}">All staff accounts</a></div>
+</div>
+<form method="post" class="form">{% csrf_token %}{{ form.non_field_errors }}
+  <div class="row">
+    {% include "includes/field.html" with field=form.username %}
+    {% include "includes/field.html" with field=form.email %}
+  </div>
+  <div class="row">
+    {% include "includes/field.html" with field=form.first_name %}
+    {% include "includes/field.html" with field=form.last_name %}
+  </div>
+  <fieldset>
+    <legend>Roles</legend>
+    {% for c in form.roles %}<div class="check">{{ c.tag }}<label for="{{ c.id_for_label }}">{{ c.choice_label }}</label></div>{% endfor %}
+    {{ form.roles.errors }}
+    <p class="help">Pick one or more. Admin can do everything.</p>
+  </fieldset>
+  {% if form.password %}{% include "includes/field.html" with field=form.password %}{% endif %}
+  {% include "includes/field.html" with field=form.is_active %}
+  <div class="formbar"><button type="submit" class="btn-primary">Save</button><a href="{% url 'accounts:staff_list' %}">Cancel</a></div>
+</form>
+{% if staff_user %}
+<div class="cols" style="margin-top:2rem">
+  <section class="panel">
+    <h2>Two-factor sign-in</h2>
+    <p>For a lost or new phone. They set up the authenticator app again at their next sign-in.</p>
+    <form method="post" action="{% url 'accounts:staff_reset_2fa' staff_user.pk %}">{% csrf_token %}<button type="submit" data-confirm="Reset two-factor sign-in for {{ staff_user.username }}?">Reset two-factor</button></form>
+  </section>
+  <section class="panel">
+    <h2>Temporary password</h2>
+    {% if is_self %}<p class="muted">Change your own password from <a href="{% url 'accounts:password_change' %}">My account</a>.</p>
+    {% else %}
+    <form method="post" action="{% url 'accounts:staff_set_password' staff_user.pk %}" class="form">{% csrf_token %}
+      {% include "includes/field.html" with field=password_form.password %}
+      <div class="formbar"><button type="submit">Set temporary password</button></div>
+    </form>
+    {% endif %}
+  </section>
+</div>
+{% endif %}
+{% endblock %}
