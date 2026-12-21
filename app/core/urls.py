@@ -1,11 +1,12 @@
 from django.urls import path
 
-from . import admin_views, list_views, views
+from . import admin_views, list_views, setup, views
 
 app_name = "core"
 
 urlpatterns = [
     path("", views.today, name="today"),
+    path("setup/", setup.setup, name="setup"),
     path("admin/", admin_views.admin_home, name="admin_home"),
     path("admin/settings/", admin_views.temple_settings, name="temple_settings"),
     path("admin/fields/", admin_views.custom_fields, name="custom_fields"),

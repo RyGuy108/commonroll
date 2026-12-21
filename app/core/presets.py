@@ -162,3 +162,27 @@ def lists_for(org_type):
         "group_kind": _KINDS.get(org_type, _GENERAL_KINDS),
         "family_role": _ROLES if org_type == "temple" else _GENERAL_ROLES,
     }
+
+
+# Funds offered on first-run setup; the organization edits the list there.
+FUNDS = {
+    "temple": ["General", "Building", "Food for Life", "Festivals"],
+    "church": ["General", "Building", "Missions", "Benevolence"],
+    "mosque": ["General", "Zakat", "Sadaqah", "Building"],
+    "synagogue": ["General", "Building", "Tzedakah", "Education"],
+    "faith": ["General", "Building", "Outreach"],
+    "school": ["General", "Annual fund", "Scholarships", "Field trips"],
+    "charity": ["General", "Programs", "Capital campaign"],
+    "social": ["General", "Food program", "Emergency assistance"],
+    "arts": ["General", "Programs", "Education", "Endowment"],
+    "club": ["General", "Events"],
+    "other": ["General"],
+}
+
+# (code, symbol). Amounts show as symbol + number; codes without a symbol
+# show after the number.
+CURRENCIES = [
+    ("USD", "$"), ("CAD", "$"), ("AUD", "$"), ("NZD", "$"), ("GBP", "£"), ("EUR", "€"),
+    ("INR", "₹"), ("SGD", "$"), ("ZAR", "R"), ("CHF", ""), ("JPY", "¥"), ("MXN", "$"),
+]
+CURRENCY_SYMBOLS = dict(CURRENCIES)

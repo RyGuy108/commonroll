@@ -150,7 +150,7 @@ EMAIL_PORT = int(os.environ.get("CRM_EMAIL_PORT", "587"))
 EMAIL_HOST_USER = os.environ.get("CRM_EMAIL_USER", "")
 EMAIL_HOST_PASSWORD = os.environ.get("CRM_EMAIL_PASSWORD", "")
 EMAIL_USE_TLS = env_bool("CRM_EMAIL_TLS", True)
-DEFAULT_FROM_EMAIL = os.environ.get("CRM_EMAIL_FROM", "ISKCON of Round Rock <no-reply@localhost>")
+DEFAULT_FROM_EMAIL = os.environ.get("CRM_EMAIL_FROM", "CRM <no-reply@localhost>")
 
 LOGGING = {
     "version": 1,

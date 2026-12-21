@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load money %}
 {% block content %}
 <div class="pagehead">
   <div><h1>{{ now|date:"l, F j" }}</h1><p class="sub">{{ people_count }} {{ terms.people|lower }} on file</p></div>
@@ -34,7 +35,7 @@
   <section class="panel">
     <h2>Open deposits</h2>
     {% if open_deposits %}
-    <ul class="list-plain">{% for d in open_deposits %}<li><a href="{{ d.get_absolute_url }}">{{ d.date|date:"M j, Y" }}</a> <span class="muted">${{ d.total|floatformat:2 }}</span></li>{% endfor %}</ul>
+    <ul class="list-plain">{% for d in open_deposits %}<li><a href="{{ d.get_absolute_url }}">{{ d.date|date:"M j, Y" }}</a> <span class="muted">{{  d.total|money }}</span></li>{% endfor %}</ul>
     {% else %}<p class="muted">No open deposit.</p>{% endif %}
   </section>
   {% endif %}

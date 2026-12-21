@@ -176,7 +176,7 @@ class CheckinTests(EventTestCase):
         r = self.client.get(self.url("checkin_search"), {"q": "5550101"}, headers=INLINE)
         self.assertNotContains(r, "<html")
         self.assertContains(r, "Arjun Sharma")
-        self.assertContains(r, "Check in family (3)")
+        self.assertContains(r, "Check in household (3)")
         self.assertNotContains(r, "Gopal")
 
     def test_check_in_from_search_result(self):

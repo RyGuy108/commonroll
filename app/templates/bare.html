@@ -8,8 +8,8 @@
 <link rel="stylesheet" href="{% static 'crm/app.css' %}">
 </head>
 <body class="bare">
-<main id="main" class="signin">
-  <div class="signin-mark"><img src="{% static 'crm/temple-mark.svg' %}" alt="" width="40" height="40"><span>{{ temple.name }}</span></div>
+<main id="main" class="signin {% block main_class %}{% endblock %}">
+  <div class="signin-mark"><img src="{% static 'crm/temple-mark.svg' %}" alt="" width="40" height="40"><span>{% block mark %}{{ temple.name }}{% endblock %}</span></div>
   {% if messages %}<ul class="messages">{% for m in messages %}<li class="msg-{{ m.tags }}">{{ m }}</li>{% endfor %}</ul>{% endif %}
   {% block content %}{% endblock %}
 </main>

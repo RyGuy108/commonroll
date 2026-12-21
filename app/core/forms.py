@@ -20,7 +20,7 @@ class TempleSettingsForm(forms.ModelForm):
         model = TempleSettings
         fields = [
             "name", "org_type", "address", "city", "state", "zip_code", "phone", "email", "tax_id",
-            "fiscal_year_start_month", "statement_note", "statement_signer",
+            "currency", "fiscal_year_start_month", "statement_note", "statement_signer",
             *TERM_NAMES, "spiritual_name_enabled", "spiritual_name_label", "spiritual_name_help",
         ]
         widgets = {"statement_note": forms.Textarea(attrs={"rows": 3})}

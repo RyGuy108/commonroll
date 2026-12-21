@@ -26,6 +26,24 @@ def clear_cache(**kwargs):
         _local.cache = {}
 
 
+def request_cached(key):
+    cache = getattr(_local, "cache", None)
+    return cache.get(key) if cache is not None else None
+
+
+def request_cache_put(key, value):
+    cache = getattr(_local, "cache", None)
+    if cache is not None:
+        cache[key] = value
+    return value
+
+
+def request_cache_forget(key):
+    cache = getattr(_local, "cache", None)
+    if cache is not None:
+        cache.pop(key, None)
+
+
 def items(list_name):
     """Every item of a list, in order, including ones no longer in use."""
     cache = getattr(_local, "cache", None)
@@ -84,6 +102,9 @@ def install_preset(org_type, replace=False):
 
     for list_name, rows in lists_for(org_type).items():
         if replace:
+            keys = {row[0] for row in rows}
+            used = in_use(list_name)
+            Choice.objects.filter(list=list_name).exclude(key__in=keys | used).delete()
             Choice.objects.filter(list=list_name).update(active=False, is_default=False)
         for order, row in enumerate(rows):
             key, text, flags = (row + (set(),))[:3]
@@ -97,6 +118,20 @@ def install_preset(org_type, replace=False):
                 obj.is_default, obj.means_inactive = "default" in flags, "inactive" in flags
                 obj.save()
     clear_cache()
+
+
+def in_use(list_name):
+    """Keys of a list that some record holds."""
+    from groups.models import TempleGroup
+    from people.models import Person
+
+    if list_name == STATUS:
+        values = Person.objects.values_list("status", flat=True)
+    elif list_name == FAMILY_ROLE:
+        values = Person.objects.exclude(family_role="").values_list("family_role", flat=True)
+    else:
+        values = TempleGroup.objects.values_list("kind", flat=True)
+    return set(values.distinct())
 
 
 def connect():

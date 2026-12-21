@@ -138,6 +138,7 @@ body.bare { display: grid; place-items: start center; }
 .signin { width: min(26rem, 100%); padding: 3.5rem 1.25rem; }
 .signin-mark { display: flex; gap: .65rem; align-items: center; font-weight: 600; font-size: 1.1rem; margin-bottom: 1.5rem; }
 .signin .form { gap: .8rem; }
+.signin.setup { width: min(42rem, 100%); }
 .codes { font-family: var(--mono); font-size: 1.05rem; columns: 2; padding-left: 1.2rem; }
 
 /* Phones */

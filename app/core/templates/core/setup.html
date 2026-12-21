@@ -1,0 +1,52 @@
+{% extends "bare.html" %}
+{% block title %}Set up{% endblock %}
+{% block main_class %}setup{% endblock %}
+{% block mark %}Set up your CRM{% endblock %}
+{% block content %}
+<p>A few details to get started. Everything here can be changed later in Admin.</p>
+<form method="post" class="form">{% csrf_token %}{{ form.non_field_errors }}
+  {% if form.setup_code %}{% include "includes/field.html" with field=form.setup_code %}{% endif %}
+  <fieldset>
+    <legend>Your organization</legend>
+    {% include "includes/field.html" with field=form.name %}
+    {% include "includes/field.html" with field=form.org_type %}
+    <div class="row">
+      {% include "includes/field.html" with field=form.currency %}
+      {% include "includes/field.html" with field=form.fiscal_year_start_month %}
+    </div>
+    {% include "includes/field.html" with field=form.funds %}
+  </fieldset>
+  <fieldset>
+    <legend>Your admin account</legend>
+    <div class="row">
+      {% include "includes/field.html" with field=form.first_name %}
+      {% include "includes/field.html" with field=form.last_name %}
+    </div>
+    {% include "includes/field.html" with field=form.email %}
+    {% include "includes/field.html" with field=form.username %}
+    <div class="row">
+      {% include "includes/field.html" with field=form.password %}
+      {% include "includes/field.html" with field=form.password2 %}
+    </div>
+    <p class="help">After this you'll set up two-factor sign-in with an authenticator app. Add other staff in Admin &gt; Staff accounts.</p>
+  </fieldset>
+  <div class="formbar"><button type="submit" class="btn-primary">Finish setup</button></div>
+</form>
+<script>
+(function () {
+  var funds = {{ funds_by_type|safe }};
+  var type = document.getElementById("{{ form.org_type.id_for_label }}");
+  var box = document.getElementById("{{ form.funds.id_for_label }}");
+  if (!type || !box) return;
+  var filled = "";
+  function fill() {
+    if (box.value.trim() === "" || box.value === filled) {
+      filled = (funds[type.value] || funds.other).join("\n");
+      box.value = filled;
+    }
+  }
+  type.addEventListener("change", fill);
+  fill();
+})();
+</script>
+{% endblock %}
