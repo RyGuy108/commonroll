@@ -1,0 +1,27 @@
+{% extends "finance/base.html" %}
+{% load money %}
+{% block finance %}
+<div class="pagehead">
+  <div><h1>Giving by fund</h1><p class="sub">{{ start|date:"M j, Y" }} to {{ end|date:"M j, Y" }} · {{ totals.total|money }} in {{ totals.gifts }} gift{{ totals.gifts|pluralize }}</p></div>
+  <div class="actions"><a class="btn" href="?start={{ start|date:'Y-m-d' }}&amp;end={{ end|date:'Y-m-d' }}&amp;format=csv">CSV</a></div>
+</div>
+<form class="filters" method="get">
+  <div><label for="start">From</label><input type="date" id="start" name="start" value="{{ start|date:'Y-m-d' }}"></div>
+  <div><label for="end">To</label><input type="date" id="end" name="end" value="{{ end|date:'Y-m-d' }}"></div>
+  <button type="submit">Show</button>
+</form>
+<p class="help">Starts at the beginning of this fiscal year unless you pick other dates.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Fund</th><th class="num">Gifts</th><th class="num">Amount</th><th class="num">Not deductible</th></tr></thead>
+  <tbody>{% for f in funds %}<tr><td>{{ f.name }}</td><td class="num">{{ f.gifts }}</td><td class="num">{{ f.total|money }}</td><td class="num">{{ f.non_deductible|money }}</td></tr>{% empty %}<tr><td colspan="4" class="empty">No gifts in these dates.</td></tr>{% endfor %}</tbody>
+  {% if funds %}<tfoot><tr><td>Total</td><td class="num">{{ totals.gifts }}</td><td class="num">{{ totals.total|money }}</td><td class="num">{{ totals.non_deductible|money }}</td></tr></tfoot>{% endif %}
+</table></div>
+{% if months %}
+<h2>By month</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Month</th>{% for f in funds %}<th class="num">{{ f.name }}</th>{% endfor %}<th class="num">Total</th></tr></thead>
+  <tbody>{% for m, cells, t in months %}<tr><td class="nowrap">{{ m|date:"M Y" }}</td>{% for c in cells %}<td class="num">{{ c|money }}</td>{% endfor %}<td class="num">{{ t|money }}</td></tr>{% endfor %}</tbody>
+  <tfoot><tr><td>Total</td>{% for f in funds %}<td class="num">{{ f.total|money }}</td>{% endfor %}<td class="num">{{ totals.total|money }}</td></tr></tfoot>
+</table></div>
+{% endif %}
+{% endblock %}

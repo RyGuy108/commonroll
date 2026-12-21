@@ -1,0 +1,53 @@
+/* Donations screens. Loaded only on finance pages. */
+.fin-nav { display: flex; flex-wrap: wrap; gap: .25rem 1.1rem; margin: -.25rem 0 1.25rem; padding-bottom: .5rem; border-bottom: 1px solid var(--rule); font-size: .95rem; }
+.fin-nav a { text-decoration: none; color: var(--muted); padding: .15rem 0; }
+.fin-nav a:hover { color: var(--accent); }
+.fin-nav a[aria-current="page"] { color: var(--ink); font-weight: 600; border-bottom: 2px solid var(--accent); }
+
+.open-deposit { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; }
+.open-deposit + .open-deposit { margin-top: .75rem; }
+.open-deposit h2 { margin: 0; }
+.btn-big { font-size: 1.1rem; padding: .65rem 1.4rem; min-height: 2.9rem; font-weight: 600; }
+
+.entry { margin-bottom: 1.25rem; }
+.entry .grid { display: grid; gap: .75rem 1rem; grid-template-columns: 9rem minmax(14rem, 2fr) 9rem minmax(9rem, 1fr) 9rem; align-items: start; }
+.entry .grid + .grid { margin-top: .75rem; }
+.entry .grid .wide { grid-column: span 2; }
+.entry .field input, .entry .field select { width: 100%; }
+.entry .amount input { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.entry details.more { margin-top: .75rem; }
+.split { display: grid; gap: .5rem; margin-top: .5rem; max-width: 40rem; }
+.split .line { display: grid; grid-template-columns: 9rem 1fr 9rem; gap: .5rem; align-items: start; }
+.split .line input, .split .line select { width: 100%; }
+.entry .formbar { margin-top: .9rem; }
+.saved-note { margin: 0 0 .75rem; }
+.saved-note b { font-variant-numeric: tabular-nums; }
+.lines-cell { font-size: .93rem; }
+.lines-cell div { white-space: nowrap; }
+.row-actions { display: flex; gap: .75rem; white-space: nowrap; }
+.row-actions form { display: inline; }
+.totals-bar { display: flex; flex-wrap: wrap; gap: 2.5rem; align-items: baseline; }
+.slip h1 { font-size: 1.35rem; }
+.slip table { margin-bottom: 1rem; }
+.slip .sign { margin-top: 2.5rem; display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; }
+.slip .sign div { border-top: 1px solid var(--ink); padding-top: .25rem; color: var(--muted); }
+.filters { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+.filters label { display: block; font-size: .85rem; color: var(--muted); }
+.under { color: var(--warn); }
+.met { color: var(--ok); }
+
+@media (max-width: 960px) {
+  .entry .grid { grid-template-columns: 1fr 1fr; }
+  .entry .grid .wide { grid-column: span 2; }
+}
+@media (max-width: 760px) {
+  .entry .grid { grid-template-columns: 1fr; }
+  .entry .grid .wide { grid-column: auto; }
+  .split .line { grid-template-columns: 1fr 1fr; }
+  .split .line .fund { grid-column: span 2; }
+}
+@media print {
+  .fin-nav { display: none; }
+  .table-wrap { border: 0; }
+  th { background: none; }
+}

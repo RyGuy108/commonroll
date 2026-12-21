@@ -24,12 +24,17 @@
     </dl>
   </section>
   {% if giving %}
-  <section class="panel"><h2>Giving in {{ giving.year }}</h2><div class="stats"><div class="stat"><b>${{ giving.total|floatformat:2|intcomma }}</b><span>{{ giving.count }} gift{{ giving.count|pluralize }}</span></div></div></section>
+  <section class="panel"><h2>Giving in {{ giving.year }}</h2><div class="stats"><div class="stat"><b>${{ giving.total|floatformat:2|intcomma }}</b><span>{{ giving.count }} gift{{ giving.count|pluralize }}</span></div></div>
+    <ul class="list-plain">
+      <li><a href="{% url 'finance:family_giving' f.pk %}">Giving history</a></li>
+      <li><a href="{% url 'finance:statement_pdf' giving.year 'family' f.pk %}">{{ giving.year }} statement (PDF)</a></li>
+    </ul>
+  </section>
   {% endif %}
 </div>
 {% if note_form %}
 <h2>Notes</h2>
 <form method="post" action="{% url 'people:add_note' 'family' f.pk %}" class="form">{% csrf_token %}{% include "includes/field.html" with field=note_form.text %}<div class="formbar"><button type="submit">Add note</button></div></form>
-<ul class="list-plain" style="margin-top:1rem">{% for n in notes %}<li><div>{{ n.text|linebreaksbr }}</div><div class="help">{{ n.created_by.get_full_name|default:n.created_by }} · {{ n.created_at|date:"M j, Y g:i A" }}</div></li>{% endfor %}</ul>
+<ul class="list-plain" style="margin-top:1rem">{% for n in notes %}<li><div>{{ n.text|linebreaksbr }}</div><div class="help">{% if n.created_by %}{{ n.created_by.get_full_name|default:n.created_by.username }}{% else %}Former staff{% endif %} · {{ n.created_at|date:"M j, Y g:i A" }}</div></li>{% endfor %}</ul>
 {% endif %}
 {% endblock %}

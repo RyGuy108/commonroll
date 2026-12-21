@@ -1,0 +1,20 @@
+{% extends "finance/base.html" %}
+{% block finance %}
+<div class="pagehead">
+  <div><h1>Funds</h1><p class="sub">What gifts are for. Hidden funds stay on old gifts but aren't offered for new ones.</p></div>
+  <div class="actions"><a class="btn btn-primary" href="{% url 'finance:fund_add' %}">Add fund</a></div>
+</div>
+<div class="table-wrap"><table>
+  <thead><tr><th>Fund</th><th class="hide-phone">Description</th><th>Tax-deductible</th><th class="num">Gift lines</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
+  <tbody>
+  {% for f in funds %}
+  <tr><td><a href="{% url 'finance:fund_edit' f.pk %}">{{ f.name }}</a></td><td class="hide-phone">{{ f.description }}</td><td>{% if f.deductible %}Yes{% else %}No{% endif %}</td>
+    <td class="num">{{ f.n_lines }}</td><td>{% if f.active %}<span class="tag tag-ok">In use</span>{% else %}<span class="tag">Hidden</span>{% endif %}</td>
+    <td><div class="row-actions">
+      <form method="post" action="{% url 'finance:fund_toggle' f.pk %}">{% csrf_token %}<button type="submit" class="linklike">{% if f.active %}Hide{% else %}Use again{% endif %}</button></form>
+      {% if not f.n_lines and not f.n_pledges %}<form method="post" action="{% url 'finance:fund_delete' f.pk %}">{% csrf_token %}<button type="submit" class="linklike" data-confirm="Delete the fund {{ f.name }}?">Delete</button></form>{% endif %}
+    </div></td></tr>
+  {% empty %}<tr><td colspan="6" class="empty">No funds yet. <a href="{% url 'finance:fund_add' %}">Add the first one</a>, for example General.</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+{% endblock %}

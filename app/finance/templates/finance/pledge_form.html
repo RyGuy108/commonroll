@@ -1,0 +1,25 @@
+{% extends "finance/base.html" %}
+{% block finance %}
+<div class="pagehead"><div><h1>{% if pledge %}Edit pledge{% else %}Add pledge{% endif %}</h1><p class="sub">Fiscal years are named by the year they end in.</p></div></div>
+<form method="post" class="form" novalidate>{% csrf_token %}
+  {{ form.non_field_errors }}
+  {% with kind=form.giver_kind_value %}
+  <div class="row">
+    {% include "includes/field.html" with field=form.giver_kind %}
+    <div class="field">
+      <label for="id_giver_label">Name</label>
+      <input type="text" name="giver_label" id="id_giver_label" value="{{ form.giver_label.value|default:'' }}" list="giver-options" autocomplete="off"
+        data-giver-label data-suggest-base="{% url 'people:suggest' %}" data-suggest="{% url 'people:suggest' %}{% if kind == 'family' %}?kind=family{% endif %}" data-target="#id_giver_id"
+        placeholder="{% if kind == 'family' %}Start typing a family name{% else %}Start typing a name{% endif %}">
+      <input type="hidden" name="giver_id" id="id_giver_id" value="{{ form.giver_id.value|default_if_none:'' }}" data-giver-id>
+      <datalist id="giver-options"></datalist>
+      {{ form.giver_label.errors }}
+    </div>
+  </div>
+  {% endwith %}
+  <div class="row">{% include "includes/field.html" with field=form.fund %}{% include "includes/field.html" with field=form.fiscal_year %}</div>
+  <div class="row">{% include "includes/field.html" with field=form.amount %}{% include "includes/field.html" with field=form.frequency %}</div>
+  {% include "includes/field.html" with field=form.comment %}
+  <div class="formbar"><button type="submit" class="btn-primary">Save pledge</button><a href="{% url 'finance:pledges' %}">Cancel</a></div>
+</form>
+{% endblock %}

@@ -45,6 +45,14 @@
   <section class="panel">
     <h2>Groups</h2>
     <ul class="list-plain">{% for m in memberships %}<li><a href="{{ m.group.get_absolute_url }}">{{ m.group.name }}</a> <span class="muted">{{ m.role }}</span></li>{% empty %}<li class="muted">Not in any group.</li>{% endfor %}</ul>
+    {% if can.manage_groups %}{% load group_tags %}{% groups_to_join p as join_options %}{% if join_options %}
+    <form method="post" action="{% url 'groups:join' %}" class="actions" style="margin-top:.6rem">
+      {% csrf_token %}<input type="hidden" name="person" value="{{ p.pk }}">
+      <label class="sr-only" for="join-group">Add to group</label>
+      <select id="join-group" name="group" required><option value="">Add to group…</option>{% for g in join_options %}<option value="{{ g.pk }}">{{ g.name }}</option>{% endfor %}</select>
+      <button type="submit" class="btn-small">Add</button>
+    </form>
+    {% endif %}{% endif %}
     <h3>Recent attendance</h3>
     <ul class="list-plain">{% for a in attendance %}<li><a href="{{ a.event.get_absolute_url }}">{{ a.event.title }}</a> <span class="muted">{{ a.event.starts_at|date:"M j, Y" }}</span></li>{% empty %}<li class="muted">No check-ins yet.</li>{% endfor %}</ul>
   </section>
@@ -52,6 +60,11 @@
   <section class="panel">
     <h2>Giving in {{ giving.year }}</h2>
     <div class="stats"><div class="stat"><b>${{ giving.total|floatformat:2|intcomma }}</b><span>{{ giving.count }} gift{{ giving.count|pluralize }}</span></div></div>
+    <ul class="list-plain">
+      <li><a href="{% url 'finance:person_giving' p.pk %}">Giving history</a></li>
+      {% if p.family_id %}<li><a href="{% url 'finance:statement_pdf' giving.year 'family' p.family_id %}">{{ giving.year }} statement for the {{ p.family.name }} (PDF)</a></li>
+      {% else %}<li><a href="{% url 'finance:statement_pdf' giving.year 'person' p.pk %}">{{ giving.year }} statement (PDF)</a></li>{% endif %}
+    </ul>
   </section>
   {% endif %}
 </div>
@@ -59,7 +72,7 @@
 <h2>Notes</h2>
 <form method="post" action="{% url 'people:add_note' 'person' p.pk %}" class="form">{% csrf_token %}{% include "includes/field.html" with field=note_form.text %}<div class="formbar"><button type="submit">Add note</button></div></form>
 <ul class="list-plain" style="margin-top:1rem">
-  {% for n in notes %}<li><div>{{ n.text|linebreaksbr }}</div><div class="help">{{ n.created_by.get_full_name|default:n.created_by }} · {{ n.created_at|date:"M j, Y g:i A" }}
+  {% for n in notes %}<li><div>{{ n.text|linebreaksbr }}</div><div class="help">{% if n.created_by %}{{ n.created_by.get_full_name|default:n.created_by.username }}{% else %}Former staff{% endif %} · {{ n.created_at|date:"M j, Y g:i A" }}
     <form method="post" action="{% url 'people:delete_note' n.pk %}" style="display:inline">{% csrf_token %}<button class="linklike" data-confirm="Delete this note?">Delete</button></form></div></li>{% endfor %}
 </ul>
 {% endif %}

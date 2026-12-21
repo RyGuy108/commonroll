@@ -1,0 +1,12 @@
+{% extends "finance/base.html" %}
+{% block finance %}
+<div class="pagehead"><div><h1>{% if fund %}Edit {{ fund.name }}{% else %}Add fund{% endif %}</h1></div></div>
+<form method="post" class="form">{% csrf_token %}
+  {{ form.non_field_errors }}
+  {% include "includes/field.html" with field=form.name %}
+  {% include "includes/field.html" with field=form.description %}
+  <div class="checks">{% include "includes/field.html" with field=form.deductible %}{% include "includes/field.html" with field=form.active %}</div>
+  <div class="row">{% include "includes/field.html" with field=form.order %}</div>
+  <div class="formbar"><button type="submit" class="btn-primary">Save fund</button><a href="{% url 'finance:funds' %}">Cancel</a></div>
+</form>
+{% endblock %}

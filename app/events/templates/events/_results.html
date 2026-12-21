@@ -1,0 +1,25 @@
+{% if q|length >= 2 %}
+{% if results %}
+<ul class="list-plain results">
+  {% for p in results %}
+  <li>
+    <div class="who">
+      <b>{{ p.full_name }}</b>{% if p.spiritual_name %} <span class="muted">{{ p.spiritual_name }}</span>{% endif %}{% if p.status == "inactive" %} <span class="tag">Inactive</span>{% endif %}
+      <div class="help">{% if p.family_id %}{{ p.family.name }}{% endif %}{% if p.family_id and p.mobile %} · {% endif %}{{ p.mobile }}{% if not p.mobile and not p.family_id %}{{ p.email }}{% endif %}</div>
+    </div>
+    {% if p.checked_at %}
+    <form method="post" action="{% url 'events:checkin_undo' e.pk %}" data-inline="#board" class="go">{% csrf_token %}<input type="hidden" name="person" value="{{ p.pk }}"><span class="tag tag-ok">Checked in {{ p.checked_at|time:"g:i A" }}</span> <button type="submit" class="btn-small">Undo</button></form>
+    {% else %}
+    <form method="post" action="{% url 'events:checkin_add' e.pk %}" data-inline="#board" class="go">{% csrf_token %}<input type="hidden" name="person" value="{{ p.pk }}">
+      <button type="submit" class="btn-primary btn-big">Check in</button>
+      {% if p.family_size > 1 %}<button type="submit" name="family" value="1" class="btn-big">Check in family ({{ p.family_size }})</button>{% endif %}
+    </form>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% if results|length >= 15 %}<p class="help">Showing the first 15. Type more of the name to narrow it down.</p>{% endif %}
+{% else %}
+<p class="muted">No one matches “{{ q }}”. Add them as a walk-in below.</p>
+{% endif %}
+{% endif %}

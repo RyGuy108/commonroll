@@ -1,0 +1,10 @@
+{% extends "finance/base.html" %}
+{% load money %}
+{% block finance %}
+<div class="pagehead"><div><h1>Close the deposit of {{ d.date|date:"M j, Y" }}?</h1></div></div>
+<section class="panel" style="max-width:36rem">
+  <div class="stats"><div class="stat"><b>{{ totals.total|money }}</b><span>total</span></div><div class="stat"><b>{{ totals.gifts }}</b><span>gift{{ totals.gifts|pluralize }}</span></div></div>
+  <p>Check that this matches the bank deposit slip. Once closed, these gifts can't be changed or deleted{% if not can.admin %} unless an admin reopens the deposit{% endif %}.</p>
+  <form method="post" class="formbar">{% csrf_token %}<button type="submit" class="btn-primary">Close deposit</button><a href="{{ d.get_absolute_url }}">Not yet</a></form>
+</section>
+{% endblock %}
