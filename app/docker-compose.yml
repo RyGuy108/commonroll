@@ -27,6 +27,8 @@ services:
       CRM_EMAIL_FROM: ${CRM_EMAIL_FROM:-}
     volumes:
       - media:/data/media
+      - backups:/data/backups
 volumes:
   db:
   media:
+  backups:

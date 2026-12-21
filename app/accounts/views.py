@@ -27,6 +27,7 @@ class LoginView(auth_views.LoginView):
     def form_valid(self, form):
         response = super().form_valid(form)
         self.request.session["two_factor_ok"] = False
+        self.request.session["password_ok"] = not profile_for(form.get_user()).must_change_password
         record("event", form.get_user(), summary=f"{form.get_user()} signed in", actor=form.get_user())
         return response
 
@@ -121,4 +122,6 @@ class PasswordChangeView(auth_views.PasswordChangeView):
         profile = profile_for(self.request.user)
         profile.must_change_password = False
         profile.save(update_fields=["must_change_password"])
-        return super().form_valid(form)
+        response = super().form_valid(form)
+        self.request.session["password_ok"] = True
+        return response
