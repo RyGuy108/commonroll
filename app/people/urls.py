@@ -1,12 +1,14 @@
 from django.urls import path
 
-from . import views
+from . import import_views, views
 
 app_name = "people"
 
 urlpatterns = [
     path("", views.person_list, name="list"),
     path("suggest/", views.suggest, name="suggest"),
+    path("import/", import_views.upload, name="import"),
+    path("import/<int:pk>/", import_views.review, name="import_review"),
     path("add/", views.person_edit, name="add_person"),
     path("<int:pk>/", views.person_detail, name="person"),
     path("<int:pk>/edit/", views.person_edit, name="edit_person"),

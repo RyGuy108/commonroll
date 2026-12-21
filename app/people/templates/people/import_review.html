@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% load static %}
+{% block head %}<link rel="stylesheet" href="{% static 'crm/admin.css' %}">{% endblock %}
+{% block content %}
+<div class="pagehead">
+  <div><h1>{{ batch.filename }}</h1><p class="sub">{{ source_label }} · uploaded {{ batch.uploaded_at|date:"M j, Y g:i A" }} · <span class="tag {% if batch.state == 'review' %}tag-warn{% elif batch.state == 'done' %}tag-ok{% endif %}">{{ batch.get_state_display }}</span></p></div>
+  <div class="actions"><a class="btn" href="{% url 'people:import' %}">All imports</a></div>
+</div>
+{% if batch.state == "done" %}
+<div class="stats">
+  <div class="stat"><b>{{ batch.result.created }}</b><span>added</span></div>
+  <div class="stat"><b>{{ batch.result.updated }}</b><span>updated</span></div>
+  <div class="stat"><b>{{ batch.result.unchanged }}</b><span>already up to date</span></div>
+  <div class="stat"><b>{{ batch.result.skipped }}</b><span>skipped</span></div>
+  <div class="stat"><b>{{ batch.result.families }}</b><span>families started</span></div>
+</div>
+{% else %}
+<div class="stats">
+  <div class="stat"><b>{{ rows|length }}</b><span>rows after merging</span></div>
+  <div class="stat"><b>{{ summary.new }}</b><span>new</span></div>
+  <div class="stat"><b>{{ summary.update }}</b><span>update existing</span></div>
+  <div class="stat"><b>{{ summary.skip }}</b><span>skip</span></div>
+  <div class="stat"><b>{{ summary.flagged }}</b><span>need a look</span></div>
+</div>
+<p class="help">{{ summary.email_yes }} rows say yes to email and {{ summary.text_yes }} say yes to texts.{% if batch.result.ignored_columns %} Columns not used: {{ batch.result.ignored_columns|join:", " }}.{% endif %}</p>
+{% endif %}
+<p class="actions">
+  Show:
+  <a href="?" {% if not show %}aria-current="true"{% endif %}>all</a>
+  <a href="?show=flagged">need a look</a>
+  <a href="?show=new">new</a>
+  <a href="?show=update">update</a>
+  <a href="?show=skip">skip</a>
+</p>
+<form method="post">{% csrf_token %}
+<div class="table-wrap">
+<table class="import-table">
+  <thead><tr><th>Line</th><th>Name</th><th>Email</th><th>Phone</th><th>Consent in file</th><th>On file</th><th>Do</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr {% if r.i not in shown_ids %}hidden{% endif %} {% if r.action == "skip" %}class="import-row-skip"{% endif %}>
+    <td class="num">{{ r.lines|join:", " }}</td>
+    <td>{{ r.first_name }} {{ r.last_name }}{% if not r.first_name %}<span class="muted">No name</span>{% endif %}
+      {% if r.city or r.address1 %}<div class="help">{{ r.address1 }}{% if r.address1 and r.city %}, {% endif %}{{ r.city }} {{ r.state }} {{ r.zip_code }}</div>{% endif %}
+      {% if r.flags %}<ul class="flags">{% for fl in r.flags %}<li>{{ fl }}</li>{% endfor %}</ul>{% endif %}
+    </td>
+    <td>{{ r.email }}</td>
+    <td class="nowrap">{{ r.mobile }}</td>
+    <td>
+      <span class="tag {% if r.email_consent == 'yes' %}tag-ok{% endif %}">Email {% if r.email_consent == 'yes' %}yes{% elif r.email_consent == 'no' %}no{% else %}not given{% endif %}</span>
+      <span class="tag {% if r.text_consent == 'yes' %}tag-ok{% endif %}">Text {% if r.text_consent == 'yes' %}yes{% elif r.text_consent == 'no' %}no{% else %}not given{% endif %}</span>
+    </td>
+    <td>{% if r.match %}<a href="{% url 'people:person' r.match.id %}">{{ r.match.name }}</a><div class="help">same {{ r.match.by }}</div>{% elif r.skip_reason %}<span class="muted">{{ r.skip_reason }}</span>{% else %}<span class="muted">No match</span>{% endif %}</td>
+    <td>
+      {% if batch.state == "review" %}
+      <label class="sr-only" for="row-{{ r.i }}">What to do with line {{ r.lines.0 }}</label>
+      <select id="row-{{ r.i }}" name="row-{{ r.i }}">{% for c in r.choices %}<option value="{{ c }}" {% if c == r.action %}selected{% endif %}>{% for k, v in labels.items %}{% if k == c %}{{ v }}{% endif %}{% endfor %}</option>{% endfor %}</select>
+      {% else %}{% for k, v in labels.items %}{% if k == r.action %}{{ v }}{% endif %}{% endfor %}{% if r.result_id %} · <a href="{% url 'people:person' r.result_id %}">open</a>{% endif %}{% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if batch.state == "review" %}
+<p class="help">Updating never erases what's on file. It fills empty fields and turns Email OK or Text OK on only when the file clearly says yes. New people are added as Guest, with the source "{{ batch.source }}". Addresses go on the person's family; one is started if they have none.</p>
+<div class="formbar">
+  <button type="submit" name="action" value="commit" class="btn-primary" data-confirm="Import these rows now?">Import</button>
+  <button type="submit" name="action" value="discard" data-confirm="Discard this file? Nothing will be saved.">Discard</button>
+</div>
+{% endif %}
+</form>
+{% endblock %}

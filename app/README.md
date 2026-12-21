@@ -15,9 +15,9 @@ compile and the whole app is a few hundred kilobytes.
 | Groups | seva teams, classes, committees, with roles |
 | Events | event list and calendar, check-in without page reloads, walk-in quick add, attendance |
 | Donations | funds, deposits, fast payment entry split across funds, closed deposits locked, pledges, year-end statements (PDF) |
-| Email | to a group or a filtered list, only people marked Email OK |
-| Reports | directory and CSV exports, birthdays, attendance, giving by fund and date |
-| Admin | staff accounts and roles, temple settings, extra fields, CSV import with review, audit log |
+| Email | to a group, a status or everyone; only people marked Email OK with an address, one copy each; preview shows who is skipped and why; sent history |
+| Reports | printable directory, people / families / group roster CSVs, birthdays, anniversaries, attendance, consent summary; giving reports are under Donations |
+| Admin | staff accounts and roles (temporary passwords, two-factor reset), temple settings, extra fields, CSV contact import with review, audit log, latest backups |
 
 Staff roles: **Admin**, **CRM coordinator**, **Event coordinator**, **Finance
 coordinator** (see `accounts/roles.py`). Every account needs two-factor sign-in
@@ -73,6 +73,13 @@ Settings come from the environment: see `templecrm/settings.py`.
 
 ## Backups
 
-`python manage.py backup` writes a dated, compressed copy of every record to
-`backups/`; `python manage.py restore <file>` loads one into an empty database.
-For the server, a nightly `pg_dump` of the `crm` database is the main backup.
+`python manage.py backup` writes a dated, compressed copy of every record and
+staff account to `backups/crm-YYYYmmdd-HHMM.json.gz` (or the folder in
+`CRM_BACKUP_DIR`, or `--dir`). `python manage.py restore <file>` loads one into
+an empty, migrated database; it stops if people are already on file unless you
+add `--force`. The Admin page lists the latest files.
+
+The files hold everyone's contact details, so keep them private and off GitHub
+(`backups/` is ignored). In Docker, point `CRM_BACKUP_DIR` at a mounted folder so
+they outlive the container. For the server, a nightly `pg_dump` of the `crm`
+database is the main backup.
