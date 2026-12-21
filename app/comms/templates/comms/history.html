@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead">
+  <div><h1>Sent email</h1></div>
+  <div class="actions"><a class="btn btn-primary" href="{% url 'comms:compose' %}">Write an email</a></div>
+</div>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Sent</th><th>Subject</th><th class="hide-phone">To</th><th class="hide-phone">By</th><th class="num">Sent</th><th class="num">Failed</th></tr></thead>
+  <tbody>
+  {% for m in page %}
+  <tr>
+    <td class="nowrap">{{ m.sent_at|date:"M j, Y g:i A" }}</td>
+    <td><a href="{% url 'comms:detail' m.pk %}">{{ m.subject }}</a></td>
+    <td class="hide-phone">{{ m.audience }}</td>
+    <td class="hide-phone">{% if m.sent_by %}{{ m.sent_by.get_full_name|default:m.sent_by.get_username }}{% else %}—{% endif %}</td>
+    <td class="num">{{ m.sent }}</td>
+    <td class="num">{% if m.failed %}<span class="tag tag-warn">{{ m.failed }}</span>{% else %}0{% endif %}</td>
+  </tr>
+  {% empty %}
+  <tr><td colspan="6" class="empty">No email sent yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% include "includes/pager.html" %}
+{% endblock %}
