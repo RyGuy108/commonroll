@@ -2,22 +2,16 @@ from django.db import models
 from django.db.models.functions import Lower
 from django.urls import reverse
 
+from core import choices
+
 
 class TempleGroup(models.Model):
-    """A seva team, class, committee or any other list of people."""
+    """A team, class, committee or any other list of people."""
 
     audited = True
 
-    KIND_CHOICES = [
-        ("seva", "Seva team"),
-        ("class", "Class"),
-        ("committee", "Committee"),
-        ("youth", "Youth / children"),
-        ("other", "Other"),
-    ]
-
     name = models.CharField(max_length=120)
-    kind = models.CharField(max_length=12, choices=KIND_CHOICES, default="seva")
+    kind = models.CharField(max_length=30, default=choices.default_group_kind, help_text="Kinds are listed in Admin > Lists.")
     description = models.TextField(blank=True)
     roles = models.CharField(
         max_length=200, default="Member", help_text="Roles people can hold, separated by commas. The first is the default."
@@ -33,6 +27,9 @@ class TempleGroup(models.Model):
 
     def get_absolute_url(self):
         return reverse("groups:detail", args=[self.pk])
+
+    def get_kind_display(self):
+        return choices.label(choices.GROUP_KIND, self.kind)
 
     @property
     def role_list(self):

@@ -1,5 +1,7 @@
 import threading
 
+from . import choices
+
 _local = threading.local()
 
 
@@ -18,7 +20,9 @@ class CurrentUserMiddleware:
 
     def __call__(self, request):
         _local.user = getattr(request, "user", None)
+        choices.start_request_cache()
         try:
             return self.get_response(request)
         finally:
             _local.user = None
+            choices.end_request_cache()

@@ -3,6 +3,7 @@ from datetime import date
 
 from django import forms
 
+from core import choices
 from core.models import TempleSettings
 
 from .models import CustomField, Family, Person
@@ -114,6 +115,14 @@ class PersonForm(BirthdayMixin, CustomFieldsMixin, forms.ModelForm):
             fam_id = self.data.get(self.add_prefix("family")) or None
         fam = Family.objects.filter(pk=fam_id).first() if fam_id and str(fam_id).isdigit() else None
         self.family_label = f"{fam.name} · #{fam.pk}" if fam else ""
+        self.fields["status"] = forms.ChoiceField(
+            choices=choices.choices(choices.STATUS, current=self.instance.status if self.instance.pk else None),
+            initial=self.instance.status if self.instance.pk else choices.default_status(),
+        )
+        self.fields["family_role"] = forms.ChoiceField(
+            choices=[("", "—")] + choices.choices(choices.FAMILY_ROLE, current=self.instance.family_role or None),
+            required=False,
+        )
         terms = TempleSettings.load().terms
         household = terms.household.lower()
         self.fields["family_name_new"].label = f"Or start a new {household}"
@@ -196,11 +205,15 @@ class MemberRowForm(forms.Form):
 
     first_name = forms.CharField(max_length=80, required=False)
     last_name = forms.CharField(max_length=80, required=False)
-    family_role = forms.ChoiceField(choices=Person.ROLE_CHOICES, required=False, label="Role")
+    family_role = forms.ChoiceField(choices=[], required=False, label="Role")
     email = forms.EmailField(required=False)
     mobile = forms.CharField(max_length=30, required=False, widget=forms.TextInput(attrs={"type": "tel"}))
     email_ok = forms.BooleanField(required=False, label="Email OK")
     text_ok = forms.BooleanField(required=False, label="Text OK")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["family_role"].choices = [("", "—")] + choices.choices(choices.FAMILY_ROLE)
 
     def clean(self):
         cd = super().clean()

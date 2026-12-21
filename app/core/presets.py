@@ -77,3 +77,88 @@ TERMS = {
 
 def terms_for(org_type):
     return dict(TERMS.get(org_type) or TERMS["other"])
+
+
+# Lists each organization manages itself in Admin > Lists. Each item is
+# (key, label) or (key, label, flags); flags: "default" (picked for new
+# people or groups), "inactive" (people with this status count as no longer
+# active: left out of email to everyone, directories and counts).
+_TEMPLE_STATUSES = [
+    ("member", "Member"),
+    ("regular", "Regular visitor"),
+    ("guest", "Guest", {"default"}),
+    ("inactive", "Inactive", {"inactive"}),
+]
+_FAITH_STATUSES = [
+    ("member", "Member"),
+    ("regular", "Regular attender"),
+    ("visitor", "Visitor", {"default"}),
+    ("inactive", "Inactive", {"inactive"}),
+]
+_GENERAL_STATUSES = [
+    ("supporter", "Supporter"),
+    ("volunteer", "Volunteer"),
+    ("contact", "Contact", {"default"}),
+    ("inactive", "Inactive", {"inactive"}),
+]
+_STATUSES = {
+    "temple": _TEMPLE_STATUSES,
+    "church": _FAITH_STATUSES, "mosque": _FAITH_STATUSES, "synagogue": _FAITH_STATUSES, "faith": _FAITH_STATUSES,
+    "school": [("family", "Current family"), ("alumni", "Alumni family"), ("staff", "Staff"),
+               ("contact", "Contact", {"default"}), ("inactive", "Inactive", {"inactive"})],
+    "social": [("client", "Client", {"default"}), ("volunteer", "Volunteer"), ("supporter", "Supporter"),
+               ("inactive", "Inactive", {"inactive"})],
+    "club": [("member", "Member"), ("lapsed", "Lapsed member"), ("prospect", "Prospect", {"default"}),
+             ("inactive", "Inactive", {"inactive"})],
+}
+
+_TEMPLE_KINDS = [
+    ("seva", "Seva team", {"default"}),
+    ("class", "Class"),
+    ("committee", "Committee"),
+    ("youth", "Youth / children"),
+    ("other", "Other"),
+]
+_GENERAL_KINDS = [
+    ("team", "Volunteer team", {"default"}),
+    ("class", "Class"),
+    ("committee", "Committee"),
+    ("youth", "Youth / children"),
+    ("other", "Other"),
+]
+_KINDS = {
+    "temple": _TEMPLE_KINDS,
+    "church": [("ministry", "Ministry team", {"default"}), ("small", "Small group"), ("class", "Class"),
+               ("committee", "Committee"), ("youth", "Youth / children"), ("other", "Other")],
+    "social": [("team", "Volunteer team", {"default"}), ("program", "Program"), ("committee", "Committee"),
+               ("other", "Other")],
+}
+
+_ROLES = [
+    ("head", "Head of household"),
+    ("spouse", "Spouse"),
+    ("child", "Child"),
+    ("relative", "Other relative"),
+    ("other", "Other"),
+]
+_GENERAL_ROLES = [
+    ("head", "Head of household"),
+    ("spouse", "Spouse or partner"),
+    ("child", "Child"),
+    ("relative", "Other relative"),
+    ("other", "Other"),
+]
+
+LIST_KINDS = [
+    ("status", "Statuses", "What each person is to you, e.g. member or guest."),
+    ("group_kind", "Kinds of group", "How groups are sorted, e.g. class or committee."),
+    ("family_role", "Household roles", "Who each person is in their household."),
+]
+
+
+def lists_for(org_type):
+    return {
+        "status": _STATUSES.get(org_type, _GENERAL_STATUSES),
+        "group_kind": _KINDS.get(org_type, _GENERAL_KINDS),
+        "family_role": _ROLES if org_type == "temple" else _GENERAL_ROLES,
+    }

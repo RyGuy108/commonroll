@@ -37,7 +37,7 @@ class GroupListTests(GroupTestCase):
     def test_list_query_count(self):
         for i in range(20):
             TempleGroup.objects.create(name=f"Team {i}")
-        with self.assertNumQueries(7):
+        with self.assertNumQueries(8):
             self.client.get(reverse("groups:list"))
 
 

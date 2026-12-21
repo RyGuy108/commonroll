@@ -3,6 +3,8 @@ from django.db import models
 from django.db.models.functions import Lower
 from django.urls import reverse
 
+from core import choices
+
 
 class Timestamped(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
@@ -50,23 +52,12 @@ class Family(Timestamped):
 class Person(Timestamped):
     audited = True
 
-    ROLE_CHOICES = [
-        ("head", "Head of household"),
-        ("spouse", "Spouse"),
-        ("child", "Child"),
-        ("relative", "Other relative"),
-        ("other", "Other"),
-    ]
-    STATUS_CHOICES = [
-        ("member", "Member"),
-        ("regular", "Regular visitor"),
-        ("guest", "Guest"),
-        ("inactive", "Inactive"),
-    ]
+    # Statuses and household roles are the organization's own lists
+    # (core.Choice, Admin > Lists); the fields keep each item's key.
     GENDER_CHOICES = [("", "—"), ("f", "Female"), ("m", "Male"), ("x", "Another / prefer not to say")]
 
     family = models.ForeignKey(Family, null=True, blank=True, on_delete=models.SET_NULL, related_name="members")
-    family_role = models.CharField(max_length=10, choices=ROLE_CHOICES, blank=True)
+    family_role = models.CharField(max_length=30, blank=True)
     first_name = models.CharField(max_length=80)
     last_name = models.CharField(max_length=80, blank=True)
     spiritual_name = models.CharField(
@@ -79,7 +70,7 @@ class Person(Timestamped):
     email = models.EmailField(blank=True)
     mobile = models.CharField(max_length=30, blank=True)
     work_phone = models.CharField(max_length=30, blank=True)
-    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="guest")
+    status = models.CharField(max_length=30, default=choices.default_status)
     first_visit = models.DateField(null=True, blank=True)
     joined_on = models.DateField("member since", null=True, blank=True)
     email_ok = models.BooleanField("Email OK", default=False, help_text="Agreed to receive email from us.")
@@ -113,6 +104,16 @@ class Person(Timestamped):
 
     def get_absolute_url(self):
         return reverse("people:person", args=[self.pk])
+
+    def get_status_display(self):
+        return choices.label(choices.STATUS, self.status)
+
+    def get_family_role_display(self):
+        return choices.label(choices.FAMILY_ROLE, self.family_role)
+
+    @property
+    def is_inactive(self):
+        return self.status in choices.inactive_statuses()
 
     @property
     def full_name(self):

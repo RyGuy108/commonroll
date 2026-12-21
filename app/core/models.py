@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.db import models
 
-from .presets import ORG_TYPES, TERMS
+from .presets import LIST_KINDS, ORG_TYPES, TERMS
 
 _T = TERMS["temple"]
 
@@ -90,6 +90,34 @@ class TempleSettings(models.Model):
     def address_line(self):
         parts = [self.address, self.city, f"{self.state} {self.zip_code}".strip()]
         return ", ".join(p for p in parts if p)
+
+
+class Choice(models.Model):
+    """One item of a list the organization manages: a person status, a kind of group or a household role.
+
+    Records keep the item's key, so a label can be renamed at any time and an
+    item that is in use is turned off rather than deleted.
+    """
+
+    audited = True
+
+    list = models.CharField(max_length=20, choices=[(k, label) for k, label, _ in LIST_KINDS])
+    key = models.SlugField(max_length=30)
+    label = models.CharField(max_length=60)
+    order = models.PositiveSmallIntegerField(default=0)
+    active = models.BooleanField("in use", default=True)
+    is_default = models.BooleanField("default", default=False)
+    means_inactive = models.BooleanField(
+        "means no longer active", default=False,
+        help_text="People with this status are left out of email to everyone, directories and counts.",
+    )
+
+    class Meta:
+        ordering = ["list", "order", "pk"]
+        constraints = [models.UniqueConstraint(fields=["list", "key"], name="choice_unique_key")]
+
+    def __str__(self):
+        return self.label
 
 
 class AuditLog(models.Model):

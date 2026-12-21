@@ -14,6 +14,7 @@ from django.utils.text import slugify
 from django.views.decorators.http import require_POST
 
 from accounts.roles import require
+from core import choices
 from groups.csvutil import csv_response
 from people.models import Person
 from people.search import people_matching
@@ -402,7 +403,7 @@ def walkin(request, pk):
             email=cd["email"],
             email_ok=cd["email_ok"],
             text_ok=cd["text_ok"],
-            status="guest",
+            status=choices.default_status(),
             contact_source="check-in",
             first_visit=timezone.localdate(),
         )
