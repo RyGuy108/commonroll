@@ -28,7 +28,7 @@
   <tr>
     <td><a href="{{ a.person.get_absolute_url }}">{{ a.person.full_name }}</a>{% if a.person.first_visit == day %} <span class="tag tag-accent">First visit</span>{% endif %}</td>
     <td class="nowrap">{{ a.checked_in_at|time:"g:i A" }}{% if a.checked_in_at|date:"Ymd" != e.starts_at|date:"Ymd" %} <span class="help">{{ a.checked_in_at|date:"M j" }}</span>{% endif %}</td>
-    <td class="hide-phone">{{ a.checked_in_by.get_full_name|default:a.checked_in_by.username|default:"—" }}</td>
+    <td class="hide-phone">{% if a.checked_in_by %}{{ a.checked_in_by.get_full_name|default:a.checked_in_by.username }}{% else %}—{% endif %}</td>
     {% if can.checkin %}<td><form method="post" action="{% url 'events:attendance_remove' e.pk a.pk %}">{% csrf_token %}<button class="linklike" data-confirm="Remove {{ a.person.full_name }}'s check-in?">Remove</button></form></td>{% endif %}
   </tr>
   {% empty %}

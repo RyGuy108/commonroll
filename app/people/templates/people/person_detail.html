@@ -67,7 +67,7 @@
 <h2>Notes</h2>
 <form method="post" action="{% url 'people:add_note' 'person' p.pk %}" class="form">{% csrf_token %}{% include "includes/field.html" with field=note_form.text %}<div class="formbar"><button type="submit">Add note</button></div></form>
 <ul class="list-plain" style="margin-top:1rem">
-  {% for n in notes %}<li><div>{{ n.text|linebreaksbr }}</div><div class="help">{{ n.created_by.get_full_name|default:n.created_by }} · {{ n.created_at|date:"M j, Y g:i A" }}
+  {% for n in notes %}<li><div>{{ n.text|linebreaksbr }}</div><div class="help">{% if n.created_by %}{{ n.created_by.get_full_name|default:n.created_by.username }}{% else %}Former staff{% endif %} · {{ n.created_at|date:"M j, Y g:i A" }}
     <form method="post" action="{% url 'people:delete_note' n.pk %}" style="display:inline">{% csrf_token %}<button class="linklike" data-confirm="Delete this note?">Delete</button></form></div></li>{% endfor %}
 </ul>
 {% endif %}
