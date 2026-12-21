@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="pagehead"><div><h1>Reports</h1><p class="sub">People, families, groups and attendance. Donation reports are under Donations.</p></div></div>
+<div class="pagehead"><div><h1>Reports</h1><p class="sub">{{ terms.people }}, {{ terms.households|lower }}, groups and attendance. {{ terms.gift }} reports are under {{ terms.gifts }}.</p></div></div>
 <div class="cols">
   <section class="panel">
     <h2>Lists</h2>
     <ul class="list-plain">
-      <li><a href="{% url 'reports:directory' %}">Directory</a> <span class="muted">families with address, phone and members, ready to print</span></li>
+      <li><a href="{% url 'reports:directory' %}">Directory</a> <span class="muted">{{ terms.households|lower }} with address, phone and members, ready to print</span></li>
       <li><a href="{% url 'reports:birthdays' %}">Birthdays by month</a></li>
       <li><a href="{% url 'reports:anniversaries' %}">Anniversaries by month</a></li>
       <li><a href="{% url 'reports:attendance' %}">Attendance</a> <span class="muted">events, regulars and first-time visitors</span></li>
@@ -21,11 +21,11 @@
         <div class="field"><label for="r-group">Group</label><select id="r-group" name="group"><option value="">Any</option>{% for g in groups %}<option value="{{ g.pk }}">{{ g.name }}</option>{% endfor %}</select></div>
       </div>
       <div class="formbar">
-        <button type="submit" formaction="{% url 'reports:people_csv' %}">People CSV</button>
-        <button type="submit" formaction="{% url 'reports:families_csv' %}">Families CSV</button>
+        <button type="submit" formaction="{% url 'reports:people_csv' %}">{{ terms.people }} CSV</button>
+        <button type="submit" formaction="{% url 'reports:families_csv' %}">{{ terms.households }} CSV</button>
         <button type="submit" formaction="{% url 'reports:group_rosters_csv' %}">Group rosters CSV</button>
       </div>
-      <p class="help">The filters apply to people and families. Group rosters use only the group: every group if none is picked.</p>
+      <p class="help">The filters apply to {{ terms.people|lower }} and {{ terms.households|lower }}. Group rosters use only the group: every group if none is picked.</p>
     </form>
   </section>
 </div>

@@ -30,7 +30,7 @@
     <h2>Most check-ins</h2>
     <div class="table-wrap">
     <table>
-      <thead><tr><th>Person</th><th class="num">Check-ins</th></tr></thead>
+      <thead><tr><th>{{ terms.person }}</th><th class="num">Check-ins</th></tr></thead>
       <tbody>
       {% for p, n in ranked %}<tr><td><a href="{{ p.get_absolute_url }}">{{ p.full_name }}</a></td><td class="num">{{ n }}</td></tr>
       {% empty %}<tr><td colspan="2" class="empty">No check-ins in this range.</td></tr>{% endfor %}
@@ -43,7 +43,7 @@
     <h2>First-time visitors</h2>
     <div class="table-wrap">
     <table>
-      <thead><tr><th>Person</th><th>First check-in</th></tr></thead>
+      <thead><tr><th>{{ terms.person }}</th><th>First check-in</th></tr></thead>
       <tbody>
       {% for p, first in first_timers %}<tr><td><a href="{{ p.get_absolute_url }}">{{ p.full_name }}</a></td><td class="nowrap">{{ first|date:"M j, Y" }}</td></tr>
       {% empty %}<tr><td colspan="2" class="empty">No one checked in for the first time in this range.</td></tr>{% endfor %}

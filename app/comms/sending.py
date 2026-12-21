@@ -1,4 +1,4 @@
-"""Who gets a temple email, and sending it one person at a time.
+"""Who gets an email from the CRM, and sending it one person at a time.
 
 Only people marked Email OK with an address ever receive mail. Each person
 gets their own message (To: just them), so no one sees anyone else's address.

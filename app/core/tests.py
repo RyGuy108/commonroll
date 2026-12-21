@@ -5,7 +5,7 @@ from accounts.roles import CRM, FINANCE
 from people.models import Person
 
 from .models import AuditLog
-from .testing import make_user, sign_in
+from .testing import make_user, settings_form_data, sign_in
 
 
 class AuditTests(TestCase):
@@ -61,14 +61,15 @@ class AdminAreaTests(TestCase):
     def test_temple_settings_saved_and_logged(self):
         from .models import TempleSettings
 
-        data = {"name": "ISKCON of Round Rock", "address": "4305 Sam Bass Road", "city": "Round Rock", "state": "TX",
-                "zip_code": "78681", "phone": "", "email": "office@example.org", "tax_id": "12-3456789",
-                "fiscal_year_start_month": 1, "statement_note": "Thank you.", "statement_signer": "Treasurer"}
+        data = settings_form_data(TempleSettings.load())
+        data.update({"name": "ISKCON of Round Rock", "address": "4305 Sam Bass Road", "city": "Round Rock", "state": "TX",
+                     "zip_code": "78681", "phone": "", "email": "office@example.org", "tax_id": "12-3456789",
+                     "fiscal_year_start_month": 1, "statement_note": "Thank you.", "statement_signer": "Treasurer"})
         r = self.client.post(reverse("core:temple_settings"), data)
         self.assertRedirects(r, reverse("core:temple_settings"))
         t = TempleSettings.load()
         self.assertEqual((t.email, t.tax_id), ("office@example.org", "12-3456789"))
-        log = AuditLog.objects.get(summary="Temple settings changed")
+        log = AuditLog.objects.get(summary="Settings changed")
         self.assertEqual(log.changes["tax_id"], ["", "12-3456789"])
 
     def test_custom_fields_create_edit_deactivate(self):

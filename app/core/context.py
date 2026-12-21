@@ -5,7 +5,9 @@ from .models import TempleSettings
 
 def temple(request):
     user = getattr(request, "user", None)
+    org = TempleSettings.load()
     return {
-        "temple": TempleSettings.load() if user and user.is_authenticated else None,
+        "temple": org,
+        "terms": org.terms,
         "can": capabilities(user),
     }

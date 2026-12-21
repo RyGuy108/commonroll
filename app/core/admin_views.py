@@ -32,15 +32,17 @@ def admin_home(request):
 @require("admin")
 def temple_settings(request):
     obj = TempleSettings.load()
+    names = TempleSettingsForm.Meta.fields
+    before = {n: str(getattr(obj, n)) for n in names}
     form = TempleSettingsForm(request.POST or None, instance=obj)
     if request.method == "POST" and form.is_valid():
-        changes = {name: [str(form.initial.get(name, "")), str(form.cleaned_data[name])] for name in form.changed_data}
-        form.save()
+        saved = form.save()
+        changes = {n: [before[n], str(getattr(saved, n))] for n in names if str(getattr(saved, n)) != before[n]}
         if changes:
-            record("update", obj, summary="Temple settings changed", changes=changes)
-        messages.success(request, "Temple settings saved.")
+            record("update", saved, summary="Settings changed", changes=changes)
+        messages.success(request, "Settings saved.")
         return redirect("core:temple_settings")
-    return render(request, "core/admin/settings.html", {"title": "Temple settings", "form": form})
+    return render(request, "core/admin/settings.html", {"title": "Settings", "form": form})
 
 
 @require("admin")

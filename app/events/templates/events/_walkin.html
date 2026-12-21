@@ -20,7 +20,7 @@
   <div class="row">{% include "includes/field.html" with field=walkin.mobile %}{% include "includes/field.html" with field=walkin.email %}</div>
   <div class="checks">{% include "includes/field.html" with field=walkin.email_ok %}{% include "includes/field.html" with field=walkin.text_ok %}</div>
   <div class="formbar">
-    {% if dupes %}<button type="submit" name="confirm_new" value="1">No, add as a new person</button>
+    {% if dupes %}<button type="submit" name="confirm_new" value="1">No, add as a new {{ terms.person|lower }}</button>
     {% else %}<button type="submit" class="btn-primary">Add and check in</button>{% endif %}
   </div>
 </form>

@@ -10,7 +10,7 @@
       <label for="id_giver_label">Name</label>
       <input type="text" name="giver_label" id="id_giver_label" value="{{ form.giver_label.value|default:'' }}" list="giver-options" autocomplete="off"
         data-giver-label data-suggest-base="{% url 'people:suggest' %}" data-suggest="{% url 'people:suggest' %}{% if kind == 'family' %}?kind=family{% endif %}" data-target="#id_giver_id"
-        placeholder="{% if kind == 'family' %}Start typing a family name{% else %}Start typing a name{% endif %}">
+        placeholder="{% if kind == 'family' %}Start typing a {{ terms.household|lower }} name{% else %}Start typing a name{% endif %}">
       <input type="hidden" name="giver_id" id="id_giver_id" value="{{ form.giver_id.value|default_if_none:'' }}" data-giver-id>
       <datalist id="giver-options"></datalist>
       {{ form.giver_label.errors }}

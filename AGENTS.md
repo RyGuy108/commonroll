@@ -5,7 +5,7 @@
 - Every model with `audited = True` is logged automatically (`app/core/audit.py`).
 - Closed deposits are locked in `app/finance/models.py`; don't work around it.
 - Pages are server-rendered. One stylesheet (`app/static/crm/app.css`) and one small script (`app/static/crm/app.js`); no build step, no front-end framework.
-- Wording is for a Hindu temple: never "church", "pastor", "ministry", "Sunday school".
+- The CRM is for any kind of nonprofit. Words that differ between them (the organization itself, people, households, gifts, givers, the second name) come from Settings: `{{ terms.gifts }}` in templates, `TempleSettings.load().terms` in code. Don't hard-code them. Starting words for each type are in `app/core/presets.py`; the temple's are the defaults.
 - Only people with Email OK get email. Text OK and Photo OK are recorded consent too.
 - Run tests from `app/`: `CRM_TESTING=1 python manage.py test`. CI runs them on PostgreSQL and SQLite.
 - Keep PRs normal-sized with short descriptions.

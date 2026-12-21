@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="pagehead">
-  <div><h1>Groups</h1><p class="sub">Seva teams, classes, committees and other lists of people</p></div>
+  <div><h1>Groups</h1><p class="sub">Teams, classes, committees and other lists of {{ terms.people|lower }}</p></div>
   {% if can.manage_groups %}<div class="actions"><a class="btn btn-primary" href="{% url 'groups:add' %}">Add group</a></div>{% endif %}
 </div>
 <form class="actions" method="get" style="margin-bottom:1rem">

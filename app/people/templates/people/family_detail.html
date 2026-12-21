@@ -3,14 +3,14 @@
 {% block content %}
 <div class="pagehead">
   <div><h1>{{ f.name }}</h1><p class="sub">{{ members|length }} {{ members|length|pluralize:"person,people" }}{% if f.city %} · {{ f.city }}{% endif %}</p></div>
-  {% if can.edit_people %}<div class="actions"><a class="btn" href="{% url 'people:edit_family' f.pk %}">Edit family</a><a class="btn btn-primary" href="{% url 'people:add_person' %}?family={{ f.pk }}">Add person to family</a></div>{% endif %}
+  {% if can.edit_people %}<div class="actions"><a class="btn" href="{% url 'people:edit_family' f.pk %}">Edit {{ terms.household|lower }}</a><a class="btn btn-primary" href="{% url 'people:add_person' %}?family={{ f.pk }}">Add {{ terms.person|lower }} to {{ terms.household|lower }}</a></div>{% endif %}
 </div>
 <div class="cols">
   <section class="panel">
-    <h2>People</h2>
+    <h2>{{ terms.people }}</h2>
     <div class="table-wrap"><table>
       <thead><tr><th>Name</th><th>Role</th><th>Mobile</th><th class="hide-phone">Email</th></tr></thead>
-      <tbody>{% for m in members %}<tr><td><a href="{{ m.get_absolute_url }}">{{ m.full_name }}</a>{% if m.age is not None %} <span class="muted">{{ m.age }}</span>{% endif %}</td><td>{{ m.get_family_role_display }}</td><td class="nowrap">{{ m.mobile }}</td><td class="hide-phone">{{ m.email }}{% if m.email and not m.email_ok %} <span class="tag tag-no" title="Has not agreed to temple email">no email</span>{% endif %}</td></tr>{% empty %}<tr><td colspan="4" class="empty">No one in this family yet.</td></tr>{% endfor %}</tbody>
+      <tbody>{% for m in members %}<tr><td><a href="{{ m.get_absolute_url }}">{{ m.full_name }}</a>{% if m.age is not None %} <span class="muted">{{ m.age }}</span>{% endif %}</td><td>{{ m.get_family_role_display }}</td><td class="nowrap">{{ m.mobile }}</td><td class="hide-phone">{{ m.email }}{% if m.email and not m.email_ok %} <span class="tag tag-no" title="Has not agreed to {{ terms.org }} email">no email</span>{% endif %}</td></tr>{% empty %}<tr><td colspan="4" class="empty">No one in this {{ terms.household|lower }} yet.</td></tr>{% endfor %}</tbody>
     </table></div>
   </section>
   <section class="panel">

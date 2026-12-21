@@ -3,6 +3,8 @@ from datetime import date
 
 from django import forms
 
+from core.models import TempleSettings
+
 from .models import CustomField, Family, Person
 
 STATE_HELP = "Two letters, e.g. TX."
@@ -112,6 +114,16 @@ class PersonForm(BirthdayMixin, CustomFieldsMixin, forms.ModelForm):
             fam_id = self.data.get(self.add_prefix("family")) or None
         fam = Family.objects.filter(pk=fam_id).first() if fam_id and str(fam_id).isdigit() else None
         self.family_label = f"{fam.name} · #{fam.pk}" if fam else ""
+        terms = TempleSettings.load().terms
+        household = terms.household.lower()
+        self.fields["family_name_new"].label = f"Or start a new {household}"
+        self.fields["family_name_new"].help_text = f"Leave both empty for no {household}."
+        self.fields["family_role"].label = f"{terms.household} role"
+        if terms.spiritual_name:
+            self.fields["spiritual_name"].label = terms.spiritual_label
+            self.fields["spiritual_name"].help_text = terms.spiritual_help
+        else:
+            del self.fields["spiritual_name"]
         self.add_custom_fields()
 
     def clean_mobile(self):
@@ -127,7 +139,7 @@ class PersonForm(BirthdayMixin, CustomFieldsMixin, forms.ModelForm):
         cleaned = super().clean()
         self.clean_birth()
         if cleaned.get("family") and cleaned.get("family_name_new"):
-            self.add_error("family_name_new", "Pick an existing family or type a new one, not both.")
+            self.add_error("family_name_new", f"Pick an existing {TempleSettings.load().terms.household.lower()} or type a new one, not both.")
         return cleaned
 
     def save(self, commit=True):

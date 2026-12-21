@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="pagehead"><div><h1>Admin</h1><p class="sub">Staff accounts, temple settings, imports and records of who changed what.</p></div></div>
+<div class="pagehead"><div><h1>Admin</h1><p class="sub">Staff accounts, settings, imports and records of who changed what.</p></div></div>
 <div class="cols">
   <section class="panel">
-    <h2>People and access</h2>
+    <h2>{{ terms.people }} and access</h2>
     <ul class="list-plain">
       <li><a href="{% url 'accounts:staff_list' %}">Staff accounts</a> <span class="muted">roles, two-factor, temporary passwords</span></li>
       <li><a href="{% url 'people:import' %}">Import contacts</a> <span class="muted">CSV from the email list, Google Sheets or a WhatsApp roster, with review</span></li>
@@ -11,10 +11,10 @@
     </ul>
   </section>
   <section class="panel">
-    <h2>Temple</h2>
+    <h2>{{ terms.org|capfirst }}</h2>
     <ul class="list-plain">
-      <li><a href="{% url 'core:temple_settings' %}">Temple settings</a> <span class="muted">name, address, email, statement wording</span></li>
-      <li><a href="{% url 'core:custom_fields' %}">Extra fields</a> <span class="muted">questions kept for people or families</span></li>
+      <li><a href="{% url 'core:temple_settings' %}">Settings</a> <span class="muted">name, type, address, the words used on screens, statement wording</span></li>
+      <li><a href="{% url 'core:custom_fields' %}">Extra fields</a> <span class="muted">questions kept for {{ terms.people|lower }} or {{ terms.households|lower }}</span></li>
       <li><a href="{% url 'admin:index' %}" class="muted">Raw data admin</a> <span class="muted">for fixing records by hand</span></li>
     </ul>
   </section>

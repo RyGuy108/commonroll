@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="pagehead">
-  <div><h1>{{ now|date:"l, F j" }}</h1><p class="sub">{{ people_count }} people on file</p></div>
+  <div><h1>{{ now|date:"l, F j" }}</h1><p class="sub">{{ people_count }} {{ terms.people|lower }} on file</p></div>
   <div class="actions">
-    {% if can.edit_people %}<a class="btn" href="{% url 'people:add_family' %}">Add family</a><a class="btn" href="{% url 'people:add_person' %}">Add person</a>{% endif %}
+    {% if can.edit_people %}<a class="btn" href="{% url 'people:add_family' %}">Add {{ terms.household|lower }}</a><a class="btn" href="{% url 'people:add_person' %}">Add {{ terms.person|lower }}</a>{% endif %}
     {% if can.checkin %}<a class="btn btn-primary" href="{% url 'events:checkin' %}">Check-in</a>{% endif %}
   </div>
 </div>

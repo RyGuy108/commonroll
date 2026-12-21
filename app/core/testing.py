@@ -17,3 +17,23 @@ def sign_in(client, user):
     session["password_ok"] = not user.staff.must_change_password if hasattr(user, "staff") else True
     session.save()
     return client
+
+
+def settings_form_data(org, **changes):
+    """What the Settings form would post for `org` as it stands, with `changes` applied."""
+    from .forms import TempleSettingsForm
+
+    data = {}
+    for name in TempleSettingsForm.Meta.fields:
+        value = getattr(org, name)
+        if isinstance(value, bool):
+            if value:
+                data[name] = "on"
+        else:
+            data[name] = "" if value is None else value
+    for name, value in changes.items():
+        if value is False:
+            data.pop(name, None)
+        else:
+            data[name] = "on" if value is True else value
+    return data
