@@ -1,6 +1,6 @@
 """Contact import: read a CSV, tidy it, find duplicates, then save only what an admin approved.
 
-Rules the temple agreed on (docs/iskcon-round-rock/CONTACT_IMPORT.md):
+Rules the temple agreed on (CONTACT_IMPORT.md on the churchcrm-final branch):
 - Email OK and Text OK come only from an explicit consent column that says yes.
 - A generic "Consent" column is ambiguous, so it sets nothing and is flagged.
 - Being in a WhatsApp group is not consent.
