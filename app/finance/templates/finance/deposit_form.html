@@ -1,0 +1,10 @@
+{% extends "finance/base.html" %}
+{% block finance %}
+<div class="pagehead"><div><h1>New deposit</h1><p class="sub">One bank deposit, like a day's cash and checks or one online payout.</p></div></div>
+<form method="post" class="form">{% csrf_token %}
+  {{ form.non_field_errors }}
+  <div class="row">{% include "includes/field.html" with field=form.date %}{% include "includes/field.html" with field=form.kind %}</div>
+  {% include "includes/field.html" with field=form.comment %}
+  <div class="formbar"><button type="submit" class="btn-primary">Start deposit</button><a href="{% url 'finance:deposits' %}">Cancel</a></div>
+</form>
+{% endblock %}

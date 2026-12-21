@@ -1,0 +1,13 @@
+{% extends "finance/base.html" %}
+{% load money %}
+{% block finance %}
+<div class="pagehead"><div><h1>Gave last year, not yet this year</h1><p class="sub">{{ count }} donor{{ count|pluralize }} gave in fiscal year {{ last_fy }} ({{ last_label }}) and nothing yet in fiscal year {{ this_fy }} ({{ this_label }}).</p></div></div>
+<div class="table-wrap"><table>
+  <thead><tr><th>Donor</th><th class="num">Gifts last year</th><th class="num">Given last year</th></tr></thead>
+  <tbody>{% for d in page %}<tr>
+    <td>{% if d.kind == 'family' %}<a href="{% url 'finance:family_giving' d.pk %}">{{ d.name }}</a>{% else %}<a href="{% url 'finance:person_giving' d.pk %}">{{ d.name }}</a>{% endif %}</td>
+    <td class="num">{{ d.gifts }}</td><td class="num">{{ d.total|money }}</td></tr>
+  {% empty %}<tr><td colspan="3" class="empty">Everyone who gave last year has given this year too.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% include "includes/pager.html" %}
+{% endblock %}

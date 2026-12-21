@@ -1,0 +1,8 @@
+{% extends "finance/base.html" %}
+{% block finance %}
+<div class="pagehead"><div><h1>Edit gift</h1><p class="sub">In the <a href="{{ d.get_absolute_url }}">deposit of {{ d.date|date:"M j, Y" }}</a></p></div></div>
+<form method="post" class="panel entry" novalidate>{% csrf_token %}
+  {% include "finance/_payment_fields.html" %}
+  <div class="formbar"><button type="submit" class="btn-primary">Save gift</button><a href="{{ d.get_absolute_url }}">Cancel</a></div>
+</form>
+{% endblock %}

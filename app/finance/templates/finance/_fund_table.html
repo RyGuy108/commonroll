@@ -1,0 +1,7 @@
+{% load money %}{% if rows %}
+<table>
+  <thead><tr><th>Fund</th><th class="num">Gifts</th><th class="num">Amount</th></tr></thead>
+  <tbody>{% for r in rows %}<tr><td>{{ r.name }}</td><td class="num">{{ r.gifts }}</td><td class="num">{{ r.total|money }}</td></tr>{% endfor %}</tbody>
+  {% if total %}<tfoot><tr><td>Total</td><td class="num">{{ total.gifts }}</td><td class="num">{{ total.total|money }}</td></tr></tfoot>{% endif %}
+</table>
+{% else %}<p class="muted">No gifts yet.</p>{% endif %}

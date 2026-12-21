@@ -1,0 +1,29 @@
+{% extends "finance/base.html" %}
+{% load money %}
+{% block finance %}
+<div class="slip">
+<div class="pagehead">
+  <div><h1>{{ temple.name }} · Deposit {{ d.date|date:"M j, Y" }}</h1><p class="sub">{{ d.get_kind_display }}{% if d.comment %} · {{ d.comment }}{% endif %} · {% if d.closed %}Closed{% else %}Open{% endif %} · Deposit #{{ d.pk }}</p></div>
+  <div class="actions"><button type="button" onclick="window.print()">Print</button><a class="btn" href="{{ d.get_absolute_url }}">Back to deposit</a></div>
+</div>
+<div class="cols">
+  <section>
+    <h2>By method</h2>
+    <table><thead><tr><th>Method</th><th class="num">Gifts</th><th class="num">Amount</th></tr></thead>
+      <tbody>{% for m in methods %}<tr><td>{{ m.name }}</td><td class="num">{{ m.gifts }}</td><td class="num">{{ m.total|money }}</td></tr>{% empty %}<tr><td colspan="3" class="empty">No gifts.</td></tr>{% endfor %}</tbody>
+      <tfoot><tr><td>Total</td><td class="num">{{ totals.gifts }}</td><td class="num">{{ totals.total|money }}</td></tr></tfoot></table>
+  </section>
+  <section>
+    <h2>By fund</h2>
+    <table><thead><tr><th>Fund</th><th class="num">Amount</th></tr></thead>
+      <tbody>{% for f in fund_totals %}<tr><td>{{ f.name }}</td><td class="num">{{ f.total|money }}</td></tr>{% empty %}<tr><td colspan="2" class="empty">No gifts.</td></tr>{% endfor %}</tbody>
+      <tfoot><tr><td>Total</td><td class="num">{{ totals.total|money }}</td></tr></tfoot></table>
+  </section>
+</div>
+<h2>Checks ({{ checks|length }})</h2>
+<table><thead><tr><th>Check number</th><th>From</th><th class="num">Amount</th></tr></thead>
+  <tbody>{% for c in checks %}<tr><td class="mono">{{ c.check_number }}</td><td>{{ c.giver_name }}</td><td class="num">{{ c.amount|money }}</td></tr>{% empty %}<tr><td colspan="3" class="empty">No checks.</td></tr>{% endfor %}</tbody>
+</table>
+<div class="sign"><div>Counted by</div><div>Checked by</div></div>
+</div>
+{% endblock %}

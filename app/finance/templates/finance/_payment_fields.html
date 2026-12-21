@@ -1,0 +1,45 @@
+{% with kind=form.giver_kind_value %}
+{% if form.non_field_errors %}<div class="msg-error errorbox" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+{% if lines.non_form_errors %}<div role="alert">{{ lines.non_form_errors }}</div>{% endif %}
+{{ lines.management_form }}
+<div class="grid">
+  {% include "includes/field.html" with field=form.giver_kind %}
+  <div class="field wide">
+    <label for="id_giver_label">Name</label>
+    <input type="text" name="giver_label" id="id_giver_label" value="{{ form.giver_label.value|default:'' }}" list="giver-options" autocomplete="off"
+      data-giver-label data-suggest-base="{% url 'people:suggest' %}" data-suggest="{% url 'people:suggest' %}{% if kind == 'family' %}?kind=family{% endif %}" data-target="#id_giver_id"
+      placeholder="{% if kind == 'family' %}Start typing a family name{% elif kind == 'anonymous' %}No name kept{% else %}Start typing a name{% endif %}"
+      {% if kind == 'anonymous' %}disabled{% endif %} {% if focus %}autofocus-after{% endif %} {% if autofocus %}autofocus{% endif %}
+      {% if form.giver_label.errors %}aria-invalid="true" aria-describedby="giver-error"{% endif %}>
+    <input type="hidden" name="giver_id" id="id_giver_id" value="{{ form.giver_id.value|default_if_none:'' }}" data-giver-id>
+    <datalist id="giver-options"></datalist>
+    {% if form.giver_label.errors %}<div id="giver-error">{{ form.giver_label.errors }}</div>{% endif %}
+  </div>
+</div>
+{% with lf=lines.forms.0 %}
+<div class="grid">
+  <div class="field amount"><label for="{{ lf.amount.id_for_label }}">Amount</label>{{ lf.amount }}{{ lf.amount.errors }}</div>
+  <div class="field wide"><label for="{{ lf.fund.id_for_label }}">Fund</label>{{ lf.fund }}{{ lf.fund.errors }}</div>
+  <div class="field"><label for="{{ lf.non_deductible.id_for_label }}">Not deductible</label>{{ lf.non_deductible }}{{ lf.non_deductible.errors }}</div>
+</div>
+{% endwith %}
+<div class="grid">
+  {% include "includes/field.html" with field=form.date %}
+  {% include "includes/field.html" with field=form.method %}
+  <div class="field" data-check-field {% if form.method.value != 'check' %}hidden{% endif %}><label for="{{ form.check_number.id_for_label }}">Check number</label>{{ form.check_number }}{{ form.check_number.errors }}</div>
+  <div class="field wide"><label for="{{ form.comment.id_for_label }}">Comment</label>{{ form.comment }}{{ form.comment.errors }}</div>
+</div>
+<details class="more" {% if split_open %}open{% endif %}>
+  <summary>Split across funds</summary>
+  <p class="help">Use one line per fund. "Not deductible" is the value of anything given back, like a meal or a book; left empty for a fund that isn't tax-deductible, the whole line counts as not deductible.</p>
+  <div class="split">
+    {% for lf in lines.forms %}{% if not forloop.first %}
+    <div class="line">
+      <div><label class="sr-only" for="{{ lf.amount.id_for_label }}">Amount, line {{ forloop.counter }}</label>{{ lf.amount }}{{ lf.amount.errors }}</div>
+      <div class="fund"><label class="sr-only" for="{{ lf.fund.id_for_label }}">Fund, line {{ forloop.counter }}</label>{{ lf.fund }}{{ lf.fund.errors }}</div>
+      <div><label class="sr-only" for="{{ lf.non_deductible.id_for_label }}">Not deductible, line {{ forloop.counter }}</label>{{ lf.non_deductible }}{{ lf.non_deductible.errors }}</div>
+    </div>
+    {% endif %}{% endfor %}
+  </div>
+</details>
+{% endwith %}
