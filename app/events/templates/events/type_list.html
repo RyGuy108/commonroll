@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead"><div><h1>Event types</h1><p class="sub">Each type has a usual start time and length, used when adding an event or starting check-in.</p></div>
+  <div class="actions"><a class="btn" href="{% url 'events:list' %}">Events</a></div></div>
+<div class="cols">
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Type</th><th>Starts</th><th class="num">Minutes</th><th class="num">Events</th></tr></thead>
+    <tbody>
+    {% for t in types %}
+    <tr><td><a href="{% url 'events:type_edit' t.pk %}">{{ t.name }}</a></td><td>{{ t.default_start|time:"g:i A"|default:"—" }}</td><td class="num">{{ t.default_minutes }}</td><td class="num">{{ t.used }}</td></tr>
+    {% empty %}
+    <tr><td colspan="4" class="empty">No event types yet. Add Sunday Feast, Festival or Class to start.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <form method="post" class="panel form">
+    {% csrf_token %}
+    <h2>Add a type</h2>
+    {% include "includes/field.html" with field=form.name %}
+    <div class="row">{% include "includes/field.html" with field=form.default_start %}{% include "includes/field.html" with field=form.default_minutes %}</div>
+    <div class="formbar"><button type="submit" class="btn-primary">Add type</button></div>
+  </form>
+</div>
+{% endblock %}

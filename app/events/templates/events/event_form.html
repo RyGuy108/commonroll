@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% load static %}
+{% block head %}<script src="{% static 'events/events.js' %}" defer></script>{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>{{ title }}</h1>{% if e %}<p class="sub"><a href="{{ e.get_absolute_url }}">Back to the event</a></p>{% endif %}</div></div>
+{{ type_defaults|json_script:"type-defaults" }}
+<form method="post" class="form" data-event-form>
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  <div class="row">{% include "includes/field.html" with field=form.event_type %}{% include "includes/field.html" with field=form.date %}</div>
+  {% include "includes/field.html" with field=form.title %}
+  <div class="row">{% include "includes/field.html" with field=form.start_time %}{% include "includes/field.html" with field=form.end_time %}</div>
+  <p class="help" style="margin-top:-.4rem">Empty times use the type's usual start and length.</p>
+  <div class="row">{% include "includes/field.html" with field=form.location %}{% include "includes/field.html" with field=form.group %}</div>
+  {% include "includes/field.html" with field=form.description %}
+  <div class="row">{% include "includes/field.html" with field=form.headcount %}<div></div></div>
+  <div class="formbar"><button type="submit" class="btn-primary">Save event</button><a href="{% if e %}{{ e.get_absolute_url }}{% else %}{% url 'events:list' %}{% endif %}">Cancel</a></div>
+</form>
+{% endblock %}

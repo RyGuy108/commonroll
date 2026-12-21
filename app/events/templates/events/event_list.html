@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead">
+  <div><h1>Events</h1><p class="sub">{% if when == "past" %}Past events, newest first{% else %}Today and coming up{% endif %}</p></div>
+  <div class="actions">
+    <a class="btn" href="{% url 'events:calendar' %}">Calendar</a>
+    {% if can.manage_events %}<a class="btn" href="{% url 'events:types' %}">Event types</a><a class="btn btn-primary" href="{% url 'events:add' %}">Add event</a>{% endif %}
+  </div>
+</div>
+<nav class="actions" aria-label="Which events" style="margin-bottom:1rem">
+  {% if when == "past" %}<a href="{% url 'events:list' %}">Upcoming</a> <b>Past</b>{% else %}<b>Upcoming</b> <a href="{% url 'events:list' %}?when=past">Past</a>{% endif %}
+</nav>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>When</th><th>Event</th><th class="hide-phone">Where</th><th class="num">Checked in</th></tr></thead>
+  <tbody>
+  {% for e in page %}
+  <tr>
+    <td class="nowrap">{{ e.starts_at|date:"D M j, Y" }}<div class="help">{{ e.starts_at|time:"g:i A" }}</div></td>
+    <td><a href="{{ e.get_absolute_url }}">{{ e.title }}</a>{% if e.cancelled %} <span class="tag tag-warn">Cancelled</span>{% endif %}{% if e.event_type and e.event_type.name != e.title %}<div class="help">{{ e.event_type.name }}</div>{% endif %}</td>
+    <td class="hide-phone">{{ e.location }}</td>
+    <td class="num">{{ e.checked_in }}{% if e.headcount %}<div class="help">{{ e.headcount }} counted</div>{% endif %}</td>
+  </tr>
+  {% empty %}
+  <tr><td colspan="4" class="empty">{% if when == "past" %}No past events.{% else %}Nothing coming up.{% if can.manage_events %} <a href="{% url 'events:add' %}">Add an event</a>.{% endif %}{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% include "includes/pager.html" %}
+{% endblock %}
