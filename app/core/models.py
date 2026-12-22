@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.db import models
 
-from .presets import CURRENCIES, CURRENCY_SYMBOLS, LIST_KINDS, ORG_TYPES, TERMS
+from .presets import COUNTRIES, CURRENCIES, CURRENCY_SYMBOLS, LIST_KINDS, ORG_TYPES, TERMS
 
 _T = TERMS["other"]
 
@@ -24,7 +24,7 @@ class Terms:
         self.spiritual_help = s.spiritual_name_help
 
 
-class TempleSettings(models.Model):
+class OrgSettings(models.Model):
     """One row with the organization's own details and words, used on screens, emails and statements."""
 
     org_type = models.CharField("type of organization", max_length=20, choices=ORG_TYPES, default="other")
@@ -33,10 +33,17 @@ class TempleSettings(models.Model):
     city = models.CharField(max_length=80, blank=True)
     state = models.CharField(max_length=40, blank=True)
     zip_code = models.CharField(max_length=20, blank=True)
+    country = models.CharField(
+        max_length=2, choices=COUNTRIES, default="US",
+        help_text="Sets the wording of giving statements and how dates and addresses are written.",
+    )
     phone = models.CharField(max_length=40, blank=True)
     email = models.EmailField(blank=True)
     currency = models.CharField(max_length=3, choices=[(c, c) for c, _ in CURRENCIES], default="USD")
-    tax_id = models.CharField("EIN", max_length=20, blank=True, help_text="Printed on giving statements.")
+    tax_id = models.CharField(
+        "tax or registration number", max_length=30, blank=True,
+        help_text="Printed on giving statements: an EIN in the US, a charity number elsewhere.",
+    )
     fiscal_year_start_month = models.PositiveSmallIntegerField(
         default=1, help_text="1 = January. Finance reports group gifts by this year."
     )
@@ -64,6 +71,11 @@ class TempleSettings(models.Model):
     )
     spiritual_name_label = models.CharField("second name is called", max_length=40, default="Spiritual name")
     spiritual_name_help = models.CharField("hint under the second name", max_length=120, blank=True, default=_T["spiritual_name_help"])
+
+    sections_off = models.JSONField(default=list, blank=True, editable=False)
+    sections_on = models.JSONField(default=list, blank=True, editable=False)  # sections that start off, e.g. modules
+    logo_version = models.PositiveIntegerField(default=0, editable=False)
+    setup_code = models.CharField(max_length=40, blank=True, editable=False)
 
     class Meta:
         verbose_name = "organization settings"
@@ -98,6 +110,17 @@ class TempleSettings(models.Model):
     def terms(self):
         return Terms(self)
 
+    @property
+    def logo_url(self):
+        """The organization's own logo if it uploaded one, else the plain mark that ships with the CRM."""
+        if self.logo_version:
+            from django.urls import reverse
+
+            return f"{reverse('core:logo')}?v={self.logo_version}"
+        from django.templatetags.static import static
+
+        return static("crm/mark.svg")
+
     def apply_preset_terms(self, org_type=None):
         for key, value in TERMS.get(org_type or self.org_type, TERMS["other"]).items():
             setattr(self, key, value)
@@ -106,6 +129,16 @@ class TempleSettings(models.Model):
     def address_line(self):
         parts = [self.address, self.city, f"{self.state} {self.zip_code}".strip()]
         return ", ".join(p for p in parts if p)
+
+
+class OrgLogo(models.Model):
+    """The uploaded logo, kept apart from the settings row so it is only read when it is shown."""
+
+    data = models.BinaryField()
+    content_type = models.CharField(max_length=40)
+
+    def __str__(self):
+        return f"Logo ({self.content_type})"
 
 
 class Choice(models.Model):
@@ -137,7 +170,7 @@ class Choice(models.Model):
 
 
 class AuditLog(models.Model):
-    """Who changed what. Written for every create, change and delete of temple data."""
+    """Who changed what. Written for every create, change and delete of the organization's records."""
 
     ACTIONS = [("create", "Created"), ("update", "Changed"), ("delete", "Deleted"), ("event", "Event")]
 
@@ -148,6 +181,7 @@ class AuditLog(models.Model):
     object_id = models.CharField(max_length=40, blank=True)
     summary = models.CharField(max_length=255)
     changes = models.JSONField(default=dict, blank=True)
+    via = models.CharField(max_length=80, blank=True, help_text="Set when the change didn't come from a screen, e.g. an API token.")
 
     class Meta:
         ordering = ["-at"]

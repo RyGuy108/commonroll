@@ -6,14 +6,15 @@
     <h2>{{ terms.people }} and access</h2>
     <ul class="list-plain">
       <li><a href="{% url 'accounts:staff_list' %}">Staff accounts</a> <span class="muted">roles, two-factor, temporary passwords</span></li>
-      <li><a href="{% url 'people:import' %}">Import contacts</a> <span class="muted">CSV from the email list, Google Sheets or a WhatsApp roster, with review</span></li>
+      <li><a href="{% url 'people:import' %}">Import contacts</a> <span class="muted">a CSV from an email list or spreadsheet, with review</span></li>
+      <li><a href="{% url 'api_admin:tokens' %}">API tokens</a> <span class="muted">keys for your website or other programs</span></li>
       <li><a href="{% url 'core:audit_log' %}">Audit log</a> <span class="muted">every change, with old and new values</span></li>
     </ul>
   </section>
   <section class="panel">
     <h2>{{ terms.org|capfirst }}</h2>
     <ul class="list-plain">
-      <li><a href="{% url 'core:temple_settings' %}">Settings</a> <span class="muted">name, type, address, the words used on screens, statement wording</span></li>
+      <li><a href="{% url 'core:settings' %}">Settings</a> <span class="muted">name, logo, sections in use, the words used on screens, statement wording</span></li>
       <li><a href="{% url 'core:lists' %}">Lists</a> <span class="muted">statuses, kinds of group, household roles</span></li>
       <li><a href="{% url 'core:custom_fields' %}">Extra fields</a> <span class="muted">questions kept for {{ terms.people|lower }} or {{ terms.households|lower }}</span></li>
       <li><a href="{% url 'admin:index' %}" class="muted">Raw data admin</a> <span class="muted">for fixing records by hand</span></li>

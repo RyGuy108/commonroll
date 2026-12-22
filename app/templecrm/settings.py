@@ -1,4 +1,4 @@
-"""Settings for the temple CRM.
+"""Settings for the CRM.
 
 Everything that differs between a laptop and the server comes from the
 environment, so the same code runs in both places. See app/README.md.
@@ -40,7 +40,13 @@ INSTALLED_APPS = [
     "finance",
     "comms",
     "reports",
+    "api",
 ]
+
+# Optional parts that plug themselves in (core/modules.py). Each organization
+# switches them on in Settings. Add your own apps with CRM_EXTRA_APPS=app1,app2.
+CRM_MODULES = ["memberships"]
+INSTALLED_APPS += CRM_MODULES + [a for a in os.environ.get("CRM_EXTRA_APPS", "").split(",") if a]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -53,6 +59,7 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "core.middleware.CurrentUserMiddleware",
     "accounts.middleware.LoginRequiredMiddleware",
+    "core.sections.SectionMiddleware",
 ]
 
 ROOT_URLCONF = "templecrm.urls"
@@ -67,8 +74,10 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
-                "core.context.temple",
+                "core.context.org",
             ],
+            # Takes the place of the built-in `date` filter so dates follow the organization's country.
+            "builtins": ["core.templatetags.localdates"],
         },
     },
 ]

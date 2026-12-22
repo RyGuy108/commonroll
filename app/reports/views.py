@@ -11,9 +11,9 @@ from django.shortcuts import render
 from django.utils import timezone
 
 from core import choices
-from core.models import TempleSettings
+from core.models import OrgSettings
 from events.models import Attendance, Event, EventType
-from groups.models import Membership, TempleGroup
+from groups.models import Membership, Group
 from people.models import CustomField, Family, Person
 
 CONSENTS = {"email_ok": "Email OK", "text_ok": "Text OK", "photo_ok": "Photo OK"}
@@ -62,7 +62,7 @@ def home(request):
             "title": "Reports",
             "statuses": choices.choices(choices.STATUS),
             "consents": CONSENTS.items(),
-            "groups": TempleGroup.objects.filter(active=True).only("id", "name"),
+            "groups": Group.objects.filter(active=True).only("id", "name"),
             "today": date.today(),
         },
     )
@@ -95,7 +95,7 @@ def people_csv(request):
     fields = list(CustomField.objects.filter(applies_to="person", active=True))
     qs = _filtered_people(f).select_related("family").order_by(Lower("last_name"), Lower("first_name"), "pk")
     response = _csv_response("people.csv")
-    t = TempleSettings.load().terms
+    t = OrgSettings.load().terms
     second = [t.spiritual_label] if t.spiritual_name else []
     w = csv.writer(response)
     w.writerow(

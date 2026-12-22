@@ -12,13 +12,15 @@ from django.views.decorators.http import require_POST
 from core.audit import record
 
 from .models import StaffProfile, profile_for
-from .roles import ADMIN, ROLE_HELP, ROLES, require
+from .roles import ADMIN, ROLES, require, role_help
 
-ROLE_CHOICES = [(r, format_html("{} <span class='help'>{}</span>", r, ROLE_HELP[r])) for r in ROLES]
+def role_choices():
+    text = role_help()
+    return [(r, format_html("{} <span class='help'>{}</span>", r, text[r])) for r in ROLES]
 
 
 class StaffForm(forms.ModelForm):
-    roles = forms.MultipleChoiceField(choices=ROLE_CHOICES, widget=forms.CheckboxSelectMultiple, required=False)
+    roles = forms.MultipleChoiceField(choices=role_choices, widget=forms.CheckboxSelectMultiple, required=False)
 
     class Meta:
         model = User

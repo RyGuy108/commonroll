@@ -1,9 +1,18 @@
 """First-run setup: the organization's details, its words and lists, starter
-funds and the first admin account. Open only while no staff account exists."""
+funds and the first admin account. Open only while no staff account exists.
+
+The page asks for a setup code so the first person to find a new server
+can't claim it. The code is CRM_SETUP_CODE if the server sets one; otherwise
+one is made up and written to the server log. A laptop running with
+CRM_DEBUG=1 needs no code.
+"""
 import json
+import logging
 import os
+import secrets
 
 from django import forms
+from django.conf import settings
 from django.contrib.auth import login
 from django.contrib.auth.models import Group, User
 from django.contrib.auth.password_validation import validate_password
@@ -14,9 +23,12 @@ from django.utils.crypto import constant_time_compare
 
 from accounts.roles import ADMIN
 
-from . import choices
-from .models import TempleSettings
-from .presets import CURRENCIES, FUNDS, ORG_TYPES
+from . import audit, choices, sections
+from .countries import profile
+from .models import OrgSettings
+from .presets import COUNTRIES, COUNTRY_CURRENCY, CURRENCIES, FUNDS, ORG_TYPES
+
+log = logging.getLogger("crm.setup")
 
 MONTHS = [(i, m) for i, m in enumerate(
     ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -27,18 +39,49 @@ def setup_open():
     return not User.objects.exists()
 
 
+def setup_code():
+    """The code the setup page asks for, or "" when none is needed."""
+    code = os.environ.get("CRM_SETUP_CODE", "")
+    if code:
+        return code
+    if settings.DEBUG:
+        return ""
+    org = OrgSettings.load()
+    if not org.setup_code:
+        made = f"{secrets.token_hex(2)}-{secrets.token_hex(2)}-{secrets.token_hex(2)}"
+        # Only the first worker to get here keeps its code, so the log shows one that works.
+        OrgSettings.objects.filter(pk=org.pk, setup_code="").update(setup_code=made)
+        org.setup_code = OrgSettings.objects.values_list("setup_code", flat=True).get(pk=org.pk)
+        choices.request_cache_forget("_org")
+    return org.setup_code
+
+
+def announce_code():
+    """Write the made-up code to the server log, where only the person running the server can read it."""
+    if os.environ.get("CRM_SETUP_CODE") or settings.DEBUG:
+        return
+    log.warning("Setup code: %s  (type it on the setup page to create the first admin account)", setup_code())
+
+
 class SetupForm(forms.Form):
     setup_code = forms.CharField(
-        label="Setup code", required=False, widget=forms.PasswordInput(attrs={"autocomplete": "off"}),
-        help_text="The CRM_SETUP_CODE set on the server.",
+        label="Setup code", widget=forms.TextInput(attrs={"autocomplete": "off", "spellcheck": "false"}),
+        help_text="Printed in the server log when this page opens (for Docker: docker compose logs web), "
+                  "or the CRM_SETUP_CODE set on the server.",
     )
     name = forms.CharField(label="Name of your organization", max_length=120)
     org_type = forms.ChoiceField(label="Type of organization", choices=ORG_TYPES, initial="other",
                                  help_text="Sets the starting words and lists. You can change any of them later.")
+    country = forms.ChoiceField(choices=COUNTRIES, initial="US",
+                                help_text="Sets the wording of giving statements and how dates are written.")
     currency = forms.ChoiceField(choices=[(c, f"{c} {s}".strip()) for c, s in CURRENCIES], initial="USD")
     fiscal_year_start_month = forms.TypedChoiceField(
         label="Fiscal year starts in", choices=MONTHS, coerce=int, initial=1,
         help_text="Finance reports group gifts by this year. Year-end statements always use calendar years.",
+    )
+    sections_on = forms.MultipleChoiceField(
+        label="What you'll use", required=False, widget=forms.CheckboxSelectMultiple,
+        help_text="Untick what you don't need. It leaves the menus and can be turned on later in Settings.",
     )
     funds = forms.CharField(
         label="Funds", required=False, widget=forms.Textarea(attrs={"rows": 5}),
@@ -56,14 +99,14 @@ class SetupForm(forms.Form):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.code = os.environ.get("CRM_SETUP_CODE", "")
-        if self.code:
-            self.fields["setup_code"].required = True
-        else:
+        self.code = setup_code()
+        if not self.code:
             del self.fields["setup_code"]
+        self.fields["sections_on"].choices = [(s.key, s.label) for s in sections.all_sections()]
+        self.fields["sections_on"].initial = [s.key for s in sections.all_sections() if s.default_on]
 
     def clean_setup_code(self):
-        value = self.cleaned_data.get("setup_code") or ""
+        value = (self.cleaned_data.get("setup_code") or "").strip()
         if not constant_time_compare(value, self.code):
             raise forms.ValidationError("That isn't the setup code.")
         return value
@@ -96,18 +139,25 @@ class SetupForm(forms.Form):
 
 @transaction.atomic
 def apply_setup(cd):
+    """Configure a new install from the setup form's cleaned data and return its first admin."""
     from finance.models import Fund
 
-    org = TempleSettings.load()
+    org = OrgSettings.load()
     org.name = cd["name"].strip()
     org.org_type = cd["org_type"]
+    org.country = cd.get("country") or "US"
     org.currency = cd["currency"]
     org.fiscal_year_start_month = cd["fiscal_year_start_month"]
+    sections.store(org, cd.get("sections_on") or [])
+    org.setup_code = ""
+    org.statement_note = profile(org.country).statement_note
     org.apply_preset_terms()
     org.save()
-    choices.install_preset(org.org_type, replace=True)
-    for order, name in enumerate(cd["funds"] or FUNDS.get(org.org_type, FUNDS["other"])):
-        Fund.objects.get_or_create(name=name, defaults={"order": order})
+    with audit.paused():  # swapping the starter lists isn't something anyone did to a record
+        choices.install_preset(org.org_type, replace=True)
+    if sections.is_on("giving", org):
+        for order, name in enumerate(cd["funds"] or FUNDS.get(org.org_type, FUNDS["other"])):
+            Fund.objects.get_or_create(name=name, defaults={"order": order})
     user = User.objects.create_user(
         username=cd["username"], email=cd["email"], password=cd["password"],
         first_name=cd["first_name"], last_name=cd.get("last_name") or "", is_staff=True, is_superuser=True,
@@ -127,4 +177,9 @@ def setup(request):
             user = apply_setup(form.cleaned_data)
         login(request, user, backend="django.contrib.auth.backends.ModelBackend")
         return redirect("core:today")
-    return render(request, "core/setup.html", {"form": form, "funds_by_type": json.dumps(FUNDS)})
+    if request.method == "GET":
+        announce_code()
+    return render(request, "core/setup.html", {
+        "form": form, "funds_by_type": json.dumps(FUNDS), "currency_by_country": json.dumps(COUNTRY_CURRENCY),
+        "section_help": sections.all_sections(),
+    })

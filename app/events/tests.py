@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from accounts.roles import ADMIN, CRM, EVENTS, FINANCE
 from core.testing import make_user, sign_in
-from groups.models import Membership, TempleGroup
+from groups.models import Membership, Group
 from people.models import Family, Person
 
 from .forms import local_dt
@@ -243,7 +243,7 @@ class CheckinTests(EventTestCase):
         self.assertFalse(Attendance.objects.exists())
 
     def test_group_roster_on_check_in_page(self):
-        g = TempleGroup.objects.create(name="Gita class", kind="class")
+        g = Group.objects.create(name="Gita class", kind="class")
         Membership.objects.create(group=g, person=self.gopal)
         Membership.objects.create(group=g, person=self.meera)
         self.e.group = g
@@ -257,7 +257,10 @@ class CheckinTests(EventTestCase):
     def test_check_in_page_query_count(self):
         for p in [self.arjun, self.meera, self.ishaan, self.gopal]:
             Attendance.objects.create(event=self.e, person=p, checked_in_by=self.vol)
-        with self.assertNumQueries(11):
+        from core.models import OrgSettings
+
+        OrgSettings.load()  # a new install makes its settings row on first use
+        with self.assertNumQueries(10):
             r = self.client.get(self.url("checkin"), {"q": "sharma"})
         self.assertEqual(r.context["count"], 4)
 

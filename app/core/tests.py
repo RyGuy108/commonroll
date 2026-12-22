@@ -44,7 +44,7 @@ class AdminAreaTests(TestCase):
         sign_in(self.client, self.admin)
 
     def test_admin_pages_render(self):
-        for name in ["admin_home", "temple_settings", "custom_fields", "custom_field_add", "audit_log"]:
+        for name in ["admin_home", "settings", "custom_fields", "custom_field_add", "audit_log"]:
             self.assertEqual(self.client.get(reverse(f"core:{name}")).status_code, 200, name)
 
     def test_non_admins_get_403(self):
@@ -53,21 +53,21 @@ class AdminAreaTests(TestCase):
         for name, role in [("c", CRM), ("e", EVENTS), ("f", FINANCE)]:
             self.client.logout()
             sign_in(self.client, make_user(name, role))
-            for url in ["admin_home", "temple_settings", "custom_fields", "custom_field_add", "audit_log"]:
+            for url in ["admin_home", "settings", "custom_fields", "custom_field_add", "audit_log"]:
                 self.assertEqual(self.client.get(reverse(f"core:{url}")).status_code, 403, url)
-            self.assertEqual(self.client.post(reverse("core:temple_settings"), {"name": "X"}).status_code, 403)
+            self.assertEqual(self.client.post(reverse("core:settings"), {"name": "X"}).status_code, 403)
             self.assertEqual(self.client.get(reverse("people:import")).status_code, 403)
 
     def test_temple_settings_saved_and_logged(self):
-        from .models import TempleSettings
+        from .models import OrgSettings
 
-        data = settings_form_data(TempleSettings.load())
+        data = settings_form_data(OrgSettings.load())
         data.update({"name": "ISKCON of Round Rock", "address": "4305 Sam Bass Road", "city": "Round Rock", "state": "TX",
                      "zip_code": "78681", "phone": "", "email": "office@example.org", "tax_id": "12-3456789",
                      "fiscal_year_start_month": 1, "statement_note": "Thank you.", "statement_signer": "Treasurer"})
-        r = self.client.post(reverse("core:temple_settings"), data)
-        self.assertRedirects(r, reverse("core:temple_settings"))
-        t = TempleSettings.load()
+        r = self.client.post(reverse("core:settings"), data)
+        self.assertRedirects(r, reverse("core:settings"))
+        t = OrgSettings.load()
         self.assertEqual((t.email, t.tax_id), ("office@example.org", "12-3456789"))
         log = AuditLog.objects.get(summary="Settings changed")
         self.assertEqual(log.changes["tax_id"], ["", "12-3456789"])
@@ -122,13 +122,13 @@ class BackupTests(TestCase):
 
         from accounts.roles import ADMIN
         from finance.models import Deposit, Fund, Payment, PaymentLine
-        from groups.models import Membership, TempleGroup
+        from groups.models import Membership, Group
         from people.models import Family
 
         admin = make_user("boss", ADMIN)
         fam = Family.objects.create(name="Sharma family", city="Round Rock")
         p = Person.objects.create(first_name="Arjun", last_name="Sharma", family=fam, email="arjun@example.com", email_ok=True)
-        g = TempleGroup.objects.create(name="Kirtan team")
+        g = Group.objects.create(name="Kirtan team")
         Membership.objects.create(group=g, person=p, role="Lead")
         fund = Fund.objects.create(name="Building")
         dep = Deposit.objects.create(date=date(2026, 12, 1), created_by=admin)
@@ -151,7 +151,7 @@ class BackupTests(TestCase):
                 call_command("restore", path, stdout=open(os.devnull, "w"))
 
             # Empty the database the way a fresh server would be, then restore.
-            for model in (PaymentLine, Payment, Deposit, Fund, Membership, TempleGroup, AuditLog):
+            for model in (PaymentLine, Payment, Deposit, Fund, Membership, Group, AuditLog):
                 model.objects.all().delete()
             Person.objects.all().delete()
             Family.objects.all().delete()

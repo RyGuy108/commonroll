@@ -25,6 +25,10 @@ services:
       CRM_EMAIL_USER: ${CRM_EMAIL_USER:-}
       CRM_EMAIL_PASSWORD: ${CRM_EMAIL_PASSWORD:-}
       CRM_EMAIL_FROM: ${CRM_EMAIL_FROM:-}
+      CRM_SETUP_CODE: ${CRM_SETUP_CODE:-}
+      CRM_BEHIND_PROXY: ${CRM_BEHIND_PROXY:-}
+      CRM_STRIPE_SECRET_KEY: ${CRM_STRIPE_SECRET_KEY:-}
+      CRM_STRIPE_WEBHOOK_SECRET: ${CRM_STRIPE_WEBHOOK_SECRET:-}
     volumes:
       - media:/data/media
       - backups:/data/backups

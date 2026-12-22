@@ -16,7 +16,7 @@ from people.models import Person
 
 from .csvutil import csv_response
 from .forms import GroupForm
-from .models import Membership, TempleGroup
+from .models import Membership, Group
 
 PAGE = 50
 
@@ -40,7 +40,7 @@ def _next_or(request, fallback):
 def group_list(request):
     kind = request.GET.get("kind", "")
     show_inactive = request.GET.get("inactive") == "1"
-    qs = TempleGroup.objects.annotate(member_count=Count("memberships")).order_by(Lower("name"), "pk")
+    qs = Group.objects.annotate(member_count=Count("memberships")).order_by(Lower("name"), "pk")
     if kind in dict(choices.choices(choices.GROUP_KIND)):
         qs = qs.filter(kind=kind)
     else:
@@ -75,7 +75,7 @@ def _roster(group):
 
 
 def group_detail(request, pk):
-    group = get_object_or_404(TempleGroup, pk=pk)
+    group = get_object_or_404(Group, pk=pk)
     roster = _roster(group)
     return render(
         request,
@@ -97,7 +97,7 @@ def _role_choices(group, roster=()):
 
 @require("manage_groups")
 def group_edit(request, pk=None):
-    group = get_object_or_404(TempleGroup, pk=pk) if pk else None
+    group = get_object_or_404(Group, pk=pk) if pk else None
     form = GroupForm(request.POST or None, instance=group)
     if request.method == "POST" and form.is_valid():
         saved = form.save()
@@ -113,7 +113,7 @@ def group_edit(request, pk=None):
 @require("delete")
 @require_POST
 def group_delete(request, pk):
-    group = get_object_or_404(TempleGroup, pk=pk)
+    group = get_object_or_404(Group, pk=pk)
     name = group.name
     group.delete()
     messages.success(request, f"Deleted {name}.")
@@ -138,7 +138,7 @@ def _picked_ids(request):
 @require("manage_groups")
 @require_POST
 def add_members(request, pk):
-    group = get_object_or_404(TempleGroup, pk=pk)
+    group = get_object_or_404(Group, pk=pk)
     ids = _picked_ids(request)
     people = list(Person.objects.filter(pk__in=ids))
     if not people:
@@ -165,7 +165,7 @@ def join_group(request):
     """From a person's page: put them in a group with its default role."""
     person = get_object_or_404(Person, pk=_int(request.POST.get("person")))
     group_id = request.POST.get("group", "")
-    group = get_object_or_404(TempleGroup, pk=group_id if group_id.isdigit() else 0)
+    group = get_object_or_404(Group, pk=group_id if group_id.isdigit() else 0)
     _, created = Membership.objects.get_or_create(group=group, person=person, defaults={"role": group.role_list[0]})
     if created:
         messages.success(request, f"Added {person.full_name} to {group.name}.")
@@ -212,7 +212,7 @@ def member_remove(request, pk, mid):
 
 
 def roster_csv(request, pk):
-    group = get_object_or_404(TempleGroup, pk=pk)
+    group = get_object_or_404(Group, pk=pk)
     rows = (
         [
             m.person.first_name, m.person.last_name, m.role, m.person.mobile, m.person.email,

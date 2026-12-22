@@ -17,7 +17,7 @@ LISTS = {key: (title, help_text) for key, title, help_text in LIST_KINDS}
 
 def usage(list_name):
     """How many records hold each key of a list."""
-    from groups.models import TempleGroup
+    from groups.models import Group
     from people.models import Person
 
     if list_name == choices.STATUS:
@@ -25,7 +25,7 @@ def usage(list_name):
     elif list_name == choices.FAMILY_ROLE:
         rows = Person.objects.exclude(family_role="").values("family_role").annotate(n=Count("id")).values_list("family_role", "n")
     else:
-        rows = TempleGroup.objects.values("kind").annotate(n=Count("id")).values_list("kind", "n")
+        rows = Group.objects.values("kind").annotate(n=Count("id")).values_list("kind", "n")
     return dict(rows)
 
 

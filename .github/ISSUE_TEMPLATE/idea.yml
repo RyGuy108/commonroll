@@ -1,0 +1,19 @@
+name: An idea
+description: Something the CRM should do for nonprofits like yours
+labels: [idea]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to get done?
+      description: The job, before the feature. Who does it, how often, and how do they do it today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+  - type: input
+    id: org
+    attributes:
+      label: What kind of organization are you?

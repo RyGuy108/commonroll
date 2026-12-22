@@ -24,10 +24,10 @@ class Event(models.Model):
     title = models.CharField(max_length=140)
     starts_at = models.DateTimeField(db_index=True)
     ends_at = models.DateTimeField(null=True, blank=True)
-    location = models.CharField(max_length=120, blank=True, default="Temple")
+    location = models.CharField(max_length=120, blank=True)
     description = models.TextField(blank=True)
     group = models.ForeignKey(
-        "temple_groups.TempleGroup",
+        "temple_groups.Group",
         null=True,
         blank=True,
         on_delete=models.SET_NULL,
@@ -40,7 +40,9 @@ class Event(models.Model):
         ordering = ["-starts_at"]
 
     def __str__(self):
-        return f"{self.title} ({self.starts_at:%b %d, %Y})"
+        from core.countries import day
+
+        return f"{self.title} ({day(self.starts_at)})"
 
     def get_absolute_url(self):
         return reverse("events:detail", args=[self.pk])

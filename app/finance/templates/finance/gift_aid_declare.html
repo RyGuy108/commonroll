@@ -1,0 +1,13 @@
+{% extends "finance/base.html" %}
+{% block finance %}
+<div class="pagehead"><div><h1>Gift Aid declaration</h1><p class="sub"><a href="{% url 'finance:person_giving' person.pk %}">{{ person.full_name }}</a></p></div></div>
+<p class="help">Record a declaration only once {{ person.first_name }} has given one. It has to name {{ org_name }}, give their full name and home address with postcode, say which gifts it covers, and say that they want Gift Aid to apply and understand they must pay any difference if they pay less Income Tax and Capital Gains Tax in a tax year than the Gift Aid claimed on all their donations. Keep the form or a written record of a spoken declaration for six years after the last gift you claim on.</p>
+{% if not person.family_id or not person.family.address1 or not person.family.zip_code %}<p class="msg-warning">There is no home address and postcode on file for {{ person.first_name }}. Add them to the {{ terms.household|lower }} before claiming.</p>{% endif %}
+<form method="post" class="form">{% csrf_token %}{{ form.non_field_errors }}
+  {% include "includes/field.html" with field=form.made_on %}
+  <div class="field"><span class="label">{{ form.covers.label }}</span>{{ form.covers }}{{ form.covers.errors }}</div>
+  {% include "includes/field.html" with field=form.method %}
+  {% include "includes/field.html" with field=form.note %}
+  <div class="formbar"><button type="submit" class="btn-primary">Save declaration</button><a href="{% url 'finance:person_giving' person.pk %}">Cancel</a></div>
+</form>
+{% endblock %}

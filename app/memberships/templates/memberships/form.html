@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead"><div><h1>{{ title }}</h1>{% if person %}<p class="sub"><a href="{{ person.get_absolute_url }}">{{ person.full_name }}</a></p>{% endif %}</div></div>
+<form method="post" class="form">{% csrf_token %}{{ form.non_field_errors }}
+  {% for field in form %}{% include "includes/field.html" with field=field %}{% endfor %}
+  <div class="formbar"><button type="submit" class="btn-primary">Save</button><a href="{% if person %}{{ person.get_absolute_url }}{% else %}{% url back %}{% endif %}">Cancel</a></div>
+</form>
+{% if term %}<form method="post" action="{% url 'memberships:term_delete' term.pk %}">{% csrf_token %}<button type="submit" class="linklike" data-confirm="Delete this term?">Delete this term</button></form>{% endif %}
+{% endblock %}

@@ -1,7 +1,7 @@
 from django import forms
 
 from core import choices
-from groups.models import TempleGroup
+from groups.models import Group
 from people.models import Person
 
 
@@ -9,7 +9,7 @@ class ComposeForm(forms.Form):
     AUDIENCE_CHOICES = [("group", "A group"), ("status", "People by status"), ("everyone", "Everyone (not inactive)")]
 
     audience = forms.ChoiceField(choices=AUDIENCE_CHOICES, widget=forms.RadioSelect, initial="group", label="Send to")
-    group = forms.ModelChoiceField(queryset=TempleGroup.objects.none(), required=False, empty_label="Pick a group")
+    group = forms.ModelChoiceField(queryset=Group.objects.none(), required=False, empty_label="Pick a group")
     status = forms.ChoiceField(choices=[], required=False)
     subject = forms.CharField(max_length=200)
     body = forms.CharField(
@@ -21,7 +21,7 @@ class ComposeForm(forms.Form):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["group"].queryset = TempleGroup.objects.filter(active=True).only("id", "name")
+        self.fields["group"].queryset = Group.objects.filter(active=True).only("id", "name")
         self.fields["status"].choices = [("", "Pick a status")] + choices.choices(choices.STATUS)
 
     def clean(self):

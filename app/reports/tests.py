@@ -9,7 +9,7 @@ from django.utils import timezone
 from accounts.roles import CRM, FINANCE
 from core.testing import make_user, sign_in
 from events.models import Attendance, Event, EventType
-from groups.models import Membership, TempleGroup
+from groups.models import Membership, Group
 from people.models import Family, Person
 
 
@@ -29,7 +29,7 @@ class ReportTests(TestCase):
                                        email="meera@example.com", text_ok=True, mobile="(512) 555-0101")
         self.c = Person.objects.create(first_name="Gopal", last_name="Iyer", status="guest", photo_ok=True)
         self.gone = Person.objects.create(first_name="Old", last_name="Record", status="inactive")
-        self.group = TempleGroup.objects.create(name="Kirtan team")
+        self.group = Group.objects.create(name="Kirtan team")
         Membership.objects.create(group=self.group, person=self.a, role="Lead")
         Membership.objects.create(group=self.group, person=self.c)
 
@@ -111,7 +111,7 @@ class ReportTests(TestCase):
         self.assertContains(r, "meera@example.com")
 
     def test_group_rosters_csv(self):
-        other = TempleGroup.objects.create(name="Cooking")
+        other = Group.objects.create(name="Cooking")
         Membership.objects.create(group=other, person=self.b)
         data = rows(self.client.get(reverse("reports:group_rosters_csv")))
         self.assertEqual(data[0][:4], ["Group", "Kind", "Role", "First name"])

@@ -1,0 +1,26 @@
+{% extends "finance/base.html" %}
+{% load money %}
+{% block finance %}
+<div class="pagehead"><div><h1>Online giving</h1><p class="sub">{% if ready %}On. Gifts paid on your giving page land in the open online deposit by themselves.{% else %}Not set up yet.{% endif %}</p></div>
+  {% if ready %}<div class="actions"><a class="btn" href="{{ give_url }}">Open the giving page</a></div>{% endif %}</div>
+<section class="panel">
+  <h2>Set-up</h2>
+  <ol>
+    <li>In your Stripe account, make an API key and set it on the server as <code>CRM_STRIPE_SECRET_KEY</code>. {% if have_key %}<span class="tag tag-accent">set</span>{% else %}<span class="tag tag-warn">missing</span>{% endif %}</li>
+    <li>In Stripe, add a webhook endpoint with the address <code>{{ webhook_url }}</code> for the events {% for e in events %}<code>{{ e }}</code>{% if not forloop.last %} and {% endif %}{% endfor %}.</li>
+    <li>Set that endpoint's signing secret on the server as <code>CRM_STRIPE_WEBHOOK_SECRET</code>, then restart. {% if have_secret %}<span class="tag tag-accent">set</span>{% else %}<span class="tag tag-warn">missing</span>{% endif %}</li>
+    <li>Link to <code>{{ give_url }}</code> from your website.</li>
+  </ol>
+  <p class="help">Gifts use your currency from Settings and the funds marked in use. A gift from an email address that belongs to exactly one {{ terms.person|lower }} on file is recorded as theirs; others are recorded with the name and email typed in, for you to match. Close the online deposit when Stripe pays out, so it matches your bank statement.</p>
+</section>
+<h2>Latest online {{ terms.gifts|lower }}</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Received</th><th>From</th><th class="num">Amount</th><th>Deposit</th></tr></thead>
+  <tbody>{% for g in gifts %}<tr>
+    <td class="nowrap">{{ g.created_at|date:"M j, Y g:i A" }}</td>
+    <td>{% if g.payment.person_id %}<a href="{{ g.payment.person.get_absolute_url }}">{{ g.payment.person.full_name }}</a>{% else %}{{ g.name }} <span class="muted">{{ g.email }}</span>{% endif %}</td>
+    <td class="num">{{ g.amount|money }}</td>
+    <td><a href="{{ g.payment.deposit.get_absolute_url }}">{{ g.payment.deposit.date|date:"M j, Y" }}</a></td>
+  </tr>{% empty %}<tr><td colspan="4" class="empty">None yet.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}

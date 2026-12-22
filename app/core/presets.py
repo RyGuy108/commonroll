@@ -23,7 +23,7 @@ ORG_TYPES = [
 # Words used on screens, emails and statements. Each is stored on the
 # organization's settings and can be changed one by one.
 TERM_FIELDS = [
-    ("term_org", "Your organization, in a sentence", "e.g. temple, church, school, organization"),
+    ("term_org", "Your organization, in a sentence", "e.g. church, school, club, organization"),
     ("term_person", "One person", "e.g. Person, Member, Client"),
     ("term_people", "People", "e.g. People, Members, Clients"),
     ("term_household", "One household", "e.g. Family, Household"),
@@ -186,3 +186,17 @@ CURRENCIES = [
     ("INR", "₹"), ("SGD", "$"), ("ZAR", "R"), ("CHF", ""), ("JPY", "¥"), ("MXN", "$"),
 ]
 CURRENCY_SYMBOLS = dict(CURRENCIES)
+
+# Countries with their own statement wording come first (finance/receipts.py);
+# the rest get the general wording. Stored as ISO 3166 two-letter codes.
+COUNTRIES = [
+    ("US", "United States"), ("CA", "Canada"), ("GB", "United Kingdom"),
+    ("AU", "Australia"), ("IE", "Ireland"), ("IN", "India"), ("NZ", "New Zealand"),
+    ("SG", "Singapore"), ("ZA", "South Africa"), ("ZZ", "Another country"),
+]
+
+# The currency the setup page picks when a country is chosen.
+COUNTRY_CURRENCY = {
+    "US": "USD", "CA": "CAD", "GB": "GBP", "AU": "AUD", "IE": "EUR", "IN": "INR", "NZ": "NZD",
+    "SG": "SGD", "ZA": "ZAR",
+}

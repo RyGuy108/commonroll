@@ -2,20 +2,32 @@
 {% load money %}
 {% block finance %}
 <div class="pagehead">
-  <div><h1>Year-end statements for {{ year }}</h1><p class="sub">Calendar year {{ year }} · {{ donor_count }} {{ terms.giver|lower }}{{ donor_count|pluralize }} · {{ all.total|money }} given, {{ all.deductible|money }} deductible</p></div>
-  <div class="actions"><a class="btn btn-primary" href="{% url 'finance:statements_pdf' year %}">All statements (PDF)</a><a class="btn" href="{% url 'finance:statements_csv' year %}">Totals (CSV)</a></div>
+  <div><h1>{% if official %}Official donation receipts{% else %}Year-end statements{% endif %} for {{ year }}</h1><p class="sub">Calendar year {{ year }} · {{ donor_count }} {{ terms.giver|lower }}{{ donor_count|pluralize }} · {{ all.total|money }} given{% if here.deductible %}, {{ all.deductible|money }} {% if official %}eligible{% else %}deductible{% endif %}{% endif %}</p></div>
+  <div class="actions">
+    {% if official and to_issue %}<form method="post" action="{% url 'finance:receipts_issue' year %}">{% csrf_token %}<button type="submit" class="btn-primary" data-confirm="Issue {{ to_issue }} receipt{{ to_issue|pluralize }} for {{ year }}? Each gets the next serial number and can't be deleted afterwards.">Issue {{ to_issue }} receipt{{ to_issue|pluralize }}</button></form>{% endif %}
+    <a class="btn{% if not official or not to_issue %} btn-primary{% endif %}" href="{% url 'finance:statements_pdf' year %}">All {% if official %}issued receipts{% else %}statements{% endif %} (PDF)</a><a class="btn" href="{% url 'finance:statements_csv' year %}">Totals (CSV)</a>
+  </div>
 </div>
 <form class="filters" method="get">
   <div><label for="year">Year</label><select id="year" name="year">{% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></div>
   <button type="submit">Show</button>
 </form>
+{% if official %}
+<p class="help">One receipt per {{ terms.giver|lower }} for the gifts of the year, each with its own serial number, printed with your registration number, address, signer and the Canada Revenue Agency's name and website. A gift whose advantage is more than 80% of its amount is left off. If gifts change after a receipt is issued, reissue it: the old one is cancelled and the new one says which it replaces.</p>
+{% else %}
 <p class="help">Gifts are grouped by {{ terms.household|lower }} when the gift has one, otherwise by {{ terms.person|lower }}. Anonymous gifts are left out. Each statement uses the {{ terms.org }}'s details, note and signer from Settings.</p>
+{% endif %}
 <div class="table-wrap"><table>
-  <thead><tr><th>{{ terms.giver }}</th><th class="num">Gifts</th><th class="num">Total</th><th class="num hide-phone">Not deductible</th><th class="num">Deductible</th><th>Statement</th></tr></thead>
+  <thead><tr><th>{{ terms.giver }}</th><th class="num">Gifts</th><th class="num">Total</th><th class="num hide-phone">{{ here.not_deductible }}</th>{% if here.deductible %}<th class="num">{% if official %}Eligible{% else %}Deductible{% endif %}</th>{% endif %}<th>{% if official %}Receipt{% else %}Statement{% endif %}</th></tr></thead>
   <tbody>{% for d in page %}<tr>
     <td>{% if d.kind == 'family' %}<a href="{% url 'finance:family_giving' d.pk %}">{{ d.name }}</a>{% else %}<a href="{% url 'finance:person_giving' d.pk %}">{{ d.name }}</a>{% endif %}</td>
-    <td class="num">{{ d.gifts }}</td><td class="num">{{ d.total|money }}</td><td class="num hide-phone">{{ d.non_deductible|money }}</td><td class="num">{{ d.deductible|money }}</td>
-    <td><a href="{% url 'finance:statement_pdf' year d.kind d.pk %}">PDF</a></td>
+    <td class="num">{{ d.gifts }}</td><td class="num">{{ d.total|money }}</td><td class="num hide-phone">{{ d.non_deductible|money }}</td>{% if here.deductible %}<td class="num">{{ d.deductible|money }}</td>{% endif %}
+    <td>{% if official %}
+      {% if d.receipt %}<a href="{% url 'finance:receipt_pdf' d.receipt.number %}">No. {{ d.receipt.number|stringformat:"06d" }}</a>
+        {% if d.changed %}<span class="tag tag-warn">gifts changed</span>
+        <form method="post" action="{% url 'finance:receipts_issue' year %}" style="display:inline">{% csrf_token %}<input type="hidden" name="donor" value="{{ d.kind }}-{{ d.pk }}"><button type="submit" class="linklike" data-confirm="Cancel receipt {{ d.receipt.number|stringformat:'06d' }} and issue a new one?">Reissue</button></form>{% endif %}
+      {% else %}<span class="muted">Not issued</span>{% endif %}
+    {% else %}<a href="{% url 'finance:statement_pdf' year d.kind d.pk %}">PDF</a>{% endif %}</td>
   </tr>{% empty %}<tr><td colspan="6" class="empty">No gifts in {{ year }}.</td></tr>{% endfor %}</tbody>
 </table></div>
 {% include "includes/pager.html" %}

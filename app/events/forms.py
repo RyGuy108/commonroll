@@ -4,7 +4,7 @@ from django import forms
 from django.db.models import Q
 from django.utils import timezone
 
-from groups.models import TempleGroup
+from groups.models import Group
 from people.forms import normalize_phone
 
 from .models import Event, EventType
@@ -43,7 +43,7 @@ class EventForm(forms.ModelForm):
         self.fields["title"].required = False
         self.fields["title"].help_text = "Leave empty to use the type's name."
         current_group = self.instance.group_id if self.instance.pk else None
-        self.fields["group"].queryset = TempleGroup.objects.filter(Q(active=True) | Q(pk=current_group))
+        self.fields["group"].queryset = Group.objects.filter(Q(active=True) | Q(pk=current_group))
         self.fields["event_type"].empty_label = "No type"
         self.fields["group"].empty_label = "No group"
         if self.instance.pk:

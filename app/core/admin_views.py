@@ -13,8 +13,8 @@ from people.models import CustomField
 
 from . import backups
 from .audit import record
-from .forms import CustomFieldForm, TempleSettingsForm
-from .models import AuditLog, TempleSettings
+from .forms import CustomFieldForm, OrgSettingsForm
+from .models import AuditLog, OrgLogo, OrgSettings
 
 
 @require("admin")
@@ -30,19 +30,34 @@ def admin_home(request):
 
 
 @require("admin")
-def temple_settings(request):
-    obj = TempleSettings.load()
-    names = TempleSettingsForm.Meta.fields
+def org_settings(request):
+    obj = OrgSettings.load()
+    names = [*OrgSettingsForm.Meta.fields, "sections_off", "sections_on", "logo_version"]
     before = {n: str(getattr(obj, n)) for n in names}
-    form = TempleSettingsForm(request.POST or None, instance=obj)
+    form = OrgSettingsForm(request.POST or None, request.FILES or None, instance=obj)
     if request.method == "POST" and form.is_valid():
         saved = form.save()
         changes = {n: [before[n], str(getattr(saved, n))] for n in names if str(getattr(saved, n)) != before[n]}
         if changes:
             record("update", saved, summary="Settings changed", changes=changes)
         messages.success(request, "Settings saved.")
-        return redirect("core:temple_settings")
+        return redirect("core:settings")
     return render(request, "core/admin/settings.html", {"title": "Settings", "form": form})
+
+
+def logo(request):
+    """The uploaded logo. Open to everyone, like the sign-in page that shows it."""
+    from django.http import Http404, HttpResponse
+
+    row = OrgLogo.objects.first()
+    if row is None:
+        raise Http404
+    response = HttpResponse(bytes(row.data), content_type=row.content_type)
+    # An SVG can carry scripts; this keeps one opened directly from running anything.
+    response["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Cache-Control"] = "public, max-age=31536000, immutable" if request.GET.get("v") else "no-cache"
+    return response
 
 
 @require("admin")

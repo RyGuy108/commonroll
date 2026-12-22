@@ -1,0 +1,9 @@
+{% load memberships_tags money %}{% if can.memberships %}{% membership_terms p as terms %}
+<section class="panel">
+  <h2>Membership</h2>
+  {% if terms %}
+  <ul class="list-plain">{% for t in terms %}<li><a href="{% url 'memberships:term_edit' t.pk %}">{{ t.level.name }}</a> <span class="muted">{{ t.starts_on|date:"M j, Y" }} to {{ t.ends_on|date:"M j, Y" }} · {{ t.dues|money }}{% if t.paid_on %} paid {{ t.paid_on|date:"M j, Y" }}{% endif %}</span> {% include "memberships/_state.html" %}</li>{% endfor %}</ul>
+  {% else %}<p class="muted">Not a member yet.</p>{% endif %}
+  <p><a class="btn" href="{% url 'memberships:term_add' p.pk %}">{% if terms %}Renew{% else %}Start a membership{% endif %}</a></p>
+</section>
+{% endif %}

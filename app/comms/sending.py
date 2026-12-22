@@ -7,8 +7,8 @@ from django.conf import settings
 from django.core import mail
 
 from core import choices
-from core.models import TempleSettings
-from groups.models import TempleGroup
+from core.models import OrgSettings
+from groups.models import Group
 from people.models import Person
 
 from .models import EmailMessage, EmailRecipient
@@ -49,16 +49,16 @@ def split_audience(people):
     return recipients, skipped
 
 
-def body_with_footer(body, temple=None):
-    temple = temple or TempleSettings.load()
-    return f"{body.rstrip()}\n\n--\n{FOOTER.format(name=temple.name)}\n"
+def body_with_footer(body, org=None):
+    org = org or OrgSettings.load()
+    return f"{body.rstrip()}\n\n--\n{FOOTER.format(name=org.name)}\n"
 
 
 def send(subject, body, audience_label, recipients, sender):
     """Send one email per recipient and log every attempt."""
-    temple = TempleSettings.load()
-    text = body_with_footer(body, temple)
-    reply_to = [temple.email] if temple.email else None
+    org = OrgSettings.load()
+    text = body_with_footer(body, org)
+    reply_to = [org.email] if org.email else None
     message = EmailMessage.objects.create(subject=subject, body=body, audience=audience_label[:200], sent_by=sender)
     rows = []
     connection = mail.get_connection()

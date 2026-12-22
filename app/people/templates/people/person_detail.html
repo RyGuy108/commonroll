@@ -56,6 +56,7 @@
     <h3>Recent attendance</h3>
     <ul class="list-plain">{% for a in attendance %}<li><a href="{{ a.event.get_absolute_url }}">{{ a.event.title }}</a> <span class="muted">{{ a.event.starts_at|date:"M j, Y" }}</span></li>{% empty %}<li class="muted">No check-ins yet.</li>{% endfor %}</ul>
   </section>
+  {% for panel in person_panels %}{% include panel %}{% endfor %}
   {% if giving %}
   <section class="panel">
     <h2>Giving in {{ giving.year }}</h2>

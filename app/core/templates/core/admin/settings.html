@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="pagehead"><div><h1>Settings</h1><p class="sub">Your details and words, shown on screens, emails and giving statements.</p></div><div class="actions"><a class="btn" href="{% url 'core:admin_home' %}">Admin</a></div></div>
-<form method="post" class="form">{% csrf_token %}{{ form.non_field_errors }}
+<form method="post" class="form" enctype="multipart/form-data">{% csrf_token %}{{ form.non_field_errors }}
   <div class="row">
     {% include "includes/field.html" with field=form.name %}
     {% include "includes/field.html" with field=form.org_type %}
@@ -11,11 +11,28 @@
     {% include "includes/field.html" with field=form.city %}
     {% include "includes/field.html" with field=form.state %}
     {% include "includes/field.html" with field=form.zip_code %}
+    {% include "includes/field.html" with field=form.country %}
   </div>
   <div class="row">
     {% include "includes/field.html" with field=form.phone %}
     {% include "includes/field.html" with field=form.email %}
   </div>
+  <fieldset>
+    <legend>Logo</legend>
+    <div class="row">
+      <div class="field"><img src="{{ org.logo_url }}" alt="Current logo" width="48" height="48"></div>
+      {% include "includes/field.html" with field=form.logo %}
+    </div>
+    {% if org.logo_version %}{% include "includes/field.html" with field=form.remove_logo %}{% endif %}
+  </fieldset>
+  <fieldset>
+    <legend>{{ form.sections_on.label }}</legend>
+    <p class="help">{{ form.sections_on.help_text }}</p>
+    {% for box in form.sections_on %}{% for s in form.section_help %}{% if s.key == box.data.value %}
+    <div class="field check">{{ box.tag }}<div><label for="{{ box.id_for_label }}">{{ box.choice_label }}</label><div class="help">{{ s.help }}</div></div></div>
+    {% endif %}{% endfor %}{% endfor %}
+    {{ form.sections_on.errors }}
+  </fieldset>
   <fieldset>
     <legend>Words</legend>
     <p class="help">How the CRM names things on every screen, email and statement.</p>

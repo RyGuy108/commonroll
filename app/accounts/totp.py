@@ -38,6 +38,6 @@ def verify(secret, code, at=None, window=1):
     return None
 
 
-def provisioning_uri(secret, account, issuer="Temple CRM"):
+def provisioning_uri(secret, account, issuer="CRM"):
     label = quote(f"{issuer}:{account}")
     return f"otpauth://totp/{label}?secret={secret}&issuer={quote(issuer)}"

@@ -12,6 +12,15 @@ def current_user():
     return None
 
 
+def current_via():
+    return getattr(_local, "via", "")
+
+
+def set_via(text):
+    """Say where the changes of this request come from when it isn't a signed-in person, e.g. 'API: website form'."""
+    _local.via = text[:80]
+
+
 class CurrentUserMiddleware:
     """Keeps the signed-in user at hand so the audit log can name who made a change."""
 
@@ -25,4 +34,5 @@ class CurrentUserMiddleware:
             return self.get_response(request)
         finally:
             _local.user = None
+            _local.via = ""
             choices.end_request_cache()

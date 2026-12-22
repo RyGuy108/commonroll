@@ -19,7 +19,7 @@
   {% for e, rows in entries %}
   <tr>
     <td class="nowrap">{{ e.at|date:"M j, Y" }}<div class="help">{{ e.at|date:"g:i:s A" }}</div></td>
-    <td>{% if e.actor %}{{ e.actor.get_full_name|default:e.actor.username }}{% else %}<span class="muted">System</span>{% endif %}</td>
+    <td>{% if e.actor %}{{ e.actor.get_full_name|default:e.actor.username }}{% elif e.via %}{{ e.via }}{% else %}<span class="muted">System</span>{% endif %}</td>
     <td><span class="tag {% if e.action == 'delete' %}tag-warn{% elif e.action == 'create' %}tag-ok{% endif %}">{{ e.get_action_display }}</span> {{ e.summary }}<div class="help"><a href="?model={{ e.model|urlencode }}&amp;object={{ e.object_id|urlencode }}">{{ e.model }}{% if e.object_id %} #{{ e.object_id }}{% endif %}</a></div></td>
     <td>
       {% if rows %}

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="pagehead"><div><h1>API tokens</h1><p class="sub">Keys that let another program, such as your website, read or add records at <code>{{ api_url }}</code>.</p></div><div class="actions"><a class="btn" href="{% url 'core:admin_home' %}">Admin</a></div></div>
+{% if key %}
+<section class="panel">
+  <h2>Your new key</h2>
+  <p><code style="font-size:1.05rem;word-break:break-all">{{ key }}</code></p>
+  <p class="help">Copy it now and keep it somewhere private. Only a fingerprint of it is stored, so it can't be shown again. Send it as <code>Authorization: Bearer {{ key|slice:":10" }}…</code></p>
+</section>
+{% endif %}
+<div class="table-wrap"><table>
+  <thead><tr><th>Name</th><th>Key starts</th><th>Roles</th><th class="hide-phone">Made</th><th class="hide-phone">Last used</th><th></th></tr></thead>
+  <tbody>{% for t in tokens %}<tr>
+    <td>{{ t.name }}</td><td><code>{{ t.prefix }}…</code></td><td>{{ t.roles|join:", "|default:"Read only" }}</td>
+    <td class="hide-phone">{{ t.created_at|date:"M j, Y" }}{% if t.created_by %} <span class="muted">by {{ t.created_by.get_full_name|default:t.created_by.username }}</span>{% endif %}</td>
+    <td class="hide-phone">{{ t.last_used_at|date:"M j, Y g:i A"|default:"Never" }}</td>
+    <td>{% if t.revoked_at %}<span class="muted">Revoked {{ t.revoked_at|date:"M j, Y" }}</span>{% else %}<form method="post" action="{% url 'api_admin:revoke' t.pk %}">{% csrf_token %}<button type="submit" class="linklike" data-confirm="Revoke {{ t.name }}? Whatever uses it stops working.">Revoke</button></form>{% endif %}</td>
+  </tr>{% empty %}<tr><td colspan="6" class="empty">No tokens yet.</td></tr>{% endfor %}</tbody>
+</table></div>
+<h2>Make a token</h2>
+<form method="post" class="form">{% csrf_token %}{{ form.non_field_errors }}
+  {% include "includes/field.html" with field=form.name %}
+  <div class="field"><span class="label">Roles</span>{{ form.roles }}<div class="help">{{ form.roles.help_text }}</div>{{ form.roles.errors }}</div>
+  <div class="formbar"><button type="submit" class="btn-primary">Make token</button></div>
+</form>
+{% endblock %}

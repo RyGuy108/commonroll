@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 
 from people.models import Family, Person
 
-from .models import Deposit, Fund, Payment, Pledge
+from .models import Deposit, Fund, GiftAidDeclaration, Payment, Pledge
 
 MAX_LINES = 4
 
@@ -27,9 +27,9 @@ class GiverMixin:
     allow_anonymous = True
 
     def add_giver_fields(self, person=None, family=None, kind=None):
-        from core.models import TempleSettings
+        from core.models import OrgSettings
 
-        t = TempleSettings.load().terms
+        t = OrgSettings.load().terms
         kinds = [("person", t.person), ("family", t.household), ("anonymous", "Anonymous")]
         kinds = kinds if self.allow_anonymous else kinds[:2]
         if kind is None:
@@ -235,3 +235,10 @@ class PledgeForm(GiverMixin, forms.ModelForm):
         if self.has_error("giver_label"):
             return
         super()._post_clean()
+
+
+class GiftAidDeclarationForm(forms.ModelForm):
+    class Meta:
+        model = GiftAidDeclaration
+        fields = ["made_on", "covers", "method", "note"]
+        widgets = {"made_on": forms.DateInput(attrs={"type": "date"}), "covers": forms.RadioSelect}

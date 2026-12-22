@@ -1,13 +1,20 @@
 from accounts.roles import capabilities
 
-from .models import TempleSettings
+from . import modules
+from .models import OrgSettings
+from .sections import Sections, off_keys
 
 
-def temple(request):
+def org(request):
     user = getattr(request, "user", None)
-    org = TempleSettings.load()
+    org = OrgSettings.load()
+    can = capabilities(user)
+    off = off_keys(org)
     return {
-        "temple": org,
+        "org": org,
         "terms": org.terms,
-        "can": capabilities(user),
+        "sections": Sections(org),
+        "can": can,
+        "module_nav": modules.nav(can, off),
+        "person_panels": modules.person_panels(off),
     }

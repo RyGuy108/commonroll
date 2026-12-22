@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% load money %}
+{% block content %}
+<div class="pagehead"><div><h1>Membership levels</h1><p class="sub">The kinds of membership you offer, with dues for one term.</p></div>
+  <div class="actions"><a class="btn btn-primary" href="{% url 'memberships:level_add' %}">Add a level</a><a class="btn" href="{% url 'memberships:list' %}">Memberships</a></div></div>
+<div class="table-wrap"><table>
+  <thead><tr><th>Level</th><th class="num">Dues</th><th class="num">Term</th><th>In use</th></tr></thead>
+  <tbody>{% for l in levels %}<tr><td><a href="{% url 'memberships:level_edit' l.pk %}">{{ l.name }}</a></td><td class="num">{{ l.dues|money }}</td><td class="num">{{ l.months }} month{{ l.months|pluralize }}</td><td>{{ l.active|yesno:"Yes,No" }}</td></tr>
+  {% empty %}<tr><td colspan="4" class="empty">No levels yet.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}

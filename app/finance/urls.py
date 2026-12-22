@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import online, views
 
 app_name = "finance"
 
@@ -32,6 +32,14 @@ urlpatterns = [
     path("statements/<int:year>/all.pdf", views.statements_all_pdf, name="statements_pdf"),
     path("statements/<int:year>/totals.csv", views.statements_csv, name="statements_csv"),
     path("statements/<int:year>/<str:kind>/<int:pk>.pdf", views.statement_pdf, name="statement_pdf"),
+    path("receipts/<int:year>/issue/", views.receipts_issue, name="receipts_issue"),
+    path("receipts/<int:number>.pdf", views.receipt_pdf, name="receipt_pdf"),
+    path("gift-aid/", views.gift_aid, name="gift_aid"),
+    path("gift-aid/start/", views.gift_aid_start, name="gift_aid_start"),
+    path("gift-aid/claims/<int:pk>/", views.gift_aid_claim, name="gift_aid_claim"),
+    path("gift-aid/claims/<int:pk>/schedule.csv", views.gift_aid_schedule, name="gift_aid_schedule"),
+    path("gift-aid/declarations/<int:pk>/", views.gift_aid_declare, name="gift_aid_declare"),
+    path("online/", online.status, name="online"),
     path("reports/funds/", views.report_funds, name="report_funds"),
     path("reports/lapsed/", views.report_lapsed, name="report_lapsed"),
 ]

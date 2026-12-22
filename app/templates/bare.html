@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Sign in{% endblock %} · {{ temple.name|default:"CRM" }}</title>
-<link rel="icon" href="{% static 'crm/temple-mark.svg' %}" type="image/svg+xml">
+<title>{% block title %}Sign in{% endblock %} · {{ org.name|default:"CRM" }}</title>
+<link rel="icon" href="{{ org.logo_url }}">
 <link rel="stylesheet" href="{% static 'crm/app.css' %}">
 </head>
 <body class="bare">
 <main id="main" class="signin {% block main_class %}{% endblock %}">
-  <div class="signin-mark"><img src="{% static 'crm/temple-mark.svg' %}" alt="" width="40" height="40"><span>{% block mark %}{{ temple.name }}{% endblock %}</span></div>
+  <div class="signin-mark"><img src="{{ org.logo_url }}" alt="" width="40" height="40"><span>{% block mark %}{{ org.name }}{% endblock %}</span></div>
   {% if messages %}<ul class="messages">{% for m in messages %}<li class="msg-{{ m.tags }}">{{ m }}</li>{% endfor %}</ul>{% endif %}
   {% block content %}{% endblock %}
 </main>
