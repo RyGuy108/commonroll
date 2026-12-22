@@ -34,6 +34,7 @@ export CRM_DEBUG=1 CRM_REQUIRE_2FA=0
 python manage.py migrate
 python manage.py runserver
 # after setup, optionally: python manage.py seed_demo   (made-up demo data)
+# or skip setup: python manage.py demo_install --type arts   (a sample organization, ready to sign in)
 ```
 
 Open http://localhost:8000. The first visit opens setup: your organization's
@@ -49,9 +50,11 @@ so run it after setup.
 CRM_TESTING=1 python manage.py test
 ```
 
-CI runs them on PostgreSQL and SQLite (`.github/workflows/temple-crm.yml`).
+CI runs them on PostgreSQL and SQLite (`.github/workflows/temple-crm.yml`). To contribute, see `CONTRIBUTING.md` at the top of the repository.
 
 ## Run it on a server
+
+[`docs/DEPLOY.md`](docs/DEPLOY.md) walks through it. In short:
 
 On any small Linux server with Docker:
 

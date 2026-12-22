@@ -108,3 +108,20 @@ class SampleSetupTests(TestCase):
         self.assertContains(self.client.get("/"), reverse("memberships:list"))
         self.assertEqual(self.client.get(reverse("events:checkin")).status_code, 404)
         self.assertContains(self.client.get(reverse("finance:home")), "$")
+
+
+class DemoInstallTests(TestCase):
+    def test_one_command_makes_a_working_sample(self):
+        import io
+
+        from django.core.management.base import CommandError
+
+        out = io.StringIO()
+        call_command("demo_install", type="arts", country="GB", families=5, stdout=out)
+        org = OrgSettings.load()
+        self.assertEqual((org.name, org.org_type, org.country, org.currency), ("Lakeside Arts Collective", "arts", "GB", "GBP"))
+        self.assertIn("memberships", org.sections_on)
+        password = out.getvalue().strip().rsplit(" ", 1)[-1]
+        self.assertTrue(self.client.login(username="demo", password=password))
+        with self.assertRaises(CommandError):  # never on a database that is in use
+            call_command("demo_install", type="arts", stdout=out)
