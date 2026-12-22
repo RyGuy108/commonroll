@@ -66,7 +66,7 @@ def home(request):
             "statuses": choices.choices(choices.STATUS),
             "consents": CONSENTS.items(),
             "groups": Group.objects.filter(active=True).only("id", "name"),
-            "today": date.today(),
+            "today": timezone.localdate(),
         },
     )
 
@@ -184,7 +184,7 @@ def families_csv(request):
 
 def _month(request):
     value = request.GET.get("month", "")
-    return int(value) if value.isdigit() and 1 <= int(value) <= 12 else date.today().month
+    return int(value) if value.isdigit() and 1 <= int(value) <= 12 else timezone.localdate().month
 
 
 def _months():
@@ -200,7 +200,7 @@ def birthdays(request):
         .only("id", "first_name", "last_name", "spiritual_name", "birth_year", "birth_month", "birth_day", "family__name", "mobile")
         .order_by("birth_day", Lower("last_name"))
     )
-    today = date.today()
+    today = timezone.localdate()
     rows = []
     for p in people:
         turning = None
@@ -217,7 +217,7 @@ def birthdays(request):
 def anniversaries(request):
     month = _month(request)
     families = Family.objects.filter(active=True, anniversary__month=month).order_by("anniversary__day", Lower("name"))
-    today = date.today()
+    today = timezone.localdate()
     rows = [(f, (today.year if month >= today.month else today.year + 1) - f.anniversary.year) for f in families]
     return render(
         request,

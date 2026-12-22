@@ -24,6 +24,19 @@ class Terms:
         self.spiritual_help = s.spiritual_name_help
 
 
+def default_time_zone():
+    from django.conf import settings
+
+    return settings.TIME_ZONE
+
+
+def time_zone_choices():
+    import zoneinfo
+
+    return [(z, z.replace("_", " ")) for z in sorted(zoneinfo.available_timezones())
+            if "/" in z and not z.startswith(("Etc/", "SystemV/", "posix/", "right/", "US/", "Canada/", "Brazil/", "Mexico/", "Chile/"))] + [("UTC", "UTC")]
+
+
 class OrgSettings(models.Model):
     """One row with the organization's own details and words, used on screens, emails and statements."""
 
@@ -72,6 +85,14 @@ class OrgSettings(models.Model):
     spiritual_name_label = models.CharField("second name is called", max_length=40, default="Spiritual name")
     spiritual_name_help = models.CharField("hint under the second name", max_length=120, blank=True, default=_T["spiritual_name_help"])
 
+    time_zone = models.CharField(
+        max_length=64, default=default_time_zone,
+        help_text="Today's date, event times and check-in follow this zone.",
+    )
+    accent_color = models.CharField(
+        "colour", max_length=7, default="#7b1e2b",
+        help_text="Used for buttons, links and the menu. Pick one dark enough for white text to read on it.",
+    )
     sections_off = models.JSONField(default=list, blank=True, editable=False)
     sections_on = models.JSONField(default=list, blank=True, editable=False)  # sections that start off, e.g. modules
     logo_version = models.PositiveIntegerField(default=0, editable=False)
@@ -111,15 +132,22 @@ class OrgSettings(models.Model):
         return Terms(self)
 
     @property
+    def accent_shades(self):
+        """(colour, darker for hover, pale for backgrounds) as CSS colours."""
+        from .colors import shades
+
+        return shades(self.accent_color)
+
+    @property
     def logo_url(self):
         """The organization's own logo if it uploaded one, else the plain mark that ships with the CRM."""
         if self.logo_version:
             from django.urls import reverse
 
             return f"{reverse('core:logo')}?v={self.logo_version}"
-        from django.templatetags.static import static
+        from django.urls import reverse
 
-        return static("crm/mark.svg")
+        return f"{reverse('core:logo')}?v=d{self.accent_color.lstrip('#')}"
 
     def apply_preset_terms(self, org_type=None):
         for key, value in TERMS.get(org_type or self.org_type, TERMS["other"]).items():

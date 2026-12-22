@@ -1,6 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="pagehead"><div><h1>Admin</h1><p class="sub">Staff accounts, settings, imports and records of who changed what.</p></div></div>
+{% if todo %}
+<section class="panel">
+  <h2>Finish setting up</h2>
+  <ul>{% for text, url in todo %}<li>{% if url %}<a href="{{ url }}">{{ text }}</a>{% else %}{{ text }}{% endif %}</li>{% endfor %}</ul>
+</section>
+{% endif %}
 <div class="cols">
   <section class="panel">
     <h2>{{ terms.people }} and access</h2>

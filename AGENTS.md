@@ -1,4 +1,4 @@
-# Working on the CRM
+# Working on Commonroll (the CRM)
 
 - The app is in `app/` (Django 5.2, PostgreSQL in production, SQLite on a laptop). Read `app/README.md` first. The Django project package is `app/config/`.
 - Roles and what each may do: `app/accounts/roles.py`. Gate views with `@require("<capability>")`, templates with `{% if can.<capability> %}`.
@@ -15,6 +15,7 @@
 - Every CSV export writes through `core.csvsafe.writer`, so typed text can't run as a spreadsheet formula. Sign-in, codes, setup, `/give/` and the API are rate limited in `app/core/ratelimit.py` (off under `CRM_TESTING`).
 - Speed: `python manage.py bench` times every page; `core/test_speed.py` pins query counts on the pages that were slow at size. Count related rows with subqueries, not two joins in one query, and read plain rows (`values_list`) for exports of every person.
 - `core/test_qa.py` checks every page for access by role, hostile input, each section off, each country and basic accessibility. New pages are picked up automatically.
+- An account with no role opens nothing; `Viewer` is the read-only role (`app/accounts/middleware.py`). Each organization sets its time zone and colour in Settings; use `timezone.localdate()` for today, never `date.today()`, in anything a person sees. `app/core/checklist.py` lists what an install still has to set up; a module adds its own items with `checklist.register`. `core/test_config.py` sets up every organization type and opens every page.
 - Only people with Email OK get email. Text OK and Photo OK are recorded consent too.
 - Run tests from `app/`: `CRM_TESTING=1 python manage.py test`. CI runs them on PostgreSQL and SQLite.
 - Keep PRs normal-sized with short descriptions.

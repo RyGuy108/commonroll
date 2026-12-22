@@ -1,4 +1,4 @@
-# Nonprofit CRM
+# Commonroll
 
 People, groups, events and giving for any nonprofit. Each organization runs
 its own copy and chooses its type, words, lists and sections at setup.
@@ -18,7 +18,7 @@ compile and the whole app is a few hundred kilobytes.
 | Email | to a group, a status or everyone; only people marked Email OK with an address, one copy each; preview shows who is skipped and why; sent history |
 | Reports | printable directory, people / families / group roster CSVs, birthdays, anniversaries, attendance, consent summary; giving reports are under Donations |
 | Memberships (optional) | levels with dues and term length, start and renew from a person's page, who is current, owes dues, ends soon or lapsed, CSV |
-| Admin | API tokens, staff accounts and roles (temporary passwords, two-factor reset), settings (name, logo, country, type of organization, the words used on screens and which sections are in use), lists (statuses, kinds of group, household roles), extra fields, CSV contact import with review, audit log, latest backups |
+| Admin | a checklist of what is still to set up, API tokens, staff accounts and roles (including a read-only Viewer) (temporary passwords, two-factor reset), settings (name, logo, colour, country, time zone, type of organization, the words used on screens and which sections are in use), lists (statuses, kinds of group, household roles), extra fields, CSV contact import with review, audit log, latest backups |
 
 Staff roles: **Admin**, **CRM coordinator**, **Event coordinator**, **Finance
 coordinator** (see `accounts/roles.py`). Every account needs two-factor sign-in

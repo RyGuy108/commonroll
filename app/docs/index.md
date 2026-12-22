@@ -1,6 +1,6 @@
-# Nonprofit CRM
+# Commonroll
 
-A people, groups, events and giving system that a nonprofit runs for itself:
+Commonroll is a people, groups, events and giving system that a nonprofit runs for itself:
 a temple, a church, a food bank, a school, an arts group or a club. Each
 organization runs its own copy and owns its data.
 
@@ -18,7 +18,8 @@ organization runs its own copy and owns its data.
   or Contributions; edit statuses, kinds of group and household roles.
 - **Sections you can switch off**, optional **modules** such as memberships
   and dues, and a JSON **API** for your website.
-- **Staff accounts** with roles, two-factor sign-in and an audit log of every
+- **Your look and place**: logo, colour, country and time zone.
+- **Staff accounts** with roles, including a read-only Viewer, two-factor sign-in and an audit log of every
   change.
 
 ## Try it in two minutes

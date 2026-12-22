@@ -6,6 +6,7 @@
 <title>{% block title %}Sign in{% endblock %} · {{ org.name|default:"CRM" }}</title>
 <link rel="icon" href="{{ org.logo_url }}">
 <link rel="stylesheet" href="{% static 'crm/app.css' %}">
+<style>:root{--accent:{{ org.accent_shades.0 }};--accent-hover:{{ org.accent_shades.1 }};--accent-soft:{{ org.accent_shades.2 }}}</style>
 </head>
 <body class="bare">
 <main id="main" class="signin {% block main_class %}{% endblock %}">

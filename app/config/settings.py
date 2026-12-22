@@ -123,7 +123,8 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 LANGUAGE_CODE = "en-us"
-TIME_ZONE = "America/Chicago"
+# The zone used outside a request and for a new settings row. Each organization picks its own in Settings.
+TIME_ZONE = os.environ.get("CRM_TIME_ZONE", "America/Chicago")
 USE_I18N = False
 USE_TZ = True
 

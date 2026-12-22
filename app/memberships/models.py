@@ -8,6 +8,7 @@ history stays.
 from datetime import date
 from decimal import Decimal
 
+from django.utils import timezone
 from django.core.exceptions import ValidationError
 from django.db import models
 
@@ -70,7 +71,7 @@ class Term(models.Model):
 
     def state(self, today=None):
         """'current', 'due' (in term, dues not paid), 'upcoming' or 'ended'."""
-        today = today or date.today()
+        today = today or timezone.localdate()
         if today > self.ends_on:
             return "ended"
         if today < self.starts_on:

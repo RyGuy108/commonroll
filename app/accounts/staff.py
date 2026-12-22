@@ -20,7 +20,10 @@ def role_choices():
 
 
 class StaffForm(forms.ModelForm):
-    roles = forms.MultipleChoiceField(choices=role_choices, widget=forms.CheckboxSelectMultiple, required=False)
+    roles = forms.MultipleChoiceField(
+        choices=role_choices, widget=forms.CheckboxSelectMultiple, required=False,
+        help_text="With no role ticked the account can sign in but open nothing.",
+    )
 
     class Meta:
         model = User

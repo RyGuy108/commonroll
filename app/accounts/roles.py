@@ -1,5 +1,9 @@
 """Staff roles and what each one may do.
 
+An account with no role can open nothing but its own account pages, so
+access is always something an admin chose to give. Viewer is the read-only
+role: it grants no capability below, only the pages that need none.
+
 An organization has admins and volunteers. Volunteers get one or more
 coordinator roles. Roles are Django groups with these names, so an admin can
 change a person's role on the Staff accounts screen.
@@ -15,7 +19,8 @@ ADMIN = "Admin"
 CRM = "CRM coordinator"
 EVENTS = "Event coordinator"
 FINANCE = "Finance coordinator"
-ROLES = [ADMIN, CRM, EVENTS, FINANCE]
+VIEWER = "Viewer"
+ROLES = [ADMIN, CRM, EVENTS, FINANCE, VIEWER]
 
 def role_help():
     """What each role may do, in the organization's own words and without the sections it has turned off."""
@@ -27,6 +32,7 @@ def role_help():
     work = ", ".join(["groups", "events"] + [w for key, w in [("checkin", "check-in"), ("email", "email")] if key not in off])
     money = ["Deposits", t.gifts.lower()] + (["pledges"] if "pledges" not in off else []) + ["funds", "statements"]
     return {
+        VIEWER: f"Look up {people}, groups, events and reports. Can't change anything.",
         ADMIN: "Everything, including staff accounts, settings, imports, deletes and the audit log.",
         CRM: f"Add and edit {people}, notes, {work}.",
         EVENTS: f"Add and edit {t.people.lower()}, {work}.",

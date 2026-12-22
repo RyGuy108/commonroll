@@ -1,0 +1,8 @@
+{% extends "bare.html" %}
+{% block title %}No access yet{% endblock %}
+{% block mark %}{{ org.name }}{% endblock %}
+{% block content %}
+<h1>No access yet</h1>
+<p>You're signed in as {{ request.user.get_username }}, but this account hasn't been given a role. Ask an admin of {{ org.name|default:"your organization" }} to give it one under Admin &gt; Staff accounts.</p>
+<form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}<p><a href="{% url 'accounts:me' %}">Your account</a> · <button type="submit" class="linklike">Sign out</button></p></form>
+{% endblock %}

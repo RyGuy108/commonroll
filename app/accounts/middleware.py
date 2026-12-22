@@ -1,10 +1,15 @@
 from django.conf import settings
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.urls import reverse
+
+from .roles import user_roles
 
 OPEN_PREFIXES = ("/static/", "/setup/", "/accounts/login", "/accounts/password-reset", "/accounts/reset/", "/healthz", "/logo", "/give/", "/api/")
 TWO_FACTOR_PREFIXES = ("/accounts/2fa/", "/accounts/logout")
 PASSWORD_PREFIXES = ("/accounts/password/", "/accounts/logout", "/accounts/2fa/")
+
+
+NO_ROLE_PREFIXES = ("/accounts/", "/static/")
 
 
 class LoginRequiredMiddleware:
@@ -41,4 +46,7 @@ class LoginRequiredMiddleware:
             if StaffProfile.objects.filter(user_id=user.pk, must_change_password=True).exists():
                 return redirect("accounts:password_change")
             request.session["password_ok"] = True
+        if not path.startswith(NO_ROLE_PREFIXES) and not user_roles(user):
+            # Signed in, but no admin has given this account a role yet.
+            return render(request, "accounts/no_role.html", status=403)
         return self.get_response(request)

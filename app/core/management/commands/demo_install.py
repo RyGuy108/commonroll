@@ -45,7 +45,7 @@ class Command(BaseCommand):
             on.append("memberships")
         apply_setup({
             "name": NAMES[opts["type"]], "org_type": opts["type"], "country": opts["country"],
-            "currency": COUNTRY_CURRENCY.get(opts["country"], "USD"), "fiscal_year_start_month": 1,
+            "currency": COUNTRY_CURRENCY.get(opts["country"], "USD"), "fiscal_year_start_month": 1, "time_zone": "",
             "sections_on": on, "funds": [], "first_name": "Demo", "last_name": "Admin", "email": "demo@example.org",
             "username": "demo", "password": password,
         })

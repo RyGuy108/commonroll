@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.utils import timezone
 from django.db import models
 from django.db.models.functions import Lower
 from django.urls import reverse
@@ -144,7 +145,7 @@ class Person(Timestamped):
             return None
         from datetime import date
 
-        today = today or date.today()
+        today = today or timezone.localdate()
         years = today.year - self.birth_year
         if self.birth_month and (today.month, today.day) < (self.birth_month, self.birth_day or 1):
             years -= 1

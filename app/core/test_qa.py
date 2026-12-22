@@ -12,7 +12,7 @@ from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import NoReverseMatch, get_resolver, reverse
 
-from accounts.roles import ADMIN, CRM, EVENTS, FINANCE
+from accounts.roles import ADMIN, CRM, EVENTS, FINANCE, VIEWER
 from events.models import Event, EventType
 from finance.models import Deposit, Fund, Payment, PaymentLine, Pledge
 from groups.models import Group, Membership
@@ -92,7 +92,7 @@ class AccessTests(Seeded):
 
     def test_every_role_gets_an_answer_and_only_its_own_pages(self):
         pages = self.pages()
-        for role in (ADMIN, CRM, EVENTS, FINANCE, None):
+        for role in (ADMIN, CRM, EVENTS, FINANCE, VIEWER):
             user = make_user(f"u-{role}", role)
             sign_in(self.client, user)
             off = sections.off_keys()
@@ -110,12 +110,14 @@ class AccessTests(Seeded):
                         allowed = {ADMIN} | ({CRM, FINANCE} if app == "memberships" else set())
                         self.assertEqual(status == 403, role not in allowed, f"{name} for {role}: {status}")
 
-    def test_an_account_with_no_role_can_look_but_not_change(self):
-        """Roles grant changes. An account with none is a read-only viewer of people, groups, events and reports."""
-        pages = self.pages() + [("post", u) for u in post_only_urls()]
-        sign_in(self.client, make_user("viewer"))
+    def test_a_viewer_can_look_but_not_change(self):
+        """Roles grant changes. Viewer grants none: it reads people, groups, events and reports."""
         from .models import AuditLog
 
+        pages = self.pages() + [("post", u) for u in post_only_urls()]
+        sign_in(self.client, make_user("viewer"))
+        self.assertEqual(self.client.get(reverse("people:list")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("reports:directory")).status_code, 200)
         before = AuditLog.objects.count()
         for name, url in pages:
             if url.startswith(("/accounts/", "/healthz", "/logo", "/give/", "/api/")):
@@ -126,6 +128,18 @@ class AccessTests(Seeded):
                     self.assertIn(self.client.get(url).status_code, {403, 404})
         # Every change to a record is written to the audit log, so no new entries means nothing changed.
         self.assertEqual(AuditLog.objects.count(), before)
+
+    def test_an_account_with_no_role_sees_nothing(self):
+        pages = self.pages()
+        sign_in(self.client, make_user("norole", role=None))
+        for name, url in pages:
+            if url.startswith(OPEN) or url.startswith("/accounts/"):
+                continue
+            r = self.client.get(url)
+            with self.subTest(page=name):
+                self.assertEqual(r.status_code, 403)
+        self.assertContains(self.client.get("/"), "been given a role", status_code=403)
+        self.assertEqual(self.client.get(reverse("accounts:me")).status_code, 200)  # it can still manage its own sign-in
 
     @override_settings(REQUIRE_2FA=True)
     def test_second_factor_is_needed(self):

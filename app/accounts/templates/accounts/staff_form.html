@@ -16,6 +16,7 @@
   <fieldset>
     <legend>Roles</legend>
     {% for c in form.roles %}<div class="check">{{ c.tag }}<label for="{{ c.id_for_label }}">{{ c.choice_label }}</label></div>{% endfor %}
+    <div class="help">{{ form.roles.help_text }}</div>
     {{ form.roles.errors }}
     <p class="help">Pick one or more. Admin can do everything.</p>
   </fieldset>

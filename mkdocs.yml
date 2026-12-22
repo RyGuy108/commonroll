@@ -1,4 +1,4 @@
-site_name: Nonprofit CRM
+site_name: Commonroll
 docs_dir: app/docs
 exclude_docs: |
   installs/
