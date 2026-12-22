@@ -1,8 +1,11 @@
 """Staff roles and what each one may do.
 
-The temple has admins and volunteers. Volunteers get one or more coordinator
-roles. Roles are Django groups with these names, so an admin can change a
-person's role on the Users screen. Mirrors config/iskcon/access-profiles.json.
+An organization has admins and volunteers. Volunteers get one or more
+coordinator roles. Roles are Django groups with these names, so an admin can
+change a person's role on the Staff accounts screen.
+
+A capability that belongs to a section turned off in Settings (core/sections.py)
+is off for everyone, so its menu items and buttons disappear with it.
 """
 from functools import wraps
 
@@ -14,12 +17,23 @@ EVENTS = "Event coordinator"
 FINANCE = "Finance coordinator"
 ROLES = [ADMIN, CRM, EVENTS, FINANCE]
 
-ROLE_HELP = {
-    ADMIN: "Everything, including users, settings, imports, deletes and the audit log.",
-    CRM: "Add and edit people and families, notes, groups, events, check-in and email.",
-    EVENTS: "Add and edit people, groups, events, check-in and email.",
-    FINANCE: "Deposits, donations, pledges, funds, statements and giving reports.",
-}
+def role_help():
+    """What each role may do, in the organization's own words and without the sections it has turned off."""
+    from core.models import OrgSettings
+    from core.sections import off_keys
+
+    t, off = OrgSettings.load().terms, off_keys()
+    people = f"{t.people.lower()} and {t.households.lower()}"
+    work = ", ".join(["groups", "events"] + [w for key, w in [("checkin", "check-in"), ("email", "email")] if key not in off])
+    money = ["Deposits", t.gifts.lower()] + (["pledges"] if "pledges" not in off else []) + ["funds", "statements"]
+    return {
+        ADMIN: "Everything, including staff accounts, settings, imports, deletes and the audit log.",
+        CRM: f"Add and edit {people}, notes, {work}.",
+        EVENTS: f"Add and edit {t.people.lower()}, {work}.",
+        FINANCE: (f"{', '.join(money)} and giving reports." if "giving" not in off
+                  else "Nothing while the giving section is turned off."),
+    }
+
 
 _CAPS = {
     "edit_people": {ADMIN, CRM, EVENTS},
@@ -66,15 +80,24 @@ def user_roles(user):
     return cached
 
 
+def _off():
+    from core.sections import off_capabilities
+
+    return off_capabilities()
+
+
 def capabilities(user):
     roles = user_roles(user)
-    return Capabilities(cap for cap, allowed in _CAPS.items() if roles & allowed)
+    if not roles:
+        return Capabilities(())
+    off = _off()
+    return Capabilities(cap for cap, allowed in _CAPS.items() if roles & allowed and cap not in off)
 
 
 def has(user, cap):
     if cap not in _CAPS:
         raise ValueError(f"unknown capability {cap}")
-    return bool(user_roles(user) & _CAPS[cap])
+    return bool(user_roles(user) & _CAPS[cap]) and cap not in _off()
 
 
 def require(cap):

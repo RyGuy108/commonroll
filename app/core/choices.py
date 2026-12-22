@@ -122,7 +122,7 @@ def install_preset(org_type, replace=False):
 
 def in_use(list_name):
     """Keys of a list that some record holds."""
-    from groups.models import TempleGroup
+    from groups.models import Group
     from people.models import Person
 
     if list_name == STATUS:
@@ -130,7 +130,7 @@ def in_use(list_name):
     elif list_name == FAMILY_ROLE:
         values = Person.objects.exclude(family_role="").values_list("family_role", flat=True)
     else:
-        values = TempleGroup.objects.values_list("kind", flat=True)
+        values = Group.objects.values_list("kind", flat=True)
     return set(values.distinct())
 
 

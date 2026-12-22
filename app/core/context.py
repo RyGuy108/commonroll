@@ -1,13 +1,15 @@
 from accounts.roles import capabilities
 
-from .models import TempleSettings
+from .models import OrgSettings
+from .sections import Sections
 
 
-def temple(request):
+def org(request):
     user = getattr(request, "user", None)
-    org = TempleSettings.load()
+    org = OrgSettings.load()
     return {
-        "temple": org,
+        "org": org,
         "terms": org.terms,
+        "sections": Sections(org),
         "can": capabilities(user),
     }

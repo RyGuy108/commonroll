@@ -3,7 +3,7 @@
 {% block head %}<link rel="stylesheet" href="{% static 'crm/reports.css' %}">{% endblock %}
 {% block content %}
 <div class="pagehead">
-  <div><h1>{{ temple.name }} directory</h1><p class="sub">{{ rows|length }} {{ terms.households|lower }} · printed {{ printed|date:"F j, Y" }}</p></div>
+  <div><h1>{{ org.name }} directory</h1><p class="sub">{{ rows|length }} {{ terms.households|lower }} · printed {{ printed|date:"F j, Y" }}</p></div>
   <div class="actions"><button type="button" onclick="window.print()">Print</button></div>
 </div>
 <div class="directory">

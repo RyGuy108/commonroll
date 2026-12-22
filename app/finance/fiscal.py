@@ -1,7 +1,7 @@
 """Fiscal years.
 
 The rule used everywhere in Donations: a fiscal year is named by the calendar
-year it ends in. With the temple's start month S (Temple settings):
+year it ends in. With the start month S from Settings:
 
 * S = 1 (January): fiscal year 2027 is Jan 1, 2027 to Dec 31, 2027.
 * S > 1, e.g. S = 7 (July): fiscal year 2027 is Jul 1, 2026 to Jun 30, 2027.
@@ -11,11 +11,11 @@ file taxes on.
 """
 from datetime import date
 
-from core.models import TempleSettings
+from core.models import OrgSettings
 
 
 def start_month(settings=None):
-    month = (settings or TempleSettings.load()).fiscal_year_start_month or 1
+    month = (settings or OrgSettings.load()).fiscal_year_start_month or 1
     return month if 1 <= month <= 12 else 1
 
 

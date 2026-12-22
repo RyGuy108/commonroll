@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from accounts.roles import ADMIN, CRM, EVENTS, FINANCE
 from core.testing import make_user, sign_in
-from groups.models import Membership, TempleGroup
+from groups.models import Membership, Group
 from people.models import Family, Person
 
 from .forms import local_dt
@@ -243,7 +243,7 @@ class CheckinTests(EventTestCase):
         self.assertFalse(Attendance.objects.exists())
 
     def test_group_roster_on_check_in_page(self):
-        g = TempleGroup.objects.create(name="Gita class", kind="class")
+        g = Group.objects.create(name="Gita class", kind="class")
         Membership.objects.create(group=g, person=self.gopal)
         Membership.objects.create(group=g, person=self.meera)
         self.e.group = g

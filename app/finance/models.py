@@ -154,7 +154,7 @@ class PaymentLine(models.Model):
 
 
 class Pledge(models.Model):
-    """A promise to give, e.g. a monthly nitya seva or a building pledge for the year."""
+    """A promise to give, e.g. a monthly gift or a building pledge for the year."""
 
     audited = True
 

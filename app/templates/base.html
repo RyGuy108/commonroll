@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}{{ title|default:"CRM" }}{% endblock %} · {{ temple.name|default:"CRM" }}</title>
-<link rel="icon" href="{% static 'crm/temple-mark.svg' %}" type="image/svg+xml">
+<title>{% block title %}{{ title|default:"CRM" }}{% endblock %} · {{ org.name|default:"CRM" }}</title>
+<link rel="icon" href="{{ org.logo_url }}">
 <link rel="stylesheet" href="{% static 'crm/app.css' %}">
 <script src="{% static 'crm/app.js' %}" defer></script>
 {% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
 <header class="topbar">
-  <a class="brand" href="{% url 'core:today' %}"><img src="{% static 'crm/temple-mark.svg' %}" alt="" width="26" height="26"><span>{{ temple.name }}</span></a>
+  <a class="brand" href="{% url 'core:today' %}"><img src="{{ org.logo_url }}" alt="" width="26" height="26"><span>{{ org.name }}</span></a>
   <form class="search" action="{% url 'people:list' %}" method="get" role="search">
     <label class="sr-only" for="q">Search {{ terms.people|lower }} and {{ terms.households|lower }}</label>
     <input id="q" name="q" type="search" placeholder="Search name, email or phone" value="{{ request.GET.q|default:'' }}" autocomplete="off">

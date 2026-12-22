@@ -2,7 +2,7 @@
 {% block title %}Two-factor sign-in{% endblock %}
 {% block content %}
 <h1>Enter your code</h1>
-<p class="muted">Open your authenticator app and type the 6-digit code for {{ temple.name }}.</p>
+<p class="muted">Open your authenticator app and type the 6-digit code for {{ org.name }}.</p>
 <form method="post" class="form">{% csrf_token %}
   {% include "includes/field.html" with field=form.code %}
   <input type="hidden" name="next" value="{{ next }}">

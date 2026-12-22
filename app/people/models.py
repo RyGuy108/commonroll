@@ -154,7 +154,7 @@ class CustomField(models.Model):
     TYPE_CHOICES = [("text", "Text"), ("number", "Number"), ("date", "Date"), ("yesno", "Yes / no"), ("choice", "Pick one")]
 
     applies_to = models.CharField(max_length=10, choices=FOR_CHOICES, default="person")
-    key = models.SlugField(max_length=40, help_text="Short name used in exports, e.g. home_temple.")
+    key = models.SlugField(max_length=40, help_text="Short name used in exports, e.g. home_city.")
     label = models.CharField(max_length=80)
     kind = models.CharField(max_length=10, choices=TYPE_CHOICES, default="text")
     choices = models.TextField(blank=True, help_text="For 'Pick one': one option per line.")

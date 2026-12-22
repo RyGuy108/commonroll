@@ -1,8 +1,10 @@
-"""Audit trail: every save and delete of a temple model writes an AuditLog row.
+"""Audit trail: every save and delete of the organization's records writes an AuditLog row.
 
 Models opt in with `audited = True` on the class. Finance models list the
 fields to compare so a changed amount always shows old and new values.
 """
+import threading
+from contextlib import contextmanager
 from decimal import Decimal
 
 from django.db.models.signals import post_delete, post_save, pre_save
@@ -42,8 +44,21 @@ def record(action, instance, summary=None, changes=None, actor=None):
     )
 
 
+_quiet = threading.local()
+
+
+@contextmanager
+def paused():
+    """Skip the audit log for changes made inside, e.g. filling a new install's lists at setup."""
+    _quiet.on = getattr(_quiet, "on", 0) + 1
+    try:
+        yield
+    finally:
+        _quiet.on -= 1
+
+
 def _audited(sender):
-    return getattr(sender, "audited", False)
+    return getattr(sender, "audited", False) and not getattr(_quiet, "on", 0)
 
 
 @receiver(pre_save)

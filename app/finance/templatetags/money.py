@@ -15,9 +15,9 @@ def money(value, currency=None):
     except (InvalidOperation, TypeError, ValueError):
         return value
     if currency is None:
-        from core.models import TempleSettings
+        from core.models import OrgSettings
 
-        org = TempleSettings.load()
+        org = OrgSettings.load()
         currency = (org.currency_symbol, org.currency)
     symbol, code = currency
     sign = "-" if value < 0 else ""

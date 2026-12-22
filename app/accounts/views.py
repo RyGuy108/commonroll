@@ -8,6 +8,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from core.audit import record
+from core.models import OrgSettings
 
 from . import totp
 from .models import profile_for
@@ -89,7 +90,7 @@ def two_factor_setup(request):
         {
             "form": form,
             "secret_groups": " ".join(secret[i : i + 4] for i in range(0, len(secret), 4)),
-            "uri": totp.provisioning_uri(secret, request.user.get_username()),
+            "uri": totp.provisioning_uri(secret, request.user.get_username(), issuer=OrgSettings.load().name or "CRM"),
             "next": request.GET.get("next", ""),
             "required": settings.REQUIRE_2FA,
         },

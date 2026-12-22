@@ -54,7 +54,7 @@ def statement_data(year, donors):
 def _styles():
     ss = getSampleStyleSheet()
     return {
-        "temple": ParagraphStyle("temple", parent=ss["Normal"], fontName="Helvetica-Bold", fontSize=14, leading=18),
+        "org": ParagraphStyle("org", parent=ss["Normal"], fontName="Helvetica-Bold", fontSize=14, leading=18),
         "small": ParagraphStyle("small", parent=ss["Normal"], fontSize=9, leading=12, textColor=colors.HexColor("#5c534a")),
         "normal": ParagraphStyle("normal", parent=ss["Normal"], fontSize=10, leading=14),
         "title": ParagraphStyle("title", parent=ss["Normal"], fontName="Helvetica-Bold", fontSize=12, leading=16, spaceBefore=6),
@@ -65,12 +65,12 @@ def _p(text, style):
     return Paragraph(escape(str(text or "")).replace("\n", "<br/>"), style)
 
 
-def _donor_story(temple, year, donor, st, today):
-    story = [_p(temple.name, st["temple"])]
-    contact = [temple.address_line, temple.phone]
+def _donor_story(org, year, donor, st, today):
+    story = [_p(org.name, st["org"])]
+    contact = [org.address_line, org.phone]
     story.append(_p(" · ".join(c for c in contact if c), st["small"]))
-    if temple.tax_id:
-        story.append(_p(f"EIN {temple.tax_id}", st["small"]))
+    if org.tax_id:
+        story.append(_p(f"EIN {org.tax_id}", st["small"]))
     story += [Spacer(1, 0.3 * inch), _p(f"Giving statement for {year}", st["title"]),
               _p(f"Prepared {today:%B} {today.day}, {today.year}", st["small"]), Spacer(1, 0.2 * inch)]
     story.append(_p(donor["name"], st["normal"]))
@@ -99,31 +99,31 @@ def _donor_story(temple, year, donor, st, today):
     story.append(table)
     story.append(Spacer(1, 0.3 * inch))
     tail = []
-    if temple.statement_note:
-        tail.append(_p(temple.statement_note, st["normal"]))
-    if temple.tax_id:
-        tail.append(_p(f"{temple.name} is a tax-exempt organization, EIN {temple.tax_id}.", st["small"]))
+    if org.statement_note:
+        tail.append(_p(org.statement_note, st["normal"]))
+    if org.tax_id:
+        tail.append(_p(f"{org.name} is a tax-exempt organization, EIN {org.tax_id}.", st["small"]))
     tail.append(Spacer(1, 0.35 * inch))
     tail.append(_p("______________________________", st["normal"]))
-    tail.append(_p(temple.statement_signer or f"For {temple.name}", st["normal"]))
+    tail.append(_p(org.statement_signer or f"For {org.name}", st["normal"]))
     story.append(KeepTogether(tail))
     return story
 
 
-def render_pdf(temple, year, donors, today=None):
+def render_pdf(org, year, donors, today=None):
     """PDF bytes with one page (or more, for long lists) per donor."""
     today = today or timezone.localdate()
     st = _styles()
     buf = BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=letter, leftMargin=0.9 * inch, rightMargin=0.9 * inch,
                             topMargin=0.8 * inch, bottomMargin=0.8 * inch,
-                            title=f"Giving statements {year}", author=temple.name)
+                            title=f"Giving statements {year}", author=org.name)
     story = []
     for i, donor in enumerate(statement_data(year, donors)):
         if i:
             story.append(PageBreak())
-        story += _donor_story(temple, year, donor, st, today)
+        story += _donor_story(org, year, donor, st, today)
     if not story:
-        story = [_p(temple.name, st["temple"]), _p(f"No gifts on file for {year}.", st["normal"])]
+        story = [_p(org.name, st["org"]), _p(f"No gifts on file for {year}.", st["normal"])]
     doc.build(story)
     return buf.getvalue()

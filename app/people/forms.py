@@ -4,7 +4,7 @@ from datetime import date
 from django import forms
 
 from core import choices
-from core.models import TempleSettings
+from core.models import OrgSettings
 
 from .models import CustomField, Family, Person
 
@@ -123,7 +123,7 @@ class PersonForm(BirthdayMixin, CustomFieldsMixin, forms.ModelForm):
             choices=[("", "—")] + choices.choices(choices.FAMILY_ROLE, current=self.instance.family_role or None),
             required=False,
         )
-        terms = TempleSettings.load().terms
+        terms = OrgSettings.load().terms
         household = terms.household.lower()
         self.fields["family_name_new"].label = f"Or start a new {household}"
         self.fields["family_name_new"].help_text = f"Leave both empty for no {household}."
@@ -148,7 +148,7 @@ class PersonForm(BirthdayMixin, CustomFieldsMixin, forms.ModelForm):
         cleaned = super().clean()
         self.clean_birth()
         if cleaned.get("family") and cleaned.get("family_name_new"):
-            self.add_error("family_name_new", f"Pick an existing {TempleSettings.load().terms.household.lower()} or type a new one, not both.")
+            self.add_error("family_name_new", f"Pick an existing {OrgSettings.load().terms.household.lower()} or type a new one, not both.")
         return cleaned
 
     def save(self, commit=True):

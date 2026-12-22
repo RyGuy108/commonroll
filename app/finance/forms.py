@@ -27,9 +27,9 @@ class GiverMixin:
     allow_anonymous = True
 
     def add_giver_fields(self, person=None, family=None, kind=None):
-        from core.models import TempleSettings
+        from core.models import OrgSettings
 
-        t = TempleSettings.load().terms
+        t = OrgSettings.load().terms
         kinds = [("person", t.person), ("family", t.household), ("anonymous", "Anonymous")]
         kinds = kinds if self.allow_anonymous else kinds[:2]
         if kind is None:

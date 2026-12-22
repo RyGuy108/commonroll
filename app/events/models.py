@@ -24,10 +24,10 @@ class Event(models.Model):
     title = models.CharField(max_length=140)
     starts_at = models.DateTimeField(db_index=True)
     ends_at = models.DateTimeField(null=True, blank=True)
-    location = models.CharField(max_length=120, blank=True, default="Temple")
+    location = models.CharField(max_length=120, blank=True)
     description = models.TextField(blank=True)
     group = models.ForeignKey(
-        "temple_groups.TempleGroup",
+        "temple_groups.Group",
         null=True,
         blank=True,
         on_delete=models.SET_NULL,

@@ -2,12 +2,12 @@ from django import forms
 
 from core import choices
 
-from .models import TempleGroup
+from .models import Group
 
 
 class GroupForm(forms.ModelForm):
     class Meta:
-        model = TempleGroup
+        model = Group
         fields = ["name", "kind", "description", "roles", "active"]
         widgets = {"description": forms.Textarea(attrs={"rows": 3})}
         labels = {"active": "Active", "roles": "Roles"}

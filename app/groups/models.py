@@ -5,7 +5,7 @@ from django.urls import reverse
 from core import choices
 
 
-class TempleGroup(models.Model):
+class Group(models.Model):
     """A team, class, committee or any other list of people."""
 
     audited = True
@@ -40,7 +40,7 @@ class TempleGroup(models.Model):
 class Membership(models.Model):
     audited = True
 
-    group = models.ForeignKey(TempleGroup, on_delete=models.CASCADE, related_name="memberships")
+    group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="memberships")
     person = models.ForeignKey("people.Person", on_delete=models.CASCADE, related_name="memberships")
     role = models.CharField(max_length=40, default="Member")
     joined_on = models.DateField(auto_now_add=True)

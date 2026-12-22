@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="pagehead"><div><h1>Reports</h1><p class="sub">{{ terms.people }}, {{ terms.households|lower }}, groups and attendance. {{ terms.gift }} reports are under {{ terms.gifts }}.</p></div></div>
+<div class="pagehead"><div><h1>Reports</h1><p class="sub">{{ terms.people }}, {{ terms.households|lower }}, groups and attendance.{% if can.finance %} {{ terms.gift }} reports are under {{ terms.gifts }}.{% endif %}</p></div></div>
 <div class="cols">
   <section class="panel">
     <h2>Lists</h2>

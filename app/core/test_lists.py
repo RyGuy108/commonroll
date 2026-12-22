@@ -3,7 +3,7 @@ from django.urls import reverse
 
 from accounts.roles import ADMIN
 from comms.sending import audience_people
-from groups.models import TempleGroup
+from groups.models import Group
 from people.models import Person
 
 from . import choices
@@ -51,7 +51,7 @@ class ListsTests(TestCase):
         self.assertEqual([c.key for c in choices.items("group_kind")], ["seva", "class", "committee", "youth", "other"])
         self.assertEqual(choices.items("family_role")[0].label, "Head of household")
         self.assertEqual(Person.objects.create(first_name="New").status, "guest")
-        self.assertEqual(TempleGroup.objects.create(name="Kitchen").kind, "seva")
+        self.assertEqual(Group.objects.create(name="Kitchen").kind, "seva")
 
     def test_rename_keeps_records(self):
         p = Person.objects.create(first_name="Radha", status="regular")

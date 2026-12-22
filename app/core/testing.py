@@ -21,19 +21,97 @@ def sign_in(client, user):
 
 def settings_form_data(org, **changes):
     """What the Settings form would post for `org` as it stands, with `changes` applied."""
-    from .forms import TempleSettingsForm
+    from . import sections
+    from .forms import OrgSettingsForm
 
     data = {}
-    for name in TempleSettingsForm.Meta.fields:
+    for name in OrgSettingsForm.Meta.fields:
         value = getattr(org, name)
         if isinstance(value, bool):
             if value:
                 data[name] = "on"
         else:
             data[name] = "" if value is None else value
+    data["sections_on"] = [s.key for s in sections.all_sections() if s.key not in (org.sections_off or [])]
     for name, value in changes.items():
         if value is False:
             data.pop(name, None)
         else:
             data[name] = "on" if value is True else value
     return data
+
+
+SETUP = {
+    "name": "Eastside Food Pantry", "org_type": "social", "country": "US", "currency": "USD",
+    "fiscal_year_start_month": "7", "sections_on": ["checkin", "giving", "pledges", "email"], "funds": "",
+    "first_name": "Dana", "last_name": "Lee", "email": "dana@example.org", "username": "dana",
+    "password": "pantry-shelves-2027", "password2": "pantry-shelves-2027",
+}
+
+
+def run_setup(client, **changes):
+    """Finish first-run setup through the page, with the code a new server writes to its log."""
+    from django.urls import reverse
+
+    from .setup import setup_code
+
+    return client.post(reverse("core:setup"), {**SETUP, "setup_code": setup_code(), **changes})
+
+
+def page_objects():
+    """An object for every page that needs one in its URL: {url name: kwargs}. Pages with nothing on file are left out."""
+    from django.contrib.auth.models import User
+
+    from events.models import Event, EventType
+    from finance.models import Deposit, Fund, Payment, Pledge
+    from groups.models import Group
+    from people.models import Family, Person
+
+    def first(qs, *names):
+        obj = qs.first()
+        return {name: {"pk": obj.pk} for name in names} if obj else {}
+
+    return {
+        "core:list_edit": {"list_name": "status"},
+        **first(User.objects.all(), "accounts:staff_edit"),
+        **first(Person.objects.all(), "people:person", "people:edit_person", "finance:person_giving"),
+        **first(Family.objects.all(), "people:family", "people:edit_family", "finance:family_giving"),
+        **first(Group.objects.all(), "groups:detail", "groups:edit", "groups:roster_csv"),
+        **first(EventType.objects.all(), "events:type_edit"),
+        **first(Event.objects.all(), "events:detail", "events:edit", "events:attendance_csv", "events:checkin",
+                "events:checkin_board"),
+        **first(Fund.objects.all(), "finance:fund_edit"),
+        **first(Deposit.objects.filter(closed=False), "finance:deposit", "finance:payment_add", "finance:deposit_slip",
+                "finance:deposit_csv"),
+        **first(Payment.objects.filter(deposit__closed=False), "finance:payment_edit"),
+        **first(Pledge.objects.all(), "finance:pledge_edit"),
+    }
+
+
+def all_pages():
+    """(url name, url) for every page of the CRM that can be opened with what is on file."""
+    from django.urls import NoReverseMatch, get_resolver, reverse
+
+    objects = page_objects()
+    seen, out = set(), []
+
+    def walk(patterns, prefix=""):
+        for p in patterns:
+            if hasattr(p, "url_patterns"):
+                if p.app_name != "admin":
+                    walk(p.url_patterns, f"{p.app_name}:" if p.app_name else prefix)
+                continue
+            name = f"{prefix}{p.name}"
+            if not p.name or name in {"accounts:logout", "core:setup", "core:logo"}:
+                continue
+            kwargs = objects.get(name, {}) if "<" in str(p.pattern) else {}
+            try:
+                url = reverse(name, kwargs=kwargs)
+            except NoReverseMatch:
+                continue
+            if url not in seen:
+                seen.add(url)
+                out.append((name, url))
+
+    walk(get_resolver().url_patterns)
+    return out

@@ -1,4 +1,4 @@
-"""Write every temple record and staff account to backups/crm-YYYYmmdd-HHMM.json.gz."""
+"""Write every record and staff account to backups/crm-YYYYmmdd-HHMM.json.gz."""
 from pathlib import Path
 
 from django.core.management import call_command
@@ -9,7 +9,7 @@ from core import backups
 
 
 class Command(BaseCommand):
-    help = "Save a dated, compressed copy of all temple data and staff accounts."
+    help = "Save a dated, compressed copy of all records and staff accounts."
 
     def add_arguments(self, parser):
         parser.add_argument("--dir", help="Folder to write to (default: CRM_BACKUP_DIR or app/backups).")

@@ -1,5 +1,5 @@
 from django.contrib import admin
 
-from .models import Membership, TempleGroup
+from .models import Membership, Group
 
-admin.site.register([TempleGroup, Membership])
+admin.site.register([Group, Membership])

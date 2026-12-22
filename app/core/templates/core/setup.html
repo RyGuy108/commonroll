@@ -11,9 +11,17 @@
     {% include "includes/field.html" with field=form.name %}
     {% include "includes/field.html" with field=form.org_type %}
     <div class="row">
+      {% include "includes/field.html" with field=form.country %}
       {% include "includes/field.html" with field=form.currency %}
       {% include "includes/field.html" with field=form.fiscal_year_start_month %}
     </div>
+  </fieldset>
+  <fieldset>
+    <legend>{{ form.sections_on.label }}</legend>
+    <p class="help">{{ form.sections_on.help_text }}</p>
+    {% for box in form.sections_on %}{% for s in section_help %}{% if s.key == box.data.value %}
+    <div class="field check">{{ box.tag }}<div><label for="{{ box.id_for_label }}">{{ box.choice_label }}</label><div class="help">{{ s.help }}</div></div></div>
+    {% endif %}{% endfor %}{% endfor %}
     {% include "includes/field.html" with field=form.funds %}
   </fieldset>
   <fieldset>
@@ -47,6 +55,12 @@
   }
   type.addEventListener("change", fill);
   fill();
+  var currencies = {{ currency_by_country|safe }};
+  var country = document.getElementById("{{ form.country.id_for_label }}");
+  var currency = document.getElementById("{{ form.currency.id_for_label }}");
+  if (country && currency) country.addEventListener("change", function () {
+    if (currencies[country.value]) currency.value = currencies[country.value];
+  });
 })();
 </script>
 {% endblock %}

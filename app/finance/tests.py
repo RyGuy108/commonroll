@@ -9,7 +9,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import URLPattern, reverse
 
 from accounts.roles import ADMIN, CRM, EVENTS, FINANCE
-from core.models import AuditLog, TempleSettings
+from core.models import AuditLog, OrgSettings
 from core.testing import make_user, sign_in
 from people.models import Family, Person
 
@@ -387,7 +387,7 @@ class FiscalYearTests(TestCase):
         self.assertEqual(fiscal.describe(2027, 7), "Jul 1, 2026 to Jun 30, 2027")
 
     def test_reads_temple_settings(self):
-        s = TempleSettings.load()
+        s = OrgSettings.load()
         s.fiscal_year_start_month = 4
         s.save()
         self.assertEqual(fiscal.fiscal_year_of(date(2027, 4, 1)), 2028)
@@ -397,7 +397,7 @@ class FiscalYearTests(TestCase):
 class PledgeTests(FinanceTestCase):
     def setUp(self):
         super().setUp()
-        s = TempleSettings.load()
+        s = OrgSettings.load()
         s.fiscal_year_start_month = 7
         s.save()
         early = Deposit.objects.create(date=date(2026, 6, 30))
@@ -480,7 +480,7 @@ class StatementTests(FinanceTestCase):
         self.assertIn("Sharma family,family,%d,12 Oak St,Round Rock,TX,78664,2,200.00,40.00,160.00" % self.fam.pk, rows)
 
     def test_pdfs(self):
-        s = TempleSettings.load()
+        s = OrgSettings.load()
         s.tax_id = "12-3456789"
         s.statement_signer = "Temple treasurer"
         s.save()

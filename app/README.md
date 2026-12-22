@@ -1,8 +1,7 @@
-# ISKCON of Round Rock CRM
+# Nonprofit CRM
 
-The temple's own people, groups, events and donations system. It replaced the
-ChurchCRM fork that used to live in this repository (kept on the
-`churchcrm-final` branch).
+People, groups, events and giving for any nonprofit. Each organization runs
+its own copy and chooses its type, words, lists and sections at setup.
 
 Built with Django and PostgreSQL. Pages are plain HTML from the server with a
 few lines of JavaScript for check-in and quick edits, so there is nothing to
@@ -13,12 +12,12 @@ compile and the whole app is a few hundred kilobytes.
 | Area | Screens |
 | --- | --- |
 | People and families | search by name, email or phone; person and family pages; add a whole family in one form; quick contact edit; Email OK / Text OK / Photo OK; notes; extra fields |
-| Groups | seva teams, classes, committees, with roles |
+| Groups | teams, classes, committees or your own kinds, with roles |
 | Events | event list and calendar, check-in without page reloads, walk-in quick add, attendance |
 | Donations | funds, deposits, fast payment entry split across funds, closed deposits locked, pledges, year-end statements (PDF) |
 | Email | to a group, a status or everyone; only people marked Email OK with an address, one copy each; preview shows who is skipped and why; sent history |
 | Reports | printable directory, people / families / group roster CSVs, birthdays, anniversaries, attendance, consent summary; giving reports are under Donations |
-| Admin | staff accounts and roles (temporary passwords, two-factor reset), settings (name, type of organization and the words used on screens), lists (statuses, kinds of group, household roles), extra fields, CSV contact import with review, audit log, latest backups |
+| Admin | staff accounts and roles (temporary passwords, two-factor reset), settings (name, logo, country, type of organization, the words used on screens and which sections are in use), lists (statuses, kinds of group, household roles), extra fields, CSV contact import with review, audit log, latest backups |
 
 Staff roles: **Admin**, **CRM coordinator**, **Event coordinator**, **Finance
 coordinator** (see `accounts/roles.py`). Every account needs two-factor sign-in
@@ -32,14 +31,16 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 export CRM_DEBUG=1 CRM_REQUIRE_2FA=0
 python manage.py migrate
-python manage.py seed_demo        # optional: made-up demo data
 python manage.py runserver
+# after setup, optionally: python manage.py seed_demo   (made-up demo data)
 ```
 
 Open http://localhost:8000. The first visit opens setup: your organization's
-name and type, currency, fiscal year, starter funds and the first admin
-account. The type fills in the words and lists (Admin > Settings and
-Admin > Lists), and all of them can be changed later.
+name, type and country, currency, fiscal year, the sections you'll use
+(check-in, gifts, pledges, email), starter funds and the first admin account.
+The type fills in the words and lists (Admin > Settings and Admin > Lists),
+and all of them can be changed later. `seed_demo` follows the type you picked,
+so run it after setup.
 
 ## Tests
 
@@ -64,14 +65,15 @@ CRM_EMAIL_HOST=smtp.example.org
 CRM_EMAIL_USER=...
 CRM_EMAIL_PASSWORD=...
 CRM_EMAIL_FROM=Your organization <crm@example.org>
-CRM_SETUP_CODE=<a code you'll type on the setup page>
 ENV
 docker compose up -d
 ```
 
-Then open the site and finish setup. With `CRM_SETUP_CODE` set, the setup
-page asks for it, so nobody else can claim the first admin account before
-you do. Setup closes for good once any staff account exists.
+Then open the site and finish setup. The setup page asks for a setup code so
+nobody else can claim the first admin account before you do. The server
+writes the code to its log when the page opens (`docker compose logs web`);
+to choose your own, set `CRM_SETUP_CODE` in `.env`. Setup closes for good once
+any staff account exists.
 
 Put HTTPS in front of it (Caddy or the host's proxy). The same image runs on
 Railway or Render with `CRM_DATABASE_URL` pointing at their Postgres.

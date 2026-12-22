@@ -16,7 +16,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.roles import require
-from core.models import TempleSettings
+from core.models import OrgSettings
 from people.models import Family, Person
 
 from . import fiscal, giving, statements
@@ -71,7 +71,7 @@ def home(request):
     month_lines = giving.lines_between(m_start, m_end)
     fy_lines = giving.lines_between(fy_start, fy_end)
     return render(request, "finance/home.html", {
-        "title": TempleSettings.load().terms.gifts,
+        "title": OrgSettings.load().terms.gifts,
         "today": today,
         "open_deposits": list(_with_totals(Deposit.objects.filter(closed=False)).order_by("-date", "-pk")),
         "recent": _with_totals(Deposit.objects.filter(closed=True)).order_by("-date", "-pk")[:8],
@@ -501,14 +501,14 @@ def statement_pdf(request, year, kind, pk):
         name = obj.name if kind == "family" else obj.full_name
         donors = [{"kind": kind, "pk": pk, "name": name, "sort": "", "total": giving.ZERO, "non_deductible": giving.ZERO,
                    "deductible": giving.ZERO, "gifts": 0}]
-    data = statements.render_pdf(TempleSettings.load(), year, donors)
+    data = statements.render_pdf(OrgSettings.load(), year, donors)
     return _pdf_response(data, f"giving-statement-{year}-{kind}-{pk}.pdf")
 
 
 @require("finance")
 def statements_all_pdf(request, year):
     donors = giving.donors(giving.lines_between(*giving.year_range(year)))
-    data = statements.render_pdf(TempleSettings.load(), year, donors)
+    data = statements.render_pdf(OrgSettings.load(), year, donors)
     return _pdf_response(data, f"giving-statements-{year}.pdf")
 
 

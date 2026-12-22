@@ -5,14 +5,14 @@ from accounts.roles import ADMIN, CRM, EVENTS, FINANCE
 from core.testing import make_user, sign_in
 from people.models import Person
 
-from .models import Membership, TempleGroup
+from .models import Membership, Group
 
 
 class GroupTestCase(TestCase):
     def setUp(self):
         self.crm = make_user("crm", CRM)
         sign_in(self.client, self.crm)
-        self.g = TempleGroup.objects.create(name="Kitchen seva", kind="seva", roles="Member, Leader")
+        self.g = Group.objects.create(name="Kitchen seva", kind="seva", roles="Member, Leader")
         self.a = Person.objects.create(first_name="Arjun", last_name="Sharma", email="arjun@example.com", email_ok=True, mobile="(512) 555-0101")
         self.b = Person.objects.create(first_name="Meera", last_name="Iyer", text_ok=True)
         self.c = Person.objects.create(first_name="Gopal", last_name="Das")
@@ -22,8 +22,8 @@ class GroupListTests(GroupTestCase):
     def test_list_counts_filter_and_inactive(self):
         Membership.objects.create(group=self.g, person=self.a)
         Membership.objects.create(group=self.g, person=self.b)
-        TempleGroup.objects.create(name="Bhagavad Gita class", kind="class")
-        TempleGroup.objects.create(name="Old committee", kind="committee", active=False)
+        Group.objects.create(name="Bhagavad Gita class", kind="class")
+        Group.objects.create(name="Old committee", kind="committee", active=False)
         r = self.client.get(reverse("groups:list"))
         self.assertContains(r, "Kitchen seva")
         self.assertContains(r, '<td class="num">2</td>', html=True)
@@ -36,7 +36,7 @@ class GroupListTests(GroupTestCase):
 
     def test_list_query_count(self):
         for i in range(20):
-            TempleGroup.objects.create(name=f"Team {i}")
+            Group.objects.create(name=f"Team {i}")
         with self.assertNumQueries(8):
             self.client.get(reverse("groups:list"))
 
@@ -44,7 +44,7 @@ class GroupListTests(GroupTestCase):
 class GroupCrudTests(GroupTestCase):
     def test_create_edit_and_roles_cleaned(self):
         r = self.client.post(reverse("groups:add"), {"name": "Youth kirtan", "kind": "youth", "description": "", "roles": " Member , Lead,, lead ", "active": "on"})
-        g = TempleGroup.objects.get(name="Youth kirtan")
+        g = Group.objects.get(name="Youth kirtan")
         self.assertRedirects(r, g.get_absolute_url())
         self.assertEqual(g.roles, "Member, Lead")
         r = self.client.post(reverse("groups:edit", args=[g.pk]), {"name": "Youth kirtan band", "kind": "youth", "roles": "Member"})
@@ -58,7 +58,7 @@ class GroupCrudTests(GroupTestCase):
         sign_in(self.client, make_user("boss", ADMIN))
         r = self.client.post(reverse("groups:delete", args=[self.g.pk]))
         self.assertRedirects(r, reverse("groups:list"))
-        self.assertFalse(TempleGroup.objects.exists())
+        self.assertFalse(Group.objects.exists())
 
 
 class RosterTests(GroupTestCase):

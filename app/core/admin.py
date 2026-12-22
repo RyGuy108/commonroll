@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import AuditLog, TempleSettings
+from .models import AuditLog, OrgSettings
 
 
 @admin.register(AuditLog)
@@ -19,4 +19,4 @@ class AuditLogAdmin(admin.ModelAdmin):
         return False
 
 
-admin.site.register(TempleSettings)
+admin.site.register(OrgSettings)

@@ -3,9 +3,9 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from accounts.roles import CRM, EVENTS, FINANCE
-from core.models import TempleSettings
+from core.models import OrgSettings
 from core.testing import make_user, sign_in
-from groups.models import Membership, TempleGroup
+from groups.models import Membership, Group
 from people.models import Person
 
 from .models import EmailMessage, EmailRecipient
@@ -15,10 +15,10 @@ from .models import EmailMessage, EmailRecipient
 class EmailTests(TestCase):
     def setUp(self):
         sign_in(self.client, make_user("crm", CRM))
-        t = TempleSettings.load()
+        t = OrgSettings.load()
         t.email = "office@example.org"
         t.save()
-        self.group = TempleGroup.objects.create(name="Kirtan team")
+        self.group = Group.objects.create(name="Kirtan team")
         self.ok1 = Person.objects.create(first_name="Radha", email="radha@example.com", email_ok=True)
         self.ok2 = Person.objects.create(first_name="Gopal", email="Gopal@Example.com", email_ok=True)
         self.no_ok = Person.objects.create(first_name="Meera", email="meera@example.com", email_ok=False)

@@ -3,7 +3,7 @@
 {% block finance %}
 <div class="slip">
 <div class="pagehead">
-  <div><h1>{{ temple.name }} · Deposit {{ d.date|date:"M j, Y" }}</h1><p class="sub">{{ d.get_kind_display }}{% if d.comment %} · {{ d.comment }}{% endif %} · {% if d.closed %}Closed{% else %}Open{% endif %} · Deposit #{{ d.pk }}</p></div>
+  <div><h1>{{ org.name }} · Deposit {{ d.date|date:"M j, Y" }}</h1><p class="sub">{{ d.get_kind_display }}{% if d.comment %} · {{ d.comment }}{% endif %} · {% if d.closed %}Closed{% else %}Open{% endif %} · Deposit #{{ d.pk }}</p></div>
   <div class="actions"><button type="button" onclick="window.print()">Print</button><a class="btn" href="{{ d.get_absolute_url }}">Back to deposit</a></div>
 </div>
 <div class="cols">

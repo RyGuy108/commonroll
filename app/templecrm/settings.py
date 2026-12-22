@@ -1,4 +1,4 @@
-"""Settings for the temple CRM.
+"""Settings for the CRM.
 
 Everything that differs between a laptop and the server comes from the
 environment, so the same code runs in both places. See app/README.md.
@@ -53,6 +53,7 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "core.middleware.CurrentUserMiddleware",
     "accounts.middleware.LoginRequiredMiddleware",
+    "core.sections.SectionMiddleware",
 ]
 
 ROOT_URLCONF = "templecrm.urls"
@@ -67,7 +68,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
-                "core.context.temple",
+                "core.context.org",
             ],
         },
     },
