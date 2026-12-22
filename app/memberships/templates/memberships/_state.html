@@ -1,0 +1,1 @@
+{% if t.now == 'current' %}<span class="tag tag-ok">Current</span>{% elif t.now == 'due' %}<span class="tag tag-warn">Dues owed</span>{% elif t.now == 'upcoming' %}<span class="tag">Upcoming</span>{% else %}<span class="tag">Ended</span>{% endif %}

@@ -32,7 +32,7 @@ def admin_home(request):
 @require("admin")
 def org_settings(request):
     obj = OrgSettings.load()
-    names = [*OrgSettingsForm.Meta.fields, "sections_off", "logo_version"]
+    names = [*OrgSettingsForm.Meta.fields, "sections_off", "sections_on", "logo_version"]
     before = {n: str(getattr(obj, n)) for n in names}
     form = OrgSettingsForm(request.POST or None, request.FILES or None, instance=obj)
     if request.method == "POST" and form.is_valid():

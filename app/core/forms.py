@@ -69,9 +69,7 @@ class OrgSettingsForm(forms.ModelForm):
         self.fields["state"].label, self.fields["zip_code"].label = here.region, here.postcode
         self.fields["tax_id"].label, self.fields["tax_id"].help_text = here.tax_id, here.tax_id_help
         self.fields["sections_on"].choices = section_choices
-        self.fields["sections_on"].initial = [
-            s.key for s in sections.all_sections() if s.key not in (self.instance.sections_off or [])
-        ]
+        self.fields["sections_on"].initial = sections.ticked(self.instance)
         self.fields["logo"].widget.attrs["accept"] = "image/png,image/jpeg,image/webp,image/svg+xml"
         self._logo = None
 
@@ -105,8 +103,7 @@ class OrgSettingsForm(forms.ModelForm):
         obj = super().save(commit=False)
         if self.cleaned_data.get("use_preset"):
             obj.apply_preset_terms()
-        on = set(self.cleaned_data.get("sections_on") or [])
-        obj.sections_off = [s.key for s in sections.all_sections() if s.key not in on]
+        sections.store(obj, self.cleaned_data.get("sections_on") or [])
         if self._logo:
             data, kind = self._logo
             OrgLogo.objects.update_or_create(pk=1, defaults={"data": data, "content_type": kind})

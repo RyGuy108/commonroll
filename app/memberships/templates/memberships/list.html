@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% load money %}
+{% block content %}
+<div class="pagehead"><div><h1>Memberships</h1><p class="sub">Start or renew a membership from a {{ terms.person|lower }}'s page.</p></div>
+  <div class="actions"><a class="btn" href="?view={{ view }}&amp;q={{ q|urlencode }}&amp;format=csv">CSV</a><a class="btn" href="{% url 'memberships:levels' %}">Levels</a></div></div>
+{% if not levels %}<p class="msg-warning">Add a <a href="{% url 'memberships:level_add' %}">membership level</a> first, with its dues and how long a term lasts.</p>{% endif %}
+<nav class="fin-nav" aria-label="Memberships">{% for key, label, n in views %}<a href="?view={{ key }}" {% if key == view %}aria-current="page"{% endif %}>{{ label }}{% if n is not None %} <span class="muted">{{ n }}</span>{% endif %}</a>{% endfor %}</nav>
+<form class="filters" method="get"><input type="hidden" name="view" value="{{ view }}">
+  <div><label for="mq">Name or level</label><input id="mq" type="search" name="q" value="{{ q }}"></div><button type="submit">Search</button></form>
+{% if view == 'soon' %}<p class="help">Terms that end in the next {{ soon }} days.</p>{% endif %}
+<div class="table-wrap"><table>
+  <thead><tr><th>{{ terms.person }}</th><th>Level</th><th>Term</th><th class="num">Dues</th><th>Paid</th><th></th></tr></thead>
+  <tbody>{% for t in page %}<tr>
+    <td><a href="{{ t.person.get_absolute_url }}">{{ t.person.full_name }}</a></td><td>{{ t.level.name }}</td>
+    <td class="nowrap">{{ t.starts_on|date:"M j, Y" }} to {{ t.ends_on|date:"M j, Y" }} {% include "memberships/_state.html" %}</td>
+    <td class="num">{{ t.dues|money }}</td>
+    <td>{% if t.paid_on %}{{ t.paid_on|date:"M j, Y" }}{% elif t.dues > 0 %}<form method="post" action="{% url 'memberships:term_paid' t.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button type="submit" class="linklike">Mark paid today</button></form>{% else %}<span class="muted">No dues</span>{% endif %}</td>
+    <td><a href="{% url 'memberships:term_edit' t.pk %}">Edit</a> · <a href="{% url 'memberships:term_add' t.person_id %}">Renew</a></td>
+  </tr>{% empty %}<tr><td colspan="6" class="empty">Nobody here.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% include "includes/pager.html" %}
+{% endblock %}

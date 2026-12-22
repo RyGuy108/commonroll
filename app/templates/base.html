@@ -35,6 +35,7 @@
   {% if can.checkin %}<a href="{% url 'events:checkin' %}" {% if n == 'checkin' %}aria-current="page"{% endif %}>Check-in</a>{% endif %}
   {% if can.finance %}<a href="{% url 'finance:home' %}" {% if s == 'finance' %}aria-current="page"{% endif %}>{{ terms.gifts }}</a>{% endif %}
   {% if can.email %}<a href="{% url 'comms:compose' %}" {% if s == 'comms' %}aria-current="page"{% endif %}>Email</a>{% endif %}
+  {% for label, name in module_nav %}{% url name as module_url %}<a href="{{ module_url }}" {% if module_url in request.path %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
   <a href="{% url 'reports:home' %}" {% if s == 'reports' %}aria-current="page"{% endif %}>Reports</a>
   {% if can.admin %}<a class="sep" href="{% url 'core:admin_home' %}" {% if s == 'core' and n != 'today' %}aria-current="page"{% endif %}>Admin</a>{% endif %}
   {% endwith %}

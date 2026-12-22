@@ -101,7 +101,7 @@ class SectionTests(TestCase):
 
     def test_unknown_keys_are_ignored(self):
         turn_off("no-such-section")
-        self.assertFalse(sections.off_keys() & {s.key for s in sections.all_sections()})
+        self.assertFalse(sections.off_keys() & {s.key for s in sections.all_sections() if s.default_on})
         self.assertEqual(self.client.get(reverse("finance:home")).status_code, 200)
 
 

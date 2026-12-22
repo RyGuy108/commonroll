@@ -32,7 +32,7 @@ def settings_form_data(org, **changes):
                 data[name] = "on"
         else:
             data[name] = "" if value is None else value
-    data["sections_on"] = [s.key for s in sections.all_sections() if s.key not in (org.sections_off or [])]
+    data["sections_on"] = sections.ticked(org)
     for name, value in changes.items():
         if value is False:
             data.pop(name, None)
@@ -62,6 +62,7 @@ def page_objects():
     """An object for every page that needs one in its URL: {url name: kwargs}. Pages with nothing on file are left out."""
     from django.contrib.auth.models import User
 
+    from core import modules
     from events.models import Event, EventType
     from finance.models import Deposit, Fund, GiftAidClaim, Payment, Pledge
     from groups.models import Group
@@ -87,6 +88,7 @@ def page_objects():
         **first(Pledge.objects.all(), "finance:pledge_edit"),
         **first(GiftAidClaim.objects.all(), "finance:gift_aid_claim", "finance:gift_aid_schedule"),
         **first(Person.objects.all(), "finance:gift_aid_declare"),
+        **modules.page_objects(),
     }
 
 
@@ -104,8 +106,8 @@ def all_pages():
                     walk(p.url_patterns, f"{p.app_name}:" if p.app_name else prefix)
                 continue
             name = f"{prefix}{p.name}"
-            # The public giving pages answer only once Stripe keys are set: finance/test_online.py.
-            if not p.name or name in {"accounts:logout", "core:setup", "core:logo"} or prefix == "give:":
+            # The public giving pages need Stripe keys and the API needs a token: finance/test_online.py, api/tests.py.
+            if not p.name or name in {"accounts:logout", "core:setup", "core:logo"} or prefix in {"give:", "api:"}:
                 continue
             kwargs = objects.get(name, {}) if "<" in str(p.pattern) else {}
             try:

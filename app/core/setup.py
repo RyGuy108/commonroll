@@ -103,7 +103,7 @@ class SetupForm(forms.Form):
         if not self.code:
             del self.fields["setup_code"]
         self.fields["sections_on"].choices = [(s.key, s.label) for s in sections.all_sections()]
-        self.fields["sections_on"].initial = [s.key for s in sections.all_sections()]
+        self.fields["sections_on"].initial = [s.key for s in sections.all_sections() if s.default_on]
 
     def clean_setup_code(self):
         value = (self.cleaned_data.get("setup_code") or "").strip()
@@ -148,8 +148,7 @@ def apply_setup(cd):
     org.country = cd.get("country") or "US"
     org.currency = cd["currency"]
     org.fiscal_year_start_month = cd["fiscal_year_start_month"]
-    on = set(cd.get("sections_on") if cd.get("sections_on") is not None else [s.key for s in sections.all_sections()])
-    org.sections_off = [s.key for s in sections.all_sections() if s.key not in on]
+    sections.store(org, cd.get("sections_on") or [])
     org.setup_code = ""
     org.statement_note = profile(org.country).statement_note
     org.apply_preset_terms()

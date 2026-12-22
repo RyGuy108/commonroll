@@ -17,7 +17,8 @@ compile and the whole app is a few hundred kilobytes.
 | Donations | funds, deposits, online giving through Stripe, fast payment entry split across funds, closed deposits locked, pledges, year-end statements (PDF) worded for your country; in Canada, numbered official donation receipts; in the UK, Gift Aid declarations and claim schedules |
 | Email | to a group, a status or everyone; only people marked Email OK with an address, one copy each; preview shows who is skipped and why; sent history |
 | Reports | printable directory, people / families / group roster CSVs, birthdays, anniversaries, attendance, consent summary; giving reports are under Donations |
-| Admin | staff accounts and roles (temporary passwords, two-factor reset), settings (name, logo, country, type of organization, the words used on screens and which sections are in use), lists (statuses, kinds of group, household roles), extra fields, CSV contact import with review, audit log, latest backups |
+| Memberships (optional) | levels with dues and term length, start and renew from a person's page, who is current, owes dues, ends soon or lapsed, CSV |
+| Admin | API tokens, staff accounts and roles (temporary passwords, two-factor reset), settings (name, logo, country, type of organization, the words used on screens and which sections are in use), lists (statuses, kinds of group, household roles), extra fields, CSV contact import with review, audit log, latest backups |
 
 Staff roles: **Admin**, **CRM coordinator**, **Event coordinator**, **Finance
 coordinator** (see `accounts/roles.py`). Every account needs two-factor sign-in
@@ -79,6 +80,13 @@ Put HTTPS in front of it (Caddy or the host's proxy). The same image runs on
 Railway or Render with `CRM_DATABASE_URL` pointing at their Postgres.
 
 Settings come from the environment: see `templecrm/settings.py`.
+
+## API and modules
+
+Admin > API tokens makes keys for other programs to read and add records at
+`/api/v1/`. Memberships and dues is the first optional module: tick it under
+Sections in use. Both are described in [`docs/MODULES.md`](docs/MODULES.md),
+with how to write a module of your own.
 
 ## Online giving
 

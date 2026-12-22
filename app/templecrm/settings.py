@@ -40,7 +40,13 @@ INSTALLED_APPS = [
     "finance",
     "comms",
     "reports",
+    "api",
 ]
+
+# Optional parts that plug themselves in (core/modules.py). Each organization
+# switches them on in Settings. Add your own apps with CRM_EXTRA_APPS=app1,app2.
+CRM_MODULES = ["memberships"]
+INSTALLED_APPS += CRM_MODULES + [a for a in os.environ.get("CRM_EXTRA_APPS", "").split(",") if a]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",

@@ -50,6 +50,12 @@ _CAPS = {
 CAPABILITIES = sorted(_CAPS)
 
 
+def register_capability(name, allowed):
+    """Add a capability for a module, e.g. register_capability("memberships", {ADMIN, CRM})."""
+    _CAPS[name] = set(allowed)
+    CAPABILITIES[:] = sorted(_CAPS)
+
+
 class Capabilities:
     """Attribute access for templates: {% if can.finance %}."""
 

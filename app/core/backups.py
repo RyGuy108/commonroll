@@ -6,7 +6,7 @@ from django.conf import settings
 
 # Every app of the CRM plus staff accounts and roles. Sessions, content types,
 # permissions and the Django admin log are rebuilt by migrate, so they're left out.
-APPS = ["auth.user", "auth.group", "core", "accounts", "people", "temple_groups", "events", "finance", "comms"]
+APPS = ["auth.user", "auth.group", "core", "accounts", "people", "temple_groups", "events", "finance", "comms", "api", "memberships"]
 
 
 def backup_dir():

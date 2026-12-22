@@ -20,6 +20,7 @@ class Section:
     needs: str = ""        # another section this one is part of
     term: str = ""         # the organization's own word to show instead of `label`, e.g. "gifts"
     country: str = ""      # only for organizations in this country; not a switch in Settings
+    default_on: bool = True  # False: off until an organization ticks it (what modules should use)
 
     def name(self, terms=None):
         return getattr(terms, self.term, None) or self.label if self.term else self.label
@@ -66,8 +67,22 @@ def off_keys(org=None):
         org = OrgSettings.load()
     off = {k for k in (org.sections_off or []) if k in SECTIONS}
     off |= {s.key for s in SECTIONS.values() if s.country and s.country != org.country}
+    off |= {s.key for s in SECTIONS.values() if not s.default_on and s.key not in (org.sections_on or [])}
     off |= {s.key for s in SECTIONS.values() if s.needs in off}
     return off
+
+
+def store(org, ticked):
+    """Save which switchable sections are ticked on `org` (not saved to the database here)."""
+    ticked = set(ticked)
+    org.sections_off = [s.key for s in all_sections() if s.default_on and s.key not in ticked]
+    org.sections_on = [s.key for s in all_sections() if not s.default_on and s.key in ticked]
+
+
+def ticked(org):
+    """Keys of the switchable sections that are on for `org`, for a form's initial value."""
+    return [s.key for s in all_sections()
+            if (s.key not in (org.sections_off or [])) if s.default_on or s.key in (org.sections_on or [])]
 
 
 def is_on(key, org=None):

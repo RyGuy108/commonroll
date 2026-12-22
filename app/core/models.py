@@ -73,6 +73,7 @@ class OrgSettings(models.Model):
     spiritual_name_help = models.CharField("hint under the second name", max_length=120, blank=True, default=_T["spiritual_name_help"])
 
     sections_off = models.JSONField(default=list, blank=True, editable=False)
+    sections_on = models.JSONField(default=list, blank=True, editable=False)  # sections that start off, e.g. modules
     logo_version = models.PositiveIntegerField(default=0, editable=False)
     setup_code = models.CharField(max_length=40, blank=True, editable=False)
 
@@ -180,6 +181,7 @@ class AuditLog(models.Model):
     object_id = models.CharField(max_length=40, blank=True)
     summary = models.CharField(max_length=255)
     changes = models.JSONField(default=dict, blank=True)
+    via = models.CharField(max_length=80, blank=True, help_text="Set when the change didn't come from a screen, e.g. an API token.")
 
     class Meta:
         ordering = ["-at"]

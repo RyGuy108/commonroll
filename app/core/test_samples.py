@@ -36,9 +36,9 @@ SAMPLES = {
     },
     "arts": {
         "setup": {"name": "Lakeside Arts Collective", "org_type": "arts", "country": "CA", "currency": "CAD",
-                  "sections_on": ["giving", "pledges", "email"]},
+                  "sections_on": ["giving", "pledges", "email", "memberships"]},
         "words": {"term_person": "Member", "term_people": "Members", "term_gift": "Gift", "term_gifts": "Gifts"},
-        "shows": ["Members", "Gifts", "Patrons", "Lakeside Arts Collective"],
+        "shows": ["Members", "Gifts", "Patrons", "Lakeside Arts Collective", "Memberships", "Dues owed"],
         "never": TEMPLE_WORDS + ["donation", "donor"],
     },
 }
@@ -53,6 +53,16 @@ class SampleSetupTests(TestCase):
             r = self.client.post(reverse("core:settings"), settings_form_data(OrgSettings.load(), **spec["words"]))
             self.assertRedirects(r, reverse("core:settings"))
         call_command("seed_demo", families=12, verbosity=0, stdout=open("/dev/null", "w"))
+        if sections.is_on("memberships"):
+            from datetime import date
+
+            from memberships.models import Level, Term
+            from people.models import Person
+
+            level = Level.objects.create(name="Individual", dues=40)
+            for i, p in enumerate(Person.objects.all()[:4]):
+                Term.objects.create(person=p, level=level, starts_on=date.today(), ends_on=date.today(), dues=40,
+                                    paid_on=date.today() if i else None)
         off = sections.off_keys()
         text = ""
         pages = all_pages()
@@ -82,6 +92,8 @@ class SampleSetupTests(TestCase):
 
     def test_temple(self):
         self.check("temple")
+        self.assertNotContains(self.client.get("/"), "Memberships")  # a module is off until it is ticked
+        self.assertEqual(self.client.get(reverse("memberships:list")).status_code, 404)
         self.assertContains(self.client.get(reverse("people:add_person")), "Spiritual name")
 
     def test_food_bank_with_clients_and_no_giving(self):
@@ -91,7 +103,8 @@ class SampleSetupTests(TestCase):
         self.assertFalse(Fund.objects.exists() or Payment.objects.exists())
         self.assertEqual(self.client.get(reverse("finance:home")).status_code, 404)
 
-    def test_arts_nonprofit_with_members_and_patrons(self):
+    def test_arts_nonprofit_with_members_and_dues(self):
         self.check("arts")
+        self.assertContains(self.client.get("/"), reverse("memberships:list"))
         self.assertEqual(self.client.get(reverse("events:checkin")).status_code, 404)
         self.assertContains(self.client.get(reverse("finance:home")), "$")

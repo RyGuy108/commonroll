@@ -10,7 +10,7 @@ from decimal import Decimal
 from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
 
-from .middleware import current_user
+from .middleware import current_user, current_via
 from .models import AuditLog
 
 
@@ -41,6 +41,7 @@ def record(action, instance, summary=None, changes=None, actor=None):
         object_id=str(getattr(instance, "pk", "") or ""),
         summary=(summary or str(instance))[:255],
         changes=changes or {},
+        via=current_via(),
     )
 
 
