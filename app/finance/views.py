@@ -1,9 +1,9 @@
 """Donations screens. Every view needs the `finance` capability; reopening a
 closed deposit needs `admin`. Closed deposits are locked by the models, and
 these views also keep edit and delete buttons off them."""
-import csv
 from datetime import date, timedelta
 
+from core import csvsafe
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
@@ -38,7 +38,15 @@ def _errors(exc):
 
 
 def _with_totals(qs):
-    return qs.annotate(n_payments=Count("payments", distinct=True), amount=Sum("payments__lines__amount"))
+    """Each deposit with its number of payments and its total.
+
+    Subqueries, so the database works them out only for the deposits on the
+    page, instead of joining every payment line before it sorts and pages.
+    """
+    payments = Payment.objects.filter(deposit=OuterRef("pk")).order_by().values("deposit").annotate(n=Count("pk")).values("n")
+    amount = (PaymentLine.objects.filter(payment__deposit=OuterRef("pk")).order_by().values("payment__deposit")
+              .annotate(t=Sum("amount")).values("t"))
+    return qs.annotate(n_payments=Coalesce(Subquery(payments), 0), amount=Subquery(amount))
 
 
 def _parse_date(value, default):
@@ -101,7 +109,10 @@ def start_deposit(request):
 
 @require("finance")
 def fund_list(request):
-    funds = Fund.objects.annotate(n_lines=Count("lines", distinct=True), n_pledges=Count("pledges", distinct=True))
+    # Counted apart: joining lines and pledges in one query multiplies one by the other.
+    lines = PaymentLine.objects.filter(fund=OuterRef("pk")).order_by().values("fund").annotate(n=Count("pk")).values("n")
+    pledges = Pledge.objects.filter(fund=OuterRef("pk")).order_by().values("fund").annotate(n=Count("pk")).values("n")
+    funds = Fund.objects.annotate(n_lines=Coalesce(Subquery(lines), 0), n_pledges=Coalesce(Subquery(pledges), 0))
     return render(request, "finance/fund_list.html", {"title": "Funds", "funds": funds})
 
 
@@ -354,7 +365,7 @@ def _csv_response(filename):
 def deposit_csv(request, pk):
     deposit = get_object_or_404(Deposit, pk=pk)
     response = _csv_response(f"deposit-{deposit.date:%Y-%m-%d}-{deposit.pk}.csv")
-    w = csv.writer(response)
+    w = csvsafe.writer(response)
     w.writerow(["gift_id", "date", "giver", "family", "method", "check_number", "fund", "amount", "not_deductible", "comment"])
     labels = dict(Payment.METHOD_CHOICES)
     rows = (
@@ -625,7 +636,7 @@ def gift_aid_claim(request, pk):
 def gift_aid_schedule(request, pk):
     claim = get_object_or_404(GiftAidClaim, pk=pk)
     response = _csv_response(f"gift-aid-schedule-{claim.end:%Y%m%d}.csv")
-    w = csv.writer(response)
+    w = csvsafe.writer(response)
     w.writerow(giftaid.SCHEDULE_HEADER)
     w.writerows(giftaid.schedule_rows(claim))
     return response
@@ -659,7 +670,7 @@ def statements_csv(request, year):
     donors = giving.donors(giving.lines_between(*giving.year_range(year)))
     families = Family.objects.in_bulk([d["pk"] for d in donors if d["kind"] == "family"])
     response = _csv_response(f"giving-totals-{year}.csv")
-    w = csv.writer(response)
+    w = csvsafe.writer(response)
     w.writerow(["donor", "kind", "id", "address", "city", "state", "zip", "gifts", "total", "not_deductible", "deductible"])
     for d in donors:
         fam = families.get(d["pk"]) if d["kind"] == "family" else None
@@ -684,7 +695,7 @@ def report_funds(request):
     months = [(m, [cells.get(f["fund_id"], giving.ZERO) for f in funds], t) for m, cells, t in giving.by_month(lines)]
     if request.GET.get("format") == "csv":
         response = _csv_response(f"giving-by-fund-{start}-{end}.csv")
-        w = csv.writer(response)
+        w = csvsafe.writer(response)
         w.writerow(["month"] + [f["name"] for f in funds] + ["total"])
         for m, cells, t in months:
             w.writerow([m.strftime("%Y-%m")] + cells + [t])

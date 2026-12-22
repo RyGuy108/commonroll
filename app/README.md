@@ -1,4 +1,4 @@
-# Nonprofit CRM
+# Commonroll
 
 People, groups, events and giving for any nonprofit. Each organization runs
 its own copy and chooses its type, words, lists and sections at setup.
@@ -18,7 +18,7 @@ compile and the whole app is a few hundred kilobytes.
 | Email | to a group, a status or everyone; only people marked Email OK with an address, one copy each; preview shows who is skipped and why; sent history |
 | Reports | printable directory, people / families / group roster CSVs, birthdays, anniversaries, attendance, consent summary; giving reports are under Donations |
 | Memberships (optional) | levels with dues and term length, start and renew from a person's page, who is current, owes dues, ends soon or lapsed, CSV |
-| Admin | API tokens, staff accounts and roles (temporary passwords, two-factor reset), settings (name, logo, country, type of organization, the words used on screens and which sections are in use), lists (statuses, kinds of group, household roles), extra fields, CSV contact import with review, audit log, latest backups |
+| Admin | a checklist of what is still to set up, API tokens, staff accounts and roles (including a read-only Viewer) (temporary passwords, two-factor reset), settings (name, logo, colour, country, time zone, type of organization, the words used on screens and which sections are in use), lists (statuses, kinds of group, household roles), extra fields, CSV contact import with review, audit log, latest backups |
 
 Staff roles: **Admin**, **CRM coordinator**, **Event coordinator**, **Finance
 coordinator** (see `accounts/roles.py`). Every account needs two-factor sign-in
@@ -50,7 +50,7 @@ so run it after setup.
 CRM_TESTING=1 python manage.py test
 ```
 
-CI runs them on PostgreSQL and SQLite (`.github/workflows/temple-crm.yml`). To contribute, see `CONTRIBUTING.md` at the top of the repository.
+CI runs them on PostgreSQL and SQLite (`.github/workflows/tests.yml`). To contribute, see `CONTRIBUTING.md` at the top of the repository.
 
 ## Run it on a server
 
@@ -82,7 +82,16 @@ any staff account exists.
 Put HTTPS in front of it (Caddy or the host's proxy). The same image runs on
 Railway or Render with `CRM_DATABASE_URL` pointing at their Postgres.
 
-Settings come from the environment: see `templecrm/settings.py`.
+Settings come from the environment: see `config/settings.py`.
+
+## Speed and limits
+
+`python manage.py bench` opens every page on the data in your database and
+lists the slowest with their query counts. Pages and exports are sent
+compressed. Sign-in, two-factor codes, password resets, the setup page, the
+giving page and the API are limited per address; set `CRM_RATE_LIMITS=0` if a
+proxy in front already does that. `WEB_WORKERS` (3) and `WEB_THREADS` (2) set
+how many requests the container handles at once.
 
 ## API and modules
 

@@ -1,6 +1,7 @@
 from datetime import date
 
 from django.contrib import messages
+from django.utils import timezone
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Prefetch, Sum
@@ -101,7 +102,7 @@ def _custom_values(obj, applies_to):
 def _giving_summary(person=None, family=None):
     from finance.models import PaymentLine
 
-    year = date.today().year
+    year = timezone.localdate().year
     lines = PaymentLine.objects.filter(payment__date__year=year)
     if person is not None:
         lines = lines.filter(payment__person=person)

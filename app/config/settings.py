@@ -51,6 +51,11 @@ INSTALLED_APPS += CRM_MODULES + [a for a in os.environ.get("CRM_EXTRA_APPS", "")
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    # Pages and exports go out compressed (a long list is about a tenth of its size on the wire).
+    # After WhiteNoise, which serves static files it compressed ahead of time.
+    "django.middleware.gzip.GZipMiddleware",
+    "core.middleware.NoNulBytesMiddleware",
+    "core.ratelimit.RateLimitMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -62,7 +67,7 @@ MIDDLEWARE = [
     "core.sections.SectionMiddleware",
 ]
 
-ROOT_URLCONF = "templecrm.urls"
+ROOT_URLCONF = "config.urls"
 
 TEMPLATES = [
     {
@@ -82,7 +87,7 @@ TEMPLATES = [
     },
 ]
 
-WSGI_APPLICATION = "templecrm.wsgi.application"
+WSGI_APPLICATION = "config.wsgi.application"
 
 # Postgres in production (CRM_DATABASE_URL=postgres://user:pass@host:5432/name),
 # SQLite on a laptop and in tests.
@@ -118,7 +123,8 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 LANGUAGE_CODE = "en-us"
-TIME_ZONE = "America/Chicago"
+# The zone used outside a request and for a new settings row. Each organization picks its own in Settings.
+TIME_ZONE = os.environ.get("CRM_TIME_ZONE", "America/Chicago")
 USE_I18N = False
 USE_TZ = True
 
@@ -143,7 +149,11 @@ SESSION_COOKIE_SECURE = not DEBUG and not os.environ.get("CRM_TESTING")
 CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
-if env_bool("CRM_BEHIND_PROXY"):
+# Sign-in, codes, setup, the giving page and the API are slowed down per address (core/ratelimit.py).
+BEHIND_PROXY = env_bool("CRM_BEHIND_PROXY")
+RATE_LIMITS_ON = os.environ.get("CRM_RATE_LIMITS", "1") != "0" and not os.environ.get("CRM_TESTING")
+
+if BEHIND_PROXY:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 # Two-factor sign-in is required for every staff account unless turned off

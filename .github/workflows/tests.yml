@@ -3,10 +3,10 @@ name: Tests
 on:
   pull_request:
     branches: [main]
-    paths: ['app/**', '.github/workflows/temple-crm.yml']
+    paths: ['app/**', '.github/workflows/tests.yml']
   push:
     branches: [main]
-    paths: ['app/**', '.github/workflows/temple-crm.yml']
+    paths: ['app/**', '.github/workflows/tests.yml']
   workflow_dispatch:
 
 permissions:

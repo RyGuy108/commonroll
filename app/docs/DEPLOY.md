@@ -48,7 +48,7 @@ On any host that builds or pulls a container and offers PostgreSQL, deploy
 | `CRM_DATABASE_URL` | `postgres://user:password@host:5432/name` from the host's Postgres |
 | `CRM_ALLOWED_HOSTS` | your site's name, without `https://` |
 | `CRM_CSRF_ORIGINS` | your site's address, with `https://` |
-| `CRM_EMAIL_*` | your mail provider's SMTP details (see `templecrm/settings.py`) |
+| `CRM_EMAIL_*` | your mail provider's SMTP details (see `config/settings.py`) |
 
 The image sets `CRM_BEHIND_PROXY=1`, listens on `$PORT` (8000 if unset) and
 answers `/healthz` for health checks. Mount a volume at `/data` if you want

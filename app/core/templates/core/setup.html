@@ -15,6 +15,7 @@
       {% include "includes/field.html" with field=form.currency %}
       {% include "includes/field.html" with field=form.fiscal_year_start_month %}
     </div>
+    {% include "includes/field.html" with field=form.time_zone %}
   </fieldset>
   <fieldset>
     <legend>{{ form.sections_on.label }}</legend>
@@ -55,6 +56,11 @@
   }
   type.addEventListener("change", fill);
   fill();
+  var zone = document.getElementById("{{ form.time_zone.id_for_label }}");
+  {% if not form.is_bound %}try {
+    var here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (zone && here && zone.querySelector('option[value="' + here + '"]')) zone.value = here;
+  } catch (e) {}{% endif %}
   var currencies = {{ currency_by_country|safe }};
   var country = document.getElementById("{{ form.country.id_for_label }}");
   var currency = document.getElementById("{{ form.currency.id_for_label }}");

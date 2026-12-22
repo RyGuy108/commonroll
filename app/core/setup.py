@@ -25,7 +25,7 @@ from accounts.roles import ADMIN
 
 from . import audit, choices, sections
 from .countries import profile
-from .models import OrgSettings
+from .models import OrgSettings, default_time_zone, time_zone_choices
 from .presets import COUNTRIES, COUNTRY_CURRENCY, CURRENCIES, FUNDS, ORG_TYPES
 
 log = logging.getLogger("crm.setup")
@@ -75,6 +75,8 @@ class SetupForm(forms.Form):
     country = forms.ChoiceField(choices=COUNTRIES, initial="US",
                                 help_text="Sets the wording of giving statements and how dates are written.")
     currency = forms.ChoiceField(choices=[(c, f"{c} {s}".strip()) for c, s in CURRENCIES], initial="USD")
+    time_zone = forms.ChoiceField(label="Time zone", choices=time_zone_choices, initial=default_time_zone,
+                                  help_text="Filled in from this computer. Today's date and event times follow it.")
     fiscal_year_start_month = forms.TypedChoiceField(
         label="Fiscal year starts in", choices=MONTHS, coerce=int, initial=1,
         help_text="Finance reports group gifts by this year. Year-end statements always use calendar years.",
@@ -147,6 +149,7 @@ def apply_setup(cd):
     org.org_type = cd["org_type"]
     org.country = cd.get("country") or "US"
     org.currency = cd["currency"]
+    org.time_zone = cd.get("time_zone") or default_time_zone()
     org.fiscal_year_start_month = cd["fiscal_year_start_month"]
     sections.store(org, cd.get("sections_on") or [])
     org.setup_code = ""

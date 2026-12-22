@@ -44,6 +44,9 @@ class BaseChoiceFormSet(forms.BaseModelFormSet):
     def add_fields(self, form, index):
         super().add_fields(form, index)
         form.fields["label"].required = False
+        # The column headings name these for sighted people; a screen reader needs each one named.
+        for name, said in [("order", "Order"), ("active", "In use"), ("is_default", "Default"), ("means_inactive", "No longer active")]:
+            form.fields[name].widget.attrs["aria-label"] = said
         if self.list_name != choices.STATUS:
             del form.fields["means_inactive"]
         if self.list_name == choices.FAMILY_ROLE:

@@ -14,6 +14,10 @@
     {% include "includes/field.html" with field=form.country %}
   </div>
   <div class="row">
+    {% include "includes/field.html" with field=form.time_zone %}
+    {% include "includes/field.html" with field=form.accent_color %}
+  </div>
+  <div class="row">
     {% include "includes/field.html" with field=form.phone %}
     {% include "includes/field.html" with field=form.email %}
   </div>
@@ -37,6 +41,7 @@
     <legend>Words</legend>
     <p class="help">How the CRM names things on every screen, email and statement.</p>
     {% include "includes/field.html" with field=form.use_preset %}
+    {% include "includes/field.html" with field=form.use_preset_lists %}
     <div class="row">{% for f in form.term_fields %}{% include "includes/field.html" with field=f %}{% if forloop.counter|divisibleby:2 %}</div><div class="row">{% endif %}{% endfor %}</div>
     {% include "includes/field.html" with field=form.spiritual_name_enabled %}
     <div class="row">

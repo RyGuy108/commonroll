@@ -38,6 +38,11 @@ class OrgSettingsForm(forms.ModelForm):
         help_text="Replaces the words below with the usual ones for the type you picked.",
     )
 
+    use_preset_lists = forms.BooleanField(
+        label="Use the lists for this type", required=False,
+        help_text="Swaps the statuses, kinds of group and household roles for the usual ones for the type above. "
+                  "Items your records still use are kept, marked as no longer in use. Change any of them in Admin > Lists.",
+    )
     sections_on = forms.MultipleChoiceField(
         label="Sections in use", required=False, widget=forms.CheckboxSelectMultiple,
         help_text="A section that is off leaves the menus and its pages close. Its records are kept.",
@@ -51,7 +56,8 @@ class OrgSettingsForm(forms.ModelForm):
     class Meta:
         model = OrgSettings
         fields = [
-            "name", "org_type", "address", "city", "state", "zip_code", "country", "phone", "email", "tax_id",
+            "name", "org_type", "address", "city", "state", "zip_code", "country", "time_zone", "accent_color",
+            "phone", "email", "tax_id",
             "currency", "fiscal_year_start_month", "statement_note", "statement_signer",
             *TERM_NAMES, "spiritual_name_enabled", "spiritual_name_label", "spiritual_name_help",
         ]
@@ -68,6 +74,11 @@ class OrgSettingsForm(forms.ModelForm):
         here = profile(self.instance.country)
         self.fields["state"].label, self.fields["zip_code"].label = here.region, here.postcode
         self.fields["tax_id"].label, self.fields["tax_id"].help_text = here.tax_id, here.tax_id_help
+        from .models import time_zone_choices
+
+        self.fields["time_zone"] = forms.ChoiceField(
+            label="Time zone", choices=time_zone_choices, help_text=self.fields["time_zone"].help_text)
+        self.fields["accent_color"].widget = forms.TextInput(attrs={"type": "color"})
         self.fields["sections_on"].choices = section_choices
         self.fields["sections_on"].initial = sections.ticked(self.instance)
         self.fields["logo"].widget.attrs["accept"] = "image/png,image/jpeg,image/webp,image/svg+xml"
@@ -75,6 +86,17 @@ class OrgSettingsForm(forms.ModelForm):
 
     def section_help(self):
         return sections.all_sections()
+
+    def clean_accent_color(self):
+        from . import colors
+
+        value = (self.cleaned_data.get("accent_color") or "").lower()
+        rgb = colors.parse(value)
+        if rgb is None:
+            raise forms.ValidationError("Pick a colour.")
+        if colors.contrast_with_white(rgb) < 4.5:
+            raise forms.ValidationError("That colour is too light for white text to read on it. Pick a darker one.")
+        return value
 
     def clean_logo(self):
         upload = self.cleaned_data.get("logo")
@@ -113,6 +135,10 @@ class OrgSettingsForm(forms.ModelForm):
             obj.logo_version = 0
         if commit:
             obj.save()
+            if self.cleaned_data.get("use_preset_lists"):
+                from . import choices
+
+                choices.install_preset(obj.org_type, replace=True)
         return obj
 
 

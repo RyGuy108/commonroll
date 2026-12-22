@@ -10,7 +10,19 @@ class MembershipsConfig(AppConfig):
         from core import modules
         from core.sections import Section
 
+        from core import checklist, sections
+
         from . import api
+
+        @checklist.register
+        def levels_needed(org):
+            from django.urls import reverse
+
+            from .models import Level
+
+            if sections.is_on("memberships", org) and not Level.objects.filter(active=True).exists():
+                return [("Add your membership levels, with dues and how long a term lasts.", reverse("memberships:levels"))]
+            return []
 
         modules.register(
             modules.Module(

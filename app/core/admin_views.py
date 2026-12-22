@@ -14,6 +14,7 @@ from people.models import CustomField
 from . import backups
 from .audit import record
 from .forms import CustomFieldForm, OrgSettingsForm
+from . import checklist
 from .models import AuditLog, OrgLogo, OrgSettings
 
 
@@ -25,7 +26,7 @@ def admin_home(request):
     return render(
         request,
         "core/admin/home.html",
-        {"title": "Admin", "backups": files, "backup_dir": backups.backup_dir()},
+        {"title": "Admin", "backups": files, "backup_dir": backups.backup_dir(), "todo": checklist.todo(OrgSettings.load())},
     )
 
 
@@ -51,8 +52,12 @@ def logo(request):
 
     row = OrgLogo.objects.first()
     if row is None:
-        raise Http404
-    response = HttpResponse(bytes(row.data), content_type=row.content_type)
+        # No logo uploaded yet: the plain mark, in the organization's colour.
+        from .colors import default_mark
+
+        response = HttpResponse(default_mark(OrgSettings.load().accent_color), content_type="image/svg+xml")
+    else:
+        response = HttpResponse(bytes(row.data), content_type=row.content_type)
     # An SVG can carry scripts; this keeps one opened directly from running anything.
     response["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
     response["X-Content-Type-Options"] = "nosniff"

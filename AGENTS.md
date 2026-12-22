@@ -1,6 +1,6 @@
-# Working on the CRM
+# Working on Commonroll (the CRM)
 
-- The app is in `app/` (Django 5.2, PostgreSQL in production, SQLite on a laptop). Read `app/README.md` first.
+- The app is in `app/` (Django 5.2, PostgreSQL in production, SQLite on a laptop). Read `app/README.md` first. The Django project package is `app/config/`.
 - Roles and what each may do: `app/accounts/roles.py`. Gate views with `@require("<capability>")`, templates with `{% if can.<capability> %}`.
 - Every model with `audited = True` is logged automatically (`app/core/audit.py`).
 - Closed deposits are locked in `app/finance/models.py`; don't work around it.
@@ -12,6 +12,10 @@
 - Dates, address labels, paper size and statement wording follow the country in Settings (`app/core/countries.py`). Write dates in templates US-style (`|date:"M j, Y"`); the `date` filter reorders them. In code use `core.countries.day()`. Canada's numbered receipts are in `app/finance/receipts.py` and the UK's Gift Aid in `app/finance/giftaid.py`; a receipt is never edited or deleted.
 - Online giving (`app/finance/online.py`) is the only part open to the public: `/give/` and the Stripe webhook. Keys come from the environment, never the database. The webhook must stay signature-checked and safe to receive twice.
 - Optional parts are modules that register themselves (`app/core/modules.py`, `app/docs/MODULES.md`); `memberships/` is the example. A module's section starts off (`default_on=False`). The JSON API is in `app/api/`: tokens are stored hashed, input goes through ModelForms, and nothing is deleted through it.
+- Every CSV export writes through `core.csvsafe.writer`, so typed text can't run as a spreadsheet formula. Sign-in, codes, setup, `/give/` and the API are rate limited in `app/core/ratelimit.py` (off under `CRM_TESTING`).
+- Speed: `python manage.py bench` times every page; `core/test_speed.py` pins query counts on the pages that were slow at size. Count related rows with subqueries, not two joins in one query, and read plain rows (`values_list`) for exports of every person.
+- `core/test_qa.py` checks every page for access by role, hostile input, each section off, each country and basic accessibility. New pages are picked up automatically.
+- An account with no role opens nothing; `Viewer` is the read-only role (`app/accounts/middleware.py`). Each organization sets its time zone and colour in Settings; use `timezone.localdate()` for today, never `date.today()`, in anything a person sees. `app/core/checklist.py` lists what an install still has to set up; a module adds its own items with `checklist.register`. `core/test_config.py` sets up every organization type and opens every page.
 - Only people with Email OK get email. Text OK and Photo OK are recorded consent too.
 - Run tests from `app/`: `CRM_TESTING=1 python manage.py test`. CI runs them on PostgreSQL and SQLite.
 - Keep PRs normal-sized with short descriptions.

@@ -2,7 +2,8 @@
 from django.contrib.auth.models import Group, User
 
 
-def make_user(username="vol", role=None, password="a-long-test-password"):
+def make_user(username="vol", role="Viewer", password="a-long-test-password"):
+    """A staff account. Without a role named it is a read-only Viewer; pass role=None for an account with no role at all."""
     user = User.objects.create_user(username=username, password=password, email=f"{username}@example.com")
     if role:
         user.groups.add(Group.objects.get_or_create(name=role)[0])
@@ -42,7 +43,7 @@ def settings_form_data(org, **changes):
 
 
 SETUP = {
-    "name": "Eastside Food Pantry", "org_type": "social", "country": "US", "currency": "USD",
+    "name": "Eastside Food Pantry", "org_type": "social", "country": "US", "currency": "USD", "time_zone": "America/Chicago",
     "fiscal_year_start_month": "7", "sections_on": ["checkin", "giving", "pledges", "online", "email"], "funds": "",
     "first_name": "Dana", "last_name": "Lee", "email": "dana@example.org", "username": "dana",
     "password": "pantry-shelves-2027", "password2": "pantry-shelves-2027",

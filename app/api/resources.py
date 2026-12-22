@@ -9,6 +9,7 @@ from core import choices
 from events.models import Event
 from finance.models import Fund, Payment
 from groups.models import Group
+from people.forms import BirthdayMixin
 from people.models import Family, Person
 
 
@@ -40,7 +41,7 @@ class Resource:
         return data
 
 
-class PersonForm(forms.ModelForm):
+class PersonForm(BirthdayMixin, forms.ModelForm):
     class Meta:
         model = Person
         fields = ["first_name", "last_name", "spiritual_name", "email", "mobile", "work_phone", "status", "family",
@@ -56,6 +57,14 @@ class PersonForm(forms.ModelForm):
         if value not in dict(choices.choices(choices.STATUS)):
             raise forms.ValidationError(f"Not one of your statuses: {', '.join(k for k, _ in choices.choices(choices.STATUS))}.")
         return value
+
+    def clean(self):
+        cd = super().clean()
+        try:
+            self.clean_birth()  # the same birthday checks as the screens
+        except forms.ValidationError as e:
+            self.add_error("birth_day", e)
+        return cd
 
     def clean_family_role(self):
         value = self.cleaned_data.get("family_role") or ""

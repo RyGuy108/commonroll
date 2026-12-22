@@ -119,8 +119,15 @@ class LogoTests(TestCase):
         return self.client.post(reverse("core:settings"), data_)
 
     def test_default_mark_until_one_is_uploaded(self):
-        self.assertContains(self.client.get("/"), "/static/crm/mark.svg")
-        self.assertEqual(self.client.get(reverse("core:logo")).status_code, 404)
+        self.assertContains(self.client.get("/"), f'{reverse("core:logo")}?v=d7b1e2b')
+        r = self.client.get(reverse("core:logo"))
+        self.assertEqual((r.status_code, r["Content-Type"]), (200, "image/svg+xml"))
+        self.assertIn(b"#7b1e2b", r.content)
+        org = OrgSettings.load()
+        org.accent_color = "#1d4ed8"
+        org.save()
+        self.assertIn(b"#1d4ed8", self.client.get(reverse("core:logo")).content)  # the mark follows the colour
+        self.assertContains(self.client.get("/"), "?v=d1d4ed8")
 
     def test_upload_show_and_remove(self):
         self.assertRedirects(self.upload("logo.png", PNG), reverse("core:settings"))
@@ -134,7 +141,7 @@ class LogoTests(TestCase):
         sign_in(self.client, self.admin)
         self.upload(None, None, remove_logo=True)
         self.assertEqual(OrgSettings.load().logo_version, 0)
-        self.assertEqual(self.client.get(reverse("core:logo")).status_code, 404)
+        self.assertEqual(self.client.get(reverse("core:logo"))["Content-Type"], "image/svg+xml")  # back to the plain mark
 
     def test_svg_is_served_sandboxed(self):
         self.upload("logo.svg", SVG)
