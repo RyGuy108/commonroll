@@ -38,6 +38,8 @@ def describe(fy, month=None):
     """'Jul 1, 2026 to Jun 30, 2027' for screens."""
     from datetime import timedelta
 
+    from core.countries import day
+
     first, after = fiscal_range(fy, month)
     last = after - timedelta(days=1)
-    return f"{first:%b} {first.day}, {first.year} to {last:%b} {last.day}, {last.year}"
+    return f"{day(first)} to {day(last)}"

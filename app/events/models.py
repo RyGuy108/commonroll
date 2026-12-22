@@ -40,7 +40,9 @@ class Event(models.Model):
         ordering = ["-starts_at"]
 
     def __str__(self):
-        return f"{self.title} ({self.starts_at:%b %d, %Y})"
+        from core.countries import day
+
+        return f"{self.title} ({day(self.starts_at)})"
 
     def get_absolute_url(self):
         return reverse("events:detail", args=[self.pk])

@@ -19,6 +19,7 @@ class Section:
     capability: str = ""   # accounts.roles capability that is off while the section is off
     needs: str = ""        # another section this one is part of
     term: str = ""         # the organization's own word to show instead of `label`, e.g. "gifts"
+    country: str = ""      # only for organizations in this country; not a switch in Settings
 
     def name(self, terms=None):
         return getattr(terms, self.term, None) or self.label if self.term else self.label
@@ -42,8 +43,17 @@ register(Section("email", "Email", "Email to a group, a status or everyone who a
                  urls=(("comms", ""),), capability="email"))
 
 
+# Pages that only make sense under one country's tax rules. They follow the
+# country in Settings instead of a switch.
+register(Section("gift_aid", "Gift Aid", "Declarations and claims to HMRC.",
+                 urls=(("finance", "gift_aid"),), needs="giving", country="GB"))
+register(Section("receipts", "Official receipts", "Numbered official donation receipts.",
+                 urls=(("finance", "receipt"),), needs="giving", country="CA"))
+
+
 def all_sections():
-    return list(SECTIONS.values())
+    """The sections an organization can switch on and off."""
+    return [s for s in SECTIONS.values() if not s.country]
 
 
 def off_keys(org=None):
@@ -53,6 +63,7 @@ def off_keys(org=None):
 
         org = OrgSettings.load()
     off = {k for k in (org.sections_off or []) if k in SECTIONS}
+    off |= {s.key for s in SECTIONS.values() if s.country and s.country != org.country}
     off |= {s.key for s in SECTIONS.values() if s.needs in off}
     return off
 

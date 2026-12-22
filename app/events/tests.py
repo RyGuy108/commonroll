@@ -257,7 +257,10 @@ class CheckinTests(EventTestCase):
     def test_check_in_page_query_count(self):
         for p in [self.arjun, self.meera, self.ishaan, self.gopal]:
             Attendance.objects.create(event=self.e, person=p, checked_in_by=self.vol)
-        with self.assertNumQueries(11):
+        from core.models import OrgSettings
+
+        OrgSettings.load()  # a new install makes its settings row on first use
+        with self.assertNumQueries(10):
             r = self.client.get(self.url("checkin"), {"q": "sharma"})
         self.assertEqual(r.context["count"], 4)
 

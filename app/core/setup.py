@@ -24,6 +24,7 @@ from django.utils.crypto import constant_time_compare
 from accounts.roles import ADMIN
 
 from . import audit, choices, sections
+from .countries import profile
 from .models import OrgSettings
 from .presets import COUNTRIES, COUNTRY_CURRENCY, CURRENCIES, FUNDS, ORG_TYPES
 
@@ -150,6 +151,7 @@ def apply_setup(cd):
     on = set(cd.get("sections_on") if cd.get("sections_on") is not None else [s.key for s in sections.all_sections()])
     org.sections_off = [s.key for s in sections.all_sections() if s.key not in on]
     org.setup_code = ""
+    org.statement_note = profile(org.country).statement_note
     org.apply_preset_terms()
     org.save()
     with audit.paused():  # swapping the starter lists isn't something anyone did to a record

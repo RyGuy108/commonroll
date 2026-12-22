@@ -187,6 +187,10 @@ class FamilyForm(CustomFieldsMixin, forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        from core.countries import profile
+
+        here = profile()
+        self.fields["state"].label, self.fields["zip_code"].label = here.region, here.postcode
         self.add_custom_fields()
 
     def clean_home_phone(self):

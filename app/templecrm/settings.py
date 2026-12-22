@@ -70,6 +70,8 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "core.context.org",
             ],
+            # Takes the place of the built-in `date` filter so dates follow the organization's country.
+            "builtins": ["core.templatetags.localdates"],
         },
     },
 ]

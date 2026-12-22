@@ -89,6 +89,8 @@ class AccessTests(FinanceTestCase):
         out = []
         for p in finance_urls.urlpatterns:
             self.assertIsInstance(p, URLPattern)
+            if p.name.startswith(("gift_aid", "receipt")):
+                continue  # one country's pages, closed elsewhere: finance/test_countries.py
             names = re.findall(r"<(?:\w+:)?(\w+)>", str(p.pattern))
             pk = next((v for prefix, v in (pks or {}).items() if p.name.startswith(prefix)), self.dep.pk)
             values = {"pk": pk, "year": 2027, "kind": "family"}

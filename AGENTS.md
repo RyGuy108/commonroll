@@ -9,6 +9,7 @@
 - Person statuses, kinds of group and household roles are admin-managed lists (`core.Choice`, helpers in `app/core/choices.py`). Records keep the item's key. Don't test for a particular key: use `choices.inactive_statuses()` and `choices.default_status()`.
 - Check-in, gifts, pledges and email are sections an install can turn off (`app/core/sections.py`). A section that is off hides its menu items, answers 404, and switches off its capability, so gate new pages with `can.<capability>` or `sections.<key>` and register new sections there.
 - `core/test_samples.py` sets up three sample organizations and opens every page; add new pages that need an object in their URL to `page_objects()` in `app/core/testing.py`.
+- Dates, address labels, paper size and statement wording follow the country in Settings (`app/core/countries.py`). Write dates in templates US-style (`|date:"M j, Y"`); the `date` filter reorders them. In code use `core.countries.day()`. Canada's numbered receipts are in `app/finance/receipts.py` and the UK's Gift Aid in `app/finance/giftaid.py`; a receipt is never edited or deleted.
 - Only people with Email OK get email. Text OK and Photo OK are recorded consent too.
 - Run tests from `app/`: `CRM_TESTING=1 python manage.py test`. CI runs them on PostgreSQL and SQLite.
 - Keep PRs normal-sized with short descriptions.

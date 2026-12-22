@@ -17,6 +17,10 @@ from .testing import all_pages, run_setup, settings_form_data, sign_in
 
 TEMPLE_WORDS = ["temple", "seva", "spiritual name", "devotee", "iskcon"]
 
+# Settings is where a section that is off gets turned back on, so it names them all,
+# and Canada's tax rules call a receipt an "official donation receipt" whatever the organization's own word.
+ALLOWED = {"core:settings": {"pledge", "donation"}, "finance:statements": {"donation"}}
+
 SAMPLES = {
     "temple": {
         "setup": {"name": "Riverton Hindu Temple", "org_type": "temple"},
@@ -69,8 +73,7 @@ class SampleSetupTests(TestCase):
                     shown = re.sub(r"<(option|textarea|script|code)\b.*?</\1>", " ", body, flags=re.S | re.I)
                     shown = re.sub(r'\bvalue="[^"]*"', " ", shown)
                     shown = re.sub(r'<div class="help">e\.g\. .*?</div>', " ", shown)  # examples of words to pick
-                    # Settings is where a section that is off gets turned back on, so it names them all.
-                    never = [w for w in spec["never"] if not (name == "core:settings" and w in {"pledge", "donation"})]
+                    never = [w for w in spec["never"] if w not in ALLOWED.get(name, ())]
                     for word in never:
                         found = re.search(rf".{{0,60}}\b{re.escape(word)}s?\b.{{0,60}}", shown, flags=re.I | re.S)
                         self.assertIsNone(found, f"{word!r} on {url}: {found.group(0) if found else ''}")

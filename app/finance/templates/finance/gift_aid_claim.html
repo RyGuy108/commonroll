@@ -1,0 +1,19 @@
+{% extends "finance/base.html" %}
+{% load money %}
+{% block finance %}
+<div class="pagehead">
+  <div><h1>Gift Aid claim</h1><p class="sub">Gifts from {{ claim.start|date:"M j, Y" }} to {{ claim.end|date:"M j, Y" }} · {{ claim.total|money }} given · about {{ tax|money }} to claim</p></div>
+  <div class="actions"><a class="btn btn-primary" href="{% url 'finance:gift_aid_schedule' claim.pk %}">Schedule (CSV)</a><a class="btn" href="{% url 'finance:gift_aid' %}">Gift Aid</a></div>
+</div>
+<p class="help">The rows below are in the order of HMRC's Gift Aid schedule spreadsheet: one row per {{ terms.giver|lower }}, with the date of their last gift and their total. Copy them into HMRC's spreadsheet and attach it to your claim on Charities Online.</p>
+{% if too_many %}<p class="msg-warning">HMRC takes up to 1,000 rows per schedule. Split this claim across more than one spreadsheet.</p>{% endif %}
+<div class="table-wrap"><table>
+  <thead><tr>{% for h in header %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for row in rows %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table></div>
+<form method="post" class="form">{% csrf_token %}
+  <div class="field"><label for="note">Note</label><input id="note" name="note" maxlength="200" value="{{ claim.note }}"><div class="help">e.g. the HMRC submission reference and the date you sent it.</div></div>
+  <div class="formbar"><button type="submit" class="btn-primary">Save</button>
+    <button type="submit" name="delete" value="1" class="linklike" data-confirm="Delete this claim? Only do this if it was never sent to HMRC. Its gifts go back to Ready to claim.">Delete this claim</button></div>
+</form>
+{% endblock %}

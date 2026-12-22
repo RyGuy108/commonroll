@@ -16,12 +16,13 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.roles import require
+from core.countries import day, profile
 from core.models import OrgSettings
 from people.models import Family, Person
 
-from . import fiscal, giving, statements
-from .forms import DepositForm, FundForm, PaymentForm, PledgeForm, line_formset
-from .models import Deposit, Fund, Payment, PaymentLine, Pledge
+from . import fiscal, giftaid, giving, receipts, statements
+from .forms import DepositForm, FundForm, GiftAidDeclarationForm, PaymentForm, PledgeForm, line_formset
+from .models import Deposit, Fund, GiftAidClaim, GiftAidDeclaration, Payment, PaymentLine, Pledge, Receipt
 from .templatetags.money import money
 
 PAGE = 50
@@ -92,7 +93,7 @@ def start_deposit(request):
     dep = Deposit.objects.filter(closed=False, date=today, kind="bank").order_by("-pk").first()
     if dep is None:
         dep = Deposit.objects.create(date=today, kind="bank", created_by=request.user)
-        messages.success(request, f"Started the deposit for {today:%b} {today.day}.")
+        messages.success(request, f"Started the deposit for {day(today, year=False)}.")
     return redirect(dep)
 
 
@@ -338,7 +339,7 @@ def deposit_slip(request, pk):
         .annotate(amount=Sum("lines__amount")).order_by("check_number", "pk")
     )
     return render(request, "finance/deposit_slip.html", {
-        "title": f"Deposit slip {deposit.date:%b} {deposit.date.day}, {deposit.date.year}", "d": deposit,
+        "title": f"Deposit slip {day(deposit.date)}", "d": deposit,
         "methods": methods, "fund_totals": giving.by_fund(dep_lines), "totals": giving.totals(dep_lines), "checks": checks,
     })
 
@@ -444,9 +445,12 @@ def _history(request, donor, payments, lines, kind):
         Prefetch("lines", queryset=PaymentLine.objects.select_related("fund").order_by("pk"))
     ).order_by("-date", "-pk")
     page = Paginator(payments, PAGE).get_page(request.GET.get("page"))
+    org = OrgSettings.load()
     return render(request, "finance/giving_history.html", {
         "title": f"Giving: {donor}", "donor": donor, "kind": kind, "page": page,
-        "years": giving.by_year(lines), "all": giving.totals(lines),
+        "years": giving.by_year(lines), "all": giving.totals(lines), "here": profile(org.country),
+        "official": org.country == "CA",
+        "declarations": donor.gift_aid_declarations.all() if kind == "person" and org.country == "GB" else None,
     })
 
 
@@ -473,14 +477,18 @@ def _statement_year(request):
 @require("finance")
 def statement_list(request):
     year = _statement_year(request)
-    lines = giving.lines_between(*giving.year_range(year))
-    donors = giving.donors(lines)
+    org = OrgSettings.load()
+    official = org.country == "CA"
+    lines = receipts.receiptable_lines(year) if official else giving.lines_between(*giving.year_range(year))
+    donors = receipts.status(year) if official else giving.donors(lines)
     page = Paginator(donors, PAGE).get_page(request.GET.get("page"))
     this_year = timezone.localdate().year
     return render(request, "finance/statement_list.html", {
-        "title": "Year-end statements", "year": year, "page": page, "years": list(range(this_year, this_year - 8, -1)),
+        "title": "Official donation receipts" if official else "Year-end statements", "year": year, "page": page,
+        "years": list(range(this_year, this_year - 8, -1)),
         "all": giving.totals(lines.exclude(payment__family__isnull=True, payment__person__isnull=True)),
-        "donor_count": len(donors),
+        "donor_count": len(donors), "official": official, "here": profile(org.country),
+        "to_issue": sum(1 for d in donors if not d["receipt"] or d["changed"]) if official else 0,
     })
 
 
@@ -494,6 +502,13 @@ def _pdf_response(data, filename):
 def statement_pdf(request, year, kind, pk):
     if kind not in {"family", "person"}:
         raise Http404
+    org = OrgSettings.load()
+    if org.country == "CA":
+        receipt = receipts.current(year).get((kind, pk))
+        if receipt is None:
+            messages.error(request, f"No receipt has been issued to this {org.terms.giver.lower()} for {year} yet.")
+            return redirect(f"{_url('finance:statements')}?year={year}")
+        return _pdf_response(statements.render_receipts(org, [receipt]), f"receipt-{receipt.number:06d}.pdf")
     lines = giving.donor_lines(giving.lines_between(*giving.year_range(year)), kind, pk)
     donors = [d for d in giving.donors(lines) if d["kind"] == kind and d["pk"] == pk]
     if not donors:
@@ -501,15 +516,142 @@ def statement_pdf(request, year, kind, pk):
         name = obj.name if kind == "family" else obj.full_name
         donors = [{"kind": kind, "pk": pk, "name": name, "sort": "", "total": giving.ZERO, "non_deductible": giving.ZERO,
                    "deductible": giving.ZERO, "gifts": 0}]
-    data = statements.render_pdf(OrgSettings.load(), year, donors)
+    data = statements.render_pdf(org, year, donors)
     return _pdf_response(data, f"giving-statement-{year}-{kind}-{pk}.pdf")
 
 
 @require("finance")
 def statements_all_pdf(request, year):
+    org = OrgSettings.load()
+    if org.country == "CA":
+        issued = Receipt.objects.filter(year=year, cancelled=False).order_by("number")
+        return _pdf_response(statements.render_receipts(org, issued), f"receipts-{year}.pdf")
     donors = giving.donors(giving.lines_between(*giving.year_range(year)))
-    data = statements.render_pdf(OrgSettings.load(), year, donors)
+    data = statements.render_pdf(org, year, donors)
     return _pdf_response(data, f"giving-statements-{year}.pdf")
+
+
+# Official donation receipts (Canada) ------------------------------------------
+
+@require("finance")
+@require_POST
+def receipts_issue(request, year):
+    """Issue receipts to everyone without one for the year; with ?donor=kind-pk, reissue that one."""
+    org = OrgSettings.load()
+    if not org.tax_id or not org.address or not org.city:
+        messages.error(request, "Add your address, city and charity registration number in Settings first. "
+                                "A receipt isn't valid without them.")
+        return redirect(f"{_url('finance:statements')}?year={year}")
+    only = None
+    kind, _, pk = request.POST.get("donor", "").partition("-")
+    if kind in {"family", "person"} and pk.isdigit():
+        only = {(kind, int(pk))}
+    issued, skipped = receipts.issue(year, request.user, org, only=only)
+    if issued:
+        messages.success(request, f"Issued {len(issued)} receipt{'s' if len(issued) != 1 else ''}, "
+                                  f"numbers {issued[0].number:06d} to {issued[-1].number:06d}.")
+    elif not skipped:
+        messages.info(request, "Every receipt is up to date.")
+    if skipped:
+        names = ", ".join(d["name"] for d in skipped[:5]) + (" and others" if len(skipped) > 5 else "")
+        messages.warning(request, f"No receipt for {names}: add a home address first.")
+    return redirect(f"{_url('finance:statements')}?year={year}")
+
+
+@require("finance")
+def receipt_pdf(request, number):
+    """Any receipt by its number, including cancelled ones kept for the record."""
+    receipt = get_object_or_404(Receipt, number=number)
+    return _pdf_response(statements.render_receipts(OrgSettings.load(), [receipt]), f"receipt-{receipt.number:06d}.pdf")
+
+
+# Gift Aid (United Kingdom) -----------------------------------------------------
+
+def _tax_year_start(today):
+    """6 April of the UK tax year `today` falls in."""
+    return date(today.year if (today.month, today.day) >= (4, 6) else today.year - 1, 4, 6)
+
+
+@require("finance")
+def gift_aid(request):
+    today = timezone.localdate()
+    start = _parse_date(request.GET.get("start"), _tax_year_start(today) - timedelta(days=365 * 4))
+    end = _parse_date(request.GET.get("end"), today)
+    ready, problems = giftaid.review(start, end)
+    total = sum((line.amount for line in ready), giving.ZERO)
+    return render(request, "finance/gift_aid.html", {
+        "title": "Gift Aid", "start": start, "end": end, "ready_count": len(ready), "ready_total": total,
+        "ready_donors": len({line.payment.person_id for line in ready}), "tax": giving.m(total * giftaid.RATE),
+        "problems": problems, "claims": GiftAidClaim.objects.annotate(n=Count("lines"))[:20],
+        "declarations": GiftAidDeclaration.objects.filter(cancelled_on__isnull=True).values("person").distinct().count(),
+    })
+
+
+@require("finance")
+@require_POST
+def gift_aid_start(request):
+    today = timezone.localdate()
+    start = _parse_date(request.POST.get("start"), _tax_year_start(today))
+    end = _parse_date(request.POST.get("end"), today)
+    claim = giftaid.start_claim(start, end, request.user)
+    if claim is None:
+        messages.info(request, "No gifts are ready to claim between those dates.")
+        return redirect("finance:gift_aid")
+    messages.success(request, f"Started a claim for {money(claim.total)}. Download the schedule and attach it to your "
+                              "claim on Charities Online.")
+    return redirect(claim)
+
+
+@require("finance")
+def gift_aid_claim(request, pk):
+    claim = get_object_or_404(GiftAidClaim, pk=pk)
+    if request.method == "POST":
+        if "delete" in request.POST:
+            claim.delete()
+            messages.success(request, "Claim deleted. Its gifts can go into another claim.")
+            return redirect("finance:gift_aid")
+        claim.note = request.POST.get("note", "")[:200]
+        claim.save(update_fields=["note"])
+        messages.success(request, "Saved.")
+        return redirect(claim)
+    rows = giftaid.schedule_rows(claim)
+    return render(request, "finance/gift_aid_claim.html", {
+        "title": str(claim), "claim": claim, "rows": rows, "header": giftaid.SCHEDULE_HEADER,
+        "tax": giving.m(claim.total * giftaid.RATE), "too_many": len(rows) > giftaid.SCHEDULE_ROWS,
+    })
+
+
+@require("finance")
+def gift_aid_schedule(request, pk):
+    claim = get_object_or_404(GiftAidClaim, pk=pk)
+    response = _csv_response(f"gift-aid-schedule-{claim.end:%Y%m%d}.csv")
+    w = csv.writer(response)
+    w.writerow(giftaid.SCHEDULE_HEADER)
+    w.writerows(giftaid.schedule_rows(claim))
+    return response
+
+
+@require("finance")
+def gift_aid_declare(request, pk):
+    """Record a person's Gift Aid declaration, or cancel one."""
+    person = get_object_or_404(Person, pk=pk)
+    if request.method == "POST" and request.POST.get("cancel", "").isdigit():
+        decl = get_object_or_404(GiftAidDeclaration, pk=request.POST["cancel"], person=person)
+        decl.cancelled_on = timezone.localdate()
+        decl.save(update_fields=["cancelled_on"])
+        messages.success(request, "Declaration cancelled from today. Earlier gifts stay covered.")
+        return redirect("finance:person_giving", pk=person.pk)
+    form = GiftAidDeclarationForm(request.POST or None, initial={"made_on": timezone.localdate()})
+    if request.method == "POST" and form.is_valid():
+        decl = form.save(commit=False)
+        decl.person = person
+        decl.save()
+        messages.success(request, f"Recorded {person.full_name}'s Gift Aid declaration.")
+        return redirect("finance:person_giving", pk=person.pk)
+    return render(request, "finance/gift_aid_declare.html", {
+        "title": f"Gift Aid declaration: {person.full_name}", "form": form, "person": person,
+        "org_name": OrgSettings.load().name,
+    })
 
 
 @require("finance")

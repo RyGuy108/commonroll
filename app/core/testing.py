@@ -63,7 +63,7 @@ def page_objects():
     from django.contrib.auth.models import User
 
     from events.models import Event, EventType
-    from finance.models import Deposit, Fund, Payment, Pledge
+    from finance.models import Deposit, Fund, GiftAidClaim, Payment, Pledge
     from groups.models import Group
     from people.models import Family, Person
 
@@ -85,6 +85,8 @@ def page_objects():
                 "finance:deposit_csv"),
         **first(Payment.objects.filter(deposit__closed=False), "finance:payment_edit"),
         **first(Pledge.objects.all(), "finance:pledge_edit"),
+        **first(GiftAidClaim.objects.all(), "finance:gift_aid_claim", "finance:gift_aid_schedule"),
+        **first(Person.objects.all(), "finance:gift_aid_declare"),
     }
 
 

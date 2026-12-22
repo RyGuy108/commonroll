@@ -14,7 +14,7 @@ compile and the whole app is a few hundred kilobytes.
 | People and families | search by name, email or phone; person and family pages; add a whole family in one form; quick contact edit; Email OK / Text OK / Photo OK; notes; extra fields |
 | Groups | teams, classes, committees or your own kinds, with roles |
 | Events | event list and calendar, check-in without page reloads, walk-in quick add, attendance |
-| Donations | funds, deposits, fast payment entry split across funds, closed deposits locked, pledges, year-end statements (PDF) |
+| Donations | funds, deposits, fast payment entry split across funds, closed deposits locked, pledges, year-end statements (PDF) worded for your country; in Canada, numbered official donation receipts; in the UK, Gift Aid declarations and claim schedules |
 | Email | to a group, a status or everyone; only people marked Email OK with an address, one copy each; preview shows who is skipped and why; sent history |
 | Reports | printable directory, people / families / group roster CSVs, birthdays, anniversaries, attendance, consent summary; giving reports are under Donations |
 | Admin | staff accounts and roles (temporary passwords, two-factor reset), settings (name, logo, country, type of organization, the words used on screens and which sections are in use), lists (statuses, kinds of group, household roles), extra fields, CSV contact import with review, audit log, latest backups |

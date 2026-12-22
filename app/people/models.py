@@ -14,6 +14,12 @@ class Timestamped(models.Model):
         abstract = True
 
 
+def org_country():
+    from core.models import OrgSettings
+
+    return OrgSettings.load().country
+
+
 class Family(Timestamped):
     """A household. People can also be on file without one."""
 
@@ -24,8 +30,8 @@ class Family(Timestamped):
     address2 = models.CharField("address line 2", max_length=200, blank=True)
     city = models.CharField(max_length=80, blank=True)
     state = models.CharField(max_length=40, blank=True)
-    zip_code = models.CharField("ZIP", max_length=20, blank=True)
-    country = models.CharField(max_length=60, blank=True, default="US")
+    zip_code = models.CharField("postal code", max_length=20, blank=True)
+    country = models.CharField(max_length=60, blank=True, default=org_country)
     home_phone = models.CharField(max_length=30, blank=True)
     email = models.EmailField(blank=True, help_text="Shared household email, if any.")
     anniversary = models.DateField(null=True, blank=True)

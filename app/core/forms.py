@@ -63,6 +63,11 @@ class OrgSettingsForm(forms.ModelForm):
         for name, label, hint in TERM_FIELDS:
             self.fields[name].label = label
             self.fields[name].help_text = hint
+        from .countries import profile
+
+        here = profile(self.instance.country)
+        self.fields["state"].label, self.fields["zip_code"].label = here.region, here.postcode
+        self.fields["tax_id"].label, self.fields["tax_id"].help_text = here.tax_id, here.tax_id_help
         self.fields["sections_on"].choices = section_choices
         self.fields["sections_on"].initial = [
             s.key for s in sections.all_sections() if s.key not in (self.instance.sections_off or [])

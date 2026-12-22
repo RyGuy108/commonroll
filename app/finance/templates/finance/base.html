@@ -7,7 +7,8 @@
   <a href="{% url 'finance:home' %}" {% if n == 'home' %}aria-current="page"{% endif %}>Overview</a>
   <a href="{% url 'finance:deposits' %}" {% if n == 'deposits' or n == 'deposit' or n == 'deposit_add' or n == 'deposit_close' or n == 'payment_edit' %}aria-current="page"{% endif %}>Deposits</a>
   {% if sections.pledges %}<a href="{% url 'finance:pledges' %}" {% if n == 'pledges' or n == 'pledge_add' or n == 'pledge_edit' %}aria-current="page"{% endif %}>Pledges</a>{% endif %}
-  <a href="{% url 'finance:statements' %}" {% if n == 'statements' %}aria-current="page"{% endif %}>Year-end statements</a>
+  <a href="{% url 'finance:statements' %}" {% if n == 'statements' %}aria-current="page"{% endif %}>{% if sections.receipts %}Official receipts{% else %}Year-end statements{% endif %}</a>
+  {% if sections.gift_aid %}<a href="{% url 'finance:gift_aid' %}" {% if n == 'gift_aid' or n == 'gift_aid_claim' or n == 'gift_aid_declare' %}aria-current="page"{% endif %}>Gift Aid</a>{% endif %}
   <a href="{% url 'finance:report_funds' %}" {% if n == 'report_funds' %}aria-current="page"{% endif %}>Giving by fund</a>
   <a href="{% url 'finance:report_lapsed' %}" {% if n == 'report_lapsed' %}aria-current="page"{% endif %}>Not yet this year</a>
   <a href="{% url 'finance:funds' %}" {% if n == 'funds' or n == 'fund_add' or n == 'fund_edit' %}aria-current="page"{% endif %}>Funds</a>
