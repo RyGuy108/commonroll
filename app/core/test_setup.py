@@ -104,7 +104,7 @@ class SetupTests(TestCase):
     def test_sections_and_country_chosen_at_setup(self):
         run_setup(self.client, country="CA", currency="CAD", sections_on=["checkin", "email"])
         org = OrgSettings.load()
-        self.assertEqual((org.country, org.currency, org.sections_off), ("CA", "CAD", ["giving", "pledges"]))
+        self.assertEqual((org.country, org.currency, org.sections_off), ("CA", "CAD", ["giving", "pledges", "online"]))
         self.assertFalse(Fund.objects.exists())
 
     def test_closed_once_any_account_exists(self):

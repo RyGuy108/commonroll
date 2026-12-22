@@ -2,7 +2,7 @@ from django.conf import settings
 from django.shortcuts import redirect
 from django.urls import reverse
 
-OPEN_PREFIXES = ("/static/", "/setup/", "/accounts/login", "/accounts/password-reset", "/accounts/reset/", "/healthz", "/logo")
+OPEN_PREFIXES = ("/static/", "/setup/", "/accounts/login", "/accounts/password-reset", "/accounts/reset/", "/healthz", "/logo", "/give/")
 TWO_FACTOR_PREFIXES = ("/accounts/2fa/", "/accounts/logout")
 PASSWORD_PREFIXES = ("/accounts/password/", "/accounts/logout", "/accounts/2fa/")
 

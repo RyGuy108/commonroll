@@ -43,7 +43,7 @@ def settings_form_data(org, **changes):
 
 SETUP = {
     "name": "Eastside Food Pantry", "org_type": "social", "country": "US", "currency": "USD",
-    "fiscal_year_start_month": "7", "sections_on": ["checkin", "giving", "pledges", "email"], "funds": "",
+    "fiscal_year_start_month": "7", "sections_on": ["checkin", "giving", "pledges", "online", "email"], "funds": "",
     "first_name": "Dana", "last_name": "Lee", "email": "dana@example.org", "username": "dana",
     "password": "pantry-shelves-2027", "password2": "pantry-shelves-2027",
 }
@@ -104,7 +104,8 @@ def all_pages():
                     walk(p.url_patterns, f"{p.app_name}:" if p.app_name else prefix)
                 continue
             name = f"{prefix}{p.name}"
-            if not p.name or name in {"accounts:logout", "core:setup", "core:logo"}:
+            # The public giving pages answer only once Stripe keys are set: finance/test_online.py.
+            if not p.name or name in {"accounts:logout", "core:setup", "core:logo"} or prefix == "give:":
                 continue
             kwargs = objects.get(name, {}) if "<" in str(p.pattern) else {}
             try:

@@ -12,6 +12,7 @@ urlpatterns = [
     path("groups/", include("groups.urls")),
     path("events/", include("events.urls")),
     path("finance/", include("finance.urls")),
+    path("give/", include("finance.online_urls")),
     path("email/", include("comms.urls")),
     path("reports/", include("reports.urls")),
     path("data-admin/", admin.site.urls),

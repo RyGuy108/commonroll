@@ -1,0 +1,15 @@
+{% extends "bare.html" %}
+{% block title %}Give{% endblock %}
+{% block mark %}Give to {{ org.name }}{% endblock %}
+{% block content %}
+<form method="post" class="form" novalidate>{% csrf_token %}{{ form.non_field_errors }}
+  <div class="row">
+    <div class="field"><label for="{{ form.amount.id_for_label }}">Amount ({{ symbol }})</label>{{ form.amount }}{{ form.amount.errors }}</div>
+    {% include "includes/field.html" with field=form.fund %}
+  </div>
+  {% include "includes/field.html" with field=form.name %}
+  {% include "includes/field.html" with field=form.email %}
+  <div class="formbar"><button type="submit" class="btn-primary">Continue to payment</button></div>
+  <p class="help">You'll pay on a secure page run by Stripe. {{ org.name }} never sees your card number.</p>
+</form>
+{% endblock %}

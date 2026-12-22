@@ -39,6 +39,8 @@ register(Section("giving", "Gifts", "Funds, deposits, gift entry, statements and
                  urls=(("finance", ""),), capability="finance", term="gifts"))
 register(Section("pledges", "Pledges", "Promises to give, compared with what came in.",
                  urls=(("finance", "pledge"),), needs="giving"))
+register(Section("online", "Online giving", "A public page where people give by card through Stripe.",
+                 urls=(("give", ""), ("finance", "online")), needs="giving"))
 register(Section("email", "Email", "Email to a group, a status or everyone who agreed to it.",
                  urls=(("comms", ""),), capability="email"))
 

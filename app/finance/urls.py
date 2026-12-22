@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import online, views
 
 app_name = "finance"
 
@@ -39,6 +39,7 @@ urlpatterns = [
     path("gift-aid/claims/<int:pk>/", views.gift_aid_claim, name="gift_aid_claim"),
     path("gift-aid/claims/<int:pk>/schedule.csv", views.gift_aid_schedule, name="gift_aid_schedule"),
     path("gift-aid/declarations/<int:pk>/", views.gift_aid_declare, name="gift_aid_declare"),
+    path("online/", online.status, name="online"),
     path("reports/funds/", views.report_funds, name="report_funds"),
     path("reports/lapsed/", views.report_lapsed, name="report_lapsed"),
 ]

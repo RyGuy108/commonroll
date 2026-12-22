@@ -287,3 +287,20 @@ class GiftAidClaimLine(models.Model):
     line = models.OneToOneField(PaymentLine, on_delete=models.PROTECT, related_name="gift_aid")
     person = models.ForeignKey("people.Person", on_delete=models.PROTECT, related_name="+")
     amount = models.DecimalField(max_digits=10, decimal_places=2)
+
+
+class OnlineGift(models.Model):
+    """A gift paid on the public giving page. One row per Stripe Checkout Session, so a gift is never recorded twice."""
+
+    session_id = models.CharField(max_length=120, unique=True)
+    payment = models.OneToOneField(Payment, on_delete=models.PROTECT, related_name="online_gift")
+    name = models.CharField(max_length=200, blank=True)
+    email = models.EmailField(blank=True)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Online gift {self.amount} from {self.name or self.email or 'someone'}"

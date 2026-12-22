@@ -1,0 +1,8 @@
+{% extends "bare.html" %}
+{% block title %}Thank you{% endblock %}
+{% block mark %}{{ org.name }}{% endblock %}
+{% block content %}
+<h1>Thank you</h1>
+<p>Your gift is on its way to {{ org.name }}. Stripe has emailed you a receipt for the payment.</p>
+<p><a href="{% url 'give:give' %}">Give again</a></p>
+{% endblock %}

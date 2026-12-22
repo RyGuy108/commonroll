@@ -93,11 +93,11 @@ class SectionTests(TestCase):
         r = self.client.post(reverse("core:settings"), settings_form_data(org, sections_on=["checkin", "giving"]))
         self.assertRedirects(r, reverse("core:settings"))
         org = OrgSettings.load()
-        self.assertEqual(org.sections_off, ["pledges", "email"])
+        self.assertEqual(org.sections_off, ["pledges", "online", "email"])
         self.assertTrue(AuditLog.objects.filter(summary="Settings changed", changes__has_key="sections_off").exists())
         r = self.client.get(reverse("core:settings"))
         self.assertContains(r, 'value="giving" id="id_sections_on_1" checked')
-        self.assertNotContains(r, 'value="email" id="id_sections_on_3" checked')
+        self.assertNotContains(r, 'value="email" id="id_sections_on_4" checked')
 
     def test_unknown_keys_are_ignored(self):
         turn_off("no-such-section")
