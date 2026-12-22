@@ -103,11 +103,14 @@ def _save(r, data, instance=None):
         current = r.form(instance=instance).initial
         data = {**{k: v for k, v in current.items() if v is not None}, **data}
     unknown = sorted(set(data) - set(r.form.base_fields))
+    nested = sorted(k for k, v in data.items() if isinstance(v, (dict, list)) and k in r.form.base_fields)
     form = r.form(data, instance=instance)
-    if unknown or not form.is_valid():
-        fields = {k: [str(e) for e in v] for k, v in form.errors.items()} if not unknown else {}
+    if unknown or nested or not form.is_valid():
+        fields = {k: [str(e) for e in v] for k, v in form.errors.items()} if not (unknown or nested) else {}
         for k in unknown:
             fields[k] = ["Not a field you can set."]
+        for k in nested:
+            fields[k] = ["Send one value here: text, a number, true or false."]
         return None, error(400, "Some fields need fixing.", fields=fields)
     return form.save(), None
 

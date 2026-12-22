@@ -107,11 +107,20 @@ class PaymentForm(GiverMixin, forms.ModelForm):
         return cleaned
 
 
+class MoneyField(forms.DecimalField):
+    """An amount as people write it: digits with up to two decimals. "1e3" is a typo here, not a thousand."""
+
+    def to_python(self, value):
+        if isinstance(value, str) and ("e" in value.lower() or "_" in value):
+            raise forms.ValidationError("Enter an amount like 25.00.")
+        return super().to_python(value)
+
+
 class LineForm(forms.Form):
     fund = forms.ModelChoiceField(queryset=Fund.objects.none(), required=False, empty_label="Fund")
-    amount = forms.DecimalField(max_digits=10, decimal_places=2, required=False,
+    amount = MoneyField(max_digits=10, decimal_places=2, required=False,
                                 widget=forms.NumberInput(attrs={"step": "0.01", "min": "0", "inputmode": "decimal", "placeholder": "0.00"}))
-    non_deductible = forms.DecimalField(max_digits=10, decimal_places=2, required=False, min_value=Decimal("0"),
+    non_deductible = MoneyField(max_digits=10, decimal_places=2, required=False, min_value=Decimal("0"),
                                         label="Not deductible",
                                         widget=forms.NumberInput(attrs={"step": "0.01", "min": "0", "inputmode": "decimal", "placeholder": "0.00"}))
 

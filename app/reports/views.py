@@ -1,8 +1,8 @@
 """People reports. Everyone signed in can see them; nothing financial here."""
 import calendar
-import csv
 from datetime import date, datetime, time, timedelta
 
+from core import csvsafe
 from django.core.paginator import Paginator
 from django.db.models import Count, Min, Prefetch, Q
 from django.db.models.functions import Lower
@@ -125,7 +125,7 @@ def people_csv(request):
     statuses = {c.key: c.label for c in choices.items(choices.STATUS)}
     roles = {c.key: c.label for c in choices.items(choices.FAMILY_ROLE)}
     response = _csv_response("people.csv")
-    w = csv.writer(response)
+    w = csvsafe.writer(response)
     w.writerow(
         ["ID", "First name", "Last name"] + second + [t.household, f"{t.household} role", "Status", "Email", "Mobile",
          "Work phone", "Birthday", "Birth year", "First visit", "Member since", "Email OK", "Text OK", "Photo OK",
@@ -169,7 +169,7 @@ def families_csv(request):
         c[2] += text_ok
         c[3] += photo_ok
     response = _csv_response("families.csv")
-    w = csv.writer(response)
+    w = csvsafe.writer(response)
     w.writerow(
         ["ID", "Family", "Address", "Address line 2", "City", "State", "ZIP", "Country", "Home phone", "Email",
          "Anniversary", "People", "Members", "Email OK people", "Text OK people", "Photo OK people"]
@@ -298,7 +298,7 @@ def group_rosters_csv(request):
         qs = qs.filter(group_id=group)
     qs = qs.order_by(Lower("group__name"), "group_id", Lower("person__last_name"), Lower("person__first_name"))
     response = _csv_response("group-rosters.csv")
-    w = csv.writer(response)
+    w = csvsafe.writer(response)
     w.writerow(["Group", "Kind", "Role", "First name", "Last name", "Status", "Email", "Mobile", "Email OK", "Text OK", "Photo OK", "Joined"])
     for m in qs.iterator(chunk_size=500):
         p = m.person

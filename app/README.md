@@ -50,7 +50,7 @@ so run it after setup.
 CRM_TESTING=1 python manage.py test
 ```
 
-CI runs them on PostgreSQL and SQLite (`.github/workflows/temple-crm.yml`). To contribute, see `CONTRIBUTING.md` at the top of the repository.
+CI runs them on PostgreSQL and SQLite (`.github/workflows/tests.yml`). To contribute, see `CONTRIBUTING.md` at the top of the repository.
 
 ## Run it on a server
 
@@ -82,7 +82,16 @@ any staff account exists.
 Put HTTPS in front of it (Caddy or the host's proxy). The same image runs on
 Railway or Render with `CRM_DATABASE_URL` pointing at their Postgres.
 
-Settings come from the environment: see `templecrm/settings.py`.
+Settings come from the environment: see `config/settings.py`.
+
+## Speed and limits
+
+`python manage.py bench` opens every page on the data in your database and
+lists the slowest with their query counts. Pages and exports are sent
+compressed. Sign-in, two-factor codes, password resets, the setup page, the
+giving page and the API are limited per address; set `CRM_RATE_LIMITS=0` if a
+proxy in front already does that. `WEB_WORKERS` (3) and `WEB_THREADS` (2) set
+how many requests the container handles at once.
 
 ## API and modules
 

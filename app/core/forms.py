@@ -38,6 +38,11 @@ class OrgSettingsForm(forms.ModelForm):
         help_text="Replaces the words below with the usual ones for the type you picked.",
     )
 
+    use_preset_lists = forms.BooleanField(
+        label="Use the lists for this type", required=False,
+        help_text="Swaps the statuses, kinds of group and household roles for the usual ones for the type above. "
+                  "Items your records still use are kept, marked as no longer in use. Change any of them in Admin > Lists.",
+    )
     sections_on = forms.MultipleChoiceField(
         label="Sections in use", required=False, widget=forms.CheckboxSelectMultiple,
         help_text="A section that is off leaves the menus and its pages close. Its records are kept.",
@@ -113,6 +118,10 @@ class OrgSettingsForm(forms.ModelForm):
             obj.logo_version = 0
         if commit:
             obj.save()
+            if self.cleaned_data.get("use_preset_lists"):
+                from . import choices
+
+                choices.install_preset(obj.org_type, replace=True)
         return obj
 
 

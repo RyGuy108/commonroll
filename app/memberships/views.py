@@ -1,6 +1,6 @@
-import csv
 from datetime import timedelta
 
+from core import csvsafe
 from django import forms
 from django.contrib import messages
 from django.core.paginator import Paginator
@@ -50,7 +50,7 @@ def term_list(request):
     if request.GET.get("format") == "csv":
         response = HttpResponse(content_type="text/csv; charset=utf-8")
         response["Content-Disposition"] = f'attachment; filename="memberships-{view}.csv"'
-        w = csv.writer(response)
+        w = csvsafe.writer(response)
         w.writerow(["Person ID", "First name", "Last name", "Email", "Level", "Starts", "Ends", "Dues", "Paid on", "State"])
         for t in qs:
             w.writerow([t.person_id, t.person.first_name, t.person.last_name, t.person.email, t.level.name, t.starts_on,

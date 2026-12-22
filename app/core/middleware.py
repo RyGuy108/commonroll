@@ -21,6 +21,21 @@ def set_via(text):
     _local.via = text[:80]
 
 
+class NoNulBytesMiddleware:
+    """Answers 400 to a NUL byte in the address. No real request has one, and PostgreSQL refuses to search for it."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        query = request.META.get("QUERY_STRING", "")
+        if "%00" in query or "\x00" in query or "\x00" in request.path:
+            from django.http import HttpResponseBadRequest
+
+            return HttpResponseBadRequest("Bad request.", content_type="text/plain")
+        return self.get_response(request)
+
+
 class CurrentUserMiddleware:
     """Keeps the signed-in user at hand so the audit log can name who made a change."""
 
