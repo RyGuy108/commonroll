@@ -8,7 +8,10 @@ from django.db.models import Count, Min, Prefetch, Q
 from django.db.models.functions import Lower
 from django.http import HttpResponse
 from django.shortcuts import render
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import escape
+from django.utils.safestring import mark_safe
 
 from core import choices
 from core.models import OrgSettings
@@ -69,47 +72,79 @@ def home(request):
 
 
 def directory(request):
-    families = (
-        Family.objects.filter(active=True)
-        .order_by(Lower("name"), "pk")
-        .prefetch_related(
-            Prefetch(
-                "members",
-                queryset=Person.objects.exclude(status__in=choices.inactive_statuses()).only(
-                    "id", "family_id", "first_name", "last_name", "spiritual_name", "family_role", "mobile", "email"
-                ),
-            )
-        )
-    )
+    """The whole directory on one page, for printing.
+
+    Thousands of entries, so the rows are read as plain values and the HTML
+    is put together here instead of in the template loop, which is several
+    times slower at this size.
+    """
+    terms = OrgSettings.load().terms
     order = choices.order_of(choices.FAMILY_ROLE)
-    rows = []
-    for fam in families:
-        members = sorted(fam.members.all(), key=lambda p: (order.get(p.family_role, len(order)), p.first_name))
-        if members:
-            rows.append((fam, members))
-    return render(request, "reports/directory.html", {"title": "Directory", "rows": rows, "printed": timezone.localdate()})
+    members = {}
+    people = Person.objects.exclude(status__in=choices.inactive_statuses()).filter(family__active=True).values_list(
+        "family_id", "first_name", "last_name", "spiritual_name", "family_role", "mobile")
+    for fam_id, first, last, second, role, mobile in people.iterator(chunk_size=2000):
+        members.setdefault(fam_id, []).append((order.get(role, len(order)), first, last, second, mobile))
+    url = reverse("people:family", args=[0])[:-2]
+    families = Family.objects.filter(active=True).order_by(Lower("name"), "pk").values_list(
+        "pk", "name", "address1", "address2", "city", "state", "zip_code", "home_phone", "email")
+    out, count = [], 0
+    for pk, name, address1, address2, city, state, zip_code, home_phone, email in families.iterator(chunk_size=2000):
+        mine = members.get(pk)
+        if not mine:
+            continue
+        count += 1
+        line3 = " ".join(x for x in [f"{city}," if city else "", state, zip_code] if x).strip(", ")
+        out.append(f'<section class="dir-entry"><h3><a href="{url}{pk}/">{escape(name)}</a></h3>')
+        out += [f"<div>{escape(line)}</div>" for line in (address1, address2, line3) if line]
+        if home_phone:
+            out.append(f"<div>Home {escape(home_phone)}</div>")
+        if email:
+            out.append(f"<div>{escape(email)}</div>")
+        out.append('<ul class="list-plain">')
+        for _, first, last, second, mobile in sorted(mine, key=lambda m: (m[0], m[1])):
+            item = escape(first)
+            if last and last not in name:
+                item += f" {escape(last)}"
+            if terms.spiritual_name and second:
+                item += f' <span class="muted">({escape(second)})</span>'
+            if mobile:
+                item += f' <span class="muted nowrap">{escape(mobile)}</span>'
+            out.append(f"<li>{item}</li>")
+        out.append("</ul></section>")
+    return render(request, "reports/directory.html", {
+        "title": "Directory", "entries": mark_safe("".join(out)), "count": count, "printed": timezone.localdate(),
+    })
 
 
 def people_csv(request):
     f = _filters(request)
     fields = list(CustomField.objects.filter(applies_to="person", active=True))
-    qs = _filtered_people(f).select_related("family").order_by(Lower("last_name"), Lower("first_name"), "pk")
-    response = _csv_response("people.csv")
     t = OrgSettings.load().terms
     second = [t.spiritual_label] if t.spiritual_name else []
+    statuses = {c.key: c.label for c in choices.items(choices.STATUS)}
+    roles = {c.key: c.label for c in choices.items(choices.FAMILY_ROLE)}
+    response = _csv_response("people.csv")
     w = csv.writer(response)
     w.writerow(
         ["ID", "First name", "Last name"] + second + [t.household, f"{t.household} role", "Status", "Email", "Mobile",
          "Work phone", "Birthday", "Birth year", "First visit", "Member since", "Email OK", "Text OK", "Photo OK",
          "Contact source"] + [cf.label for cf in fields]
     )
-    for p in qs.iterator(chunk_size=500):
-        custom = p.custom or {}
+    # Plain rows instead of model objects: about four times faster for ten thousand people.
+    rows = _filtered_people(f).order_by(Lower("last_name"), Lower("first_name"), "pk").values_list(
+        "pk", "first_name", "last_name", "spiritual_name", "family__name", "family_role", "status", "email", "mobile",
+        "work_phone", "birth_month", "birth_day", "birth_year", "first_visit", "joined_on", "email_ok", "text_ok", "photo_ok",
+        "contact_source", "custom")
+    for (pk, first, last, spiritual, family, role, status, email, mobile, work, b_month, b_day, b_year, first_visit, joined,
+         email_ok, text_ok, photo_ok, source, custom) in rows.iterator(chunk_size=2000):
+        custom = custom or {}
         w.writerow(
-            [p.pk, p.first_name, p.last_name] + ([p.spiritual_name] if second else []) + [p.family.name if p.family_id else "",
-             p.get_family_role_display() if p.family_role else "", p.get_status_display(), p.email, p.mobile,
-             p.work_phone, p.birthday, p.birth_year or "", p.first_visit or "", p.joined_on or "",
-             _yes(p.email_ok), _yes(p.text_ok), _yes(p.photo_ok), p.contact_source]
+            [pk, first, last] + ([spiritual] if second else []) + [
+                family or "", (roles.get(role) or choices.label(choices.FAMILY_ROLE, role)) if role else "",
+                statuses.get(status) or choices.label(choices.STATUS, status), email, mobile, work,
+                f"{calendar.month_name[b_month]} {b_day}" if b_month and b_day else "", b_year or "", first_visit or "",
+                joined or "", _yes(email_ok), _yes(text_ok), _yes(photo_ok), source]
             + [custom.get(cf.key, "") for cf in fields]
         )
     return response
@@ -121,25 +156,29 @@ def families_csv(request):
     qs = Family.objects.filter(active=True)
     if any_filter:
         qs = qs.filter(pk__in=_filtered_people(f).exclude(family=None).values("family_id"))
-    inactive = choices.inactive_statuses()
-    qs = qs.order_by(Lower("name"), "pk").annotate(
-        n_members=Count("members", filter=~Q(members__status__in=inactive), distinct=True),
-        n_email=Count("members", filter=Q(members__email_ok=True) & ~Q(members__status__in=inactive), distinct=True),
-        n_text=Count("members", filter=Q(members__text_ok=True) & ~Q(members__status__in=inactive), distinct=True),
-        n_photo=Count("members", filter=Q(members__photo_ok=True) & ~Q(members__status__in=inactive), distinct=True),
-    ).prefetch_related(Prefetch("members", queryset=Person.objects.exclude(status__in=choices.inactive_statuses()).only("id", "family_id", "first_name")))
+    # One pass over the people instead of four counting joins and a prefetch.
+    counts = {}
+    people = Person.objects.exclude(status__in=choices.inactive_statuses()).filter(family__isnull=False)
+    if any_filter:
+        people = people.filter(family__in=qs)
+    for fam_id, first, email_ok, text_ok, photo_ok in people.order_by(*Person._meta.ordering).values_list(
+            "family_id", "first_name", "email_ok", "text_ok", "photo_ok").iterator(chunk_size=2000):
+        c = counts.setdefault(fam_id, [[], 0, 0, 0])
+        c[0].append(first)
+        c[1] += email_ok
+        c[2] += text_ok
+        c[3] += photo_ok
     response = _csv_response("families.csv")
     w = csv.writer(response)
     w.writerow(
         ["ID", "Family", "Address", "Address line 2", "City", "State", "ZIP", "Country", "Home phone", "Email",
          "Anniversary", "People", "Members", "Email OK people", "Text OK people", "Photo OK people"]
     )
-    for fam in qs:
-        w.writerow(
-            [fam.pk, fam.name, fam.address1, fam.address2, fam.city, fam.state, fam.zip_code, fam.country,
-             fam.home_phone, fam.email, fam.anniversary or "", fam.n_members,
-             "; ".join(p.first_name for p in fam.members.all()), fam.n_email, fam.n_text, fam.n_photo]
-        )
+    rows = qs.order_by(Lower("name"), "pk").values_list(
+        "pk", "name", "address1", "address2", "city", "state", "zip_code", "country", "home_phone", "email", "anniversary")
+    for row in rows.iterator(chunk_size=2000):
+        names, n_email, n_text, n_photo = counts.get(row[0], ([], 0, 0, 0))
+        w.writerow([*row[:10], row[10] or "", len(names), "; ".join(names), n_email, n_text, n_photo])
     return response
 
 

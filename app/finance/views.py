@@ -38,7 +38,15 @@ def _errors(exc):
 
 
 def _with_totals(qs):
-    return qs.annotate(n_payments=Count("payments", distinct=True), amount=Sum("payments__lines__amount"))
+    """Each deposit with its number of payments and its total.
+
+    Subqueries, so the database works them out only for the deposits on the
+    page, instead of joining every payment line before it sorts and pages.
+    """
+    payments = Payment.objects.filter(deposit=OuterRef("pk")).order_by().values("deposit").annotate(n=Count("pk")).values("n")
+    amount = (PaymentLine.objects.filter(payment__deposit=OuterRef("pk")).order_by().values("payment__deposit")
+              .annotate(t=Sum("amount")).values("t"))
+    return qs.annotate(n_payments=Coalesce(Subquery(payments), 0), amount=Subquery(amount))
 
 
 def _parse_date(value, default):
@@ -101,7 +109,10 @@ def start_deposit(request):
 
 @require("finance")
 def fund_list(request):
-    funds = Fund.objects.annotate(n_lines=Count("lines", distinct=True), n_pledges=Count("pledges", distinct=True))
+    # Counted apart: joining lines and pledges in one query multiplies one by the other.
+    lines = PaymentLine.objects.filter(fund=OuterRef("pk")).order_by().values("fund").annotate(n=Count("pk")).values("n")
+    pledges = Pledge.objects.filter(fund=OuterRef("pk")).order_by().values("fund").annotate(n=Count("pk")).values("n")
+    funds = Fund.objects.annotate(n_lines=Coalesce(Subquery(lines), 0), n_pledges=Coalesce(Subquery(pledges), 0))
     return render(request, "finance/fund_list.html", {"title": "Funds", "funds": funds})
 
 

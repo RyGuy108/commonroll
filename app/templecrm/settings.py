@@ -51,6 +51,9 @@ INSTALLED_APPS += CRM_MODULES + [a for a in os.environ.get("CRM_EXTRA_APPS", "")
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    # Pages and exports go out compressed (a long list is about a tenth of its size on the wire).
+    # After WhiteNoise, which serves static files it compressed ahead of time.
+    "django.middleware.gzip.GZipMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",

@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="{% static 'crm/app.css' %}">
 <script src="{% static 'crm/app.js' %}" defer></script>
 {% block head %}{% endblock %}
+<script type="speculationrules">{"prefetch":[{"where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":["/accounts/*","/data-admin/*","/*.csv*","/*.pdf*","/*format=csv*","/logo*"]}},{"not":{"selector_matches":"[download],[data-no-prefetch]"}}]},"eagerness":"moderate"}]}</script>
 </head>
 <body class="{% block body_class %}{% endblock %}">
 <header class="topbar">
