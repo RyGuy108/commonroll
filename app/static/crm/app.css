@@ -50,6 +50,7 @@ code, .mono { font-family: var(--mono); font-size: .9em; }
 .sidebar a.sep { margin-top: 1rem; }
 main { padding: 1.5rem 2rem 4rem; max-width: 72rem; }
 .bottomnav { display: none; }
+.sidebar .menu-close { display: none; }
 
 /* Page header */
 .pagehead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .75rem 1rem; margin-bottom: 1.25rem; }
@@ -145,6 +146,10 @@ body.bare { display: grid; place-items: start center; }
 @media (max-width: 760px) {
   .shell { display: block; }
   .sidebar { display: none; }
+  /* "More" in the bottom bar links to #menu: the full menu opens as a sheet above the bar, with no script. */
+  .sidebar:target { display: block; position: fixed; inset: 0; overflow-y: auto; z-index: 9; background: var(--raised); padding: 4.25rem 1rem 5.5rem; }
+  .sidebar:target a { padding: .8rem .75rem; font-size: 1.05rem; }
+  .sidebar:target .menu-close { display: block; margin-top: 1rem; border-top: 1px solid var(--rule); color: var(--muted); }
   main { padding: 1rem 1rem 5.5rem; }
   .topbar { padding: .5rem .75rem; gap: .6rem; }
   .brand span { display: none; }
