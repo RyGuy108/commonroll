@@ -8,6 +8,7 @@ from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
+import config
 from accounts.roles import require
 from people.models import CustomField
 
@@ -26,7 +27,7 @@ def admin_home(request):
     return render(
         request,
         "core/admin/home.html",
-        {"title": "Admin", "backups": files, "backup_dir": backups.backup_dir(), "todo": checklist.todo(OrgSettings.load())},
+        {"title": "Admin", "backups": files, "backup_dir": backups.backup_dir(), "todo": checklist.todo(OrgSettings.load()), "version": config.__version__},
     )
 
 

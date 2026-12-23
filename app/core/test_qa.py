@@ -350,3 +350,24 @@ class ChangeTypeLaterTests(TestCase):
         before = list(Choice.objects.values_list("list", "key", "active"))
         self.client.post(reverse("core:settings"), settings_form_data(OrgSettings.load(), org_type="church", use_preset="on"))
         self.assertEqual(list(Choice.objects.values_list("list", "key", "active")), before)
+
+
+class PhoneMenuTests(Seeded):
+    def test_every_page_of_the_menu_can_be_reached_from_the_bottom_bar(self):
+        """On a phone the side menu is hidden; "More" in the bottom bar opens it."""
+        sign_in(self.client, self.admin)
+        body = self.client.get("/").content.decode()
+        bar = body[body.index('<nav class="bottomnav"'):]
+        self.assertIn('href="#menu"', bar)
+        menu = body[body.index('<nav class="sidebar" id="menu"'):body.index("</nav>", body.index('<nav class="sidebar" id="menu"'))]
+        for name in ["people:families", "groups:list", "events:list", "reports:home", "core:admin_home", "finance:home",
+                     "comms:compose", "memberships:list"]:
+            self.assertIn(f'href="{reverse(name)}"', menu, name)
+        self.assertIn('href="#main"', menu)  # a way to close it again
+        self.assertContains(self.client.get(reverse("core:admin_home")), "Version 0.1.0")
+        # Without check-in the bar offers Events in its place.
+        org = OrgSettings.load()
+        sections.store(org, ["giving"])
+        org.save()
+        body = self.client.get("/").content.decode()
+        self.assertIn(f'href="{reverse("events:list")}"', body[body.index('<nav class="bottomnav"'):])

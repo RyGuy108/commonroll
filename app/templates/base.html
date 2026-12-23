@@ -27,7 +27,7 @@
   </details>
 </header>
 <div class="shell">
-<nav class="sidebar" aria-label="Main">
+<nav class="sidebar" id="menu" aria-label="Main">
   {% with s=request.resolver_match.app_name n=request.resolver_match.url_name %}
   <a href="{% url 'core:today' %}" {% if s == 'core' and n == 'today' %}aria-current="page"{% endif %}>Today</a>
   <a href="{% url 'people:list' %}" {% if s == 'people' and n != 'families' and n != 'family' %}aria-current="page"{% endif %}>{{ terms.people }}</a>
@@ -41,6 +41,7 @@
   <a href="{% url 'reports:home' %}" {% if s == 'reports' %}aria-current="page"{% endif %}>Reports</a>
   {% if can.admin %}<a class="sep" href="{% url 'core:admin_home' %}" {% if s == 'core' and n != 'today' %}aria-current="page"{% endif %}>Admin</a>{% endif %}
   {% endwith %}
+  <a class="menu-close" href="#main">Close menu</a>
 </nav>
 <main id="main">
   {% if messages %}<ul class="messages">{% for m in messages %}<li class="msg-{{ m.tags }}">{{ m }}</li>{% endfor %}</ul>{% endif %}
@@ -51,8 +52,8 @@
   <a href="{% url 'core:today' %}">Today</a>
   <a href="{% url 'people:list' %}">{{ terms.people }}</a>
   {% if can.edit_people %}<a href="{% url 'people:add_family' %}">Add</a>{% endif %}
-  {% if can.checkin %}<a href="{% url 'events:checkin' %}">Check-in</a>{% endif %}
-  {% if can.finance %}<a href="{% url 'finance:home' %}">{{ terms.gifts }}</a>{% endif %}
+  {% if can.checkin %}<a href="{% url 'events:checkin' %}">Check-in</a>{% else %}<a href="{% url 'events:list' %}">Events</a>{% endif %}
+  <a href="#menu" aria-label="More pages">More</a>
 </nav>
 </body>
 </html>
