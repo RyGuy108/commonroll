@@ -13,11 +13,17 @@ front. Budget half an hour.
    DB_PASSWORD=<another long random string>
    CRM_ALLOWED_HOSTS=crm.example.org
    CRM_CSRF_ORIGINS=https://crm.example.org
+   CRM_BEHIND_PROXY=1
    CRM_EMAIL_HOST=smtp.example.org
    CRM_EMAIL_USER=...
    CRM_EMAIL_PASSWORD=...
    CRM_EMAIL_FROM=Your organization <crm@example.org>
    ```
+
+   `CRM_BEHIND_PROXY=1` tells the app that HTTPS is handled in front of it
+   (step 4). Without it, sign-in limits count every visitor as one address.
+   Make the random strings with `openssl rand -hex 32`: other characters in
+   `DB_PASSWORD` can break the database address.
 
 3. `docker compose up -d`. The app listens on port 8000 and migrates its
    database each time it starts.
