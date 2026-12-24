@@ -1,7 +1,5 @@
 site_name: Commonroll
 docs_dir: app/docs
-exclude_docs: |
-  installs/
 nav:
   - Overview: index.md
   - Run it for your organization: DEPLOY.md

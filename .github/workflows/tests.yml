@@ -1,9 +1,9 @@
 name: Tests
 
 on:
+  # Runs on every pull request: main requires this check, and a skipped one would block the merge.
   pull_request:
     branches: [main]
-    paths: ['app/**', '.github/workflows/tests.yml']
   push:
     branches: [main]
     paths: ['app/**', '.github/workflows/tests.yml']
