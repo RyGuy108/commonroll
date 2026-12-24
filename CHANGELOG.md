@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Dropdowns look the same in every browser, with the arrow clear of the edge
+  and a single focus ring.
+- The email page shows only the list that goes with the audience you pick.
+- The pledges page no longer scrolls sideways on a phone.
+
 ## 0.1.0
 
 The first release. Commonroll is a people, groups, events and giving system

@@ -5,15 +5,12 @@
   <div class="actions"><a class="btn" href="{% url 'comms:history' %}">Sent email</a></div>
 </div>
 <form method="post" class="form" action="{% url 'comms:compose' %}">{% csrf_token %}{{ form.non_field_errors }}
-  <fieldset>
+  <fieldset class="audience">
     <legend>Send to</legend>
     <div class="checks">{% for r in form.audience %}<label class="check">{{ r.tag }} {{ r.choice_label }}</label>{% endfor %}</div>
     {{ form.audience.errors }}
-    <div class="row" style="margin-top:.75rem">
-      {% include "includes/field.html" with field=form.group %}
-      {% include "includes/field.html" with field=form.status %}
-    </div>
-    <p class="help">Pick a group for "A group", or a status for "{{ terms.people }} by status".</p>
+    <div class="pick-group" style="margin-top:.75rem">{% include "includes/field.html" with field=form.group %}</div>
+    <div class="pick-status" style="margin-top:.75rem">{% include "includes/field.html" with field=form.status %}</div>
   </fieldset>
   {% include "includes/field.html" with field=form.subject %}
   {% include "includes/field.html" with field=form.body %}
