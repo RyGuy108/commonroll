@@ -65,6 +65,7 @@ CRM_SECRET_KEY=<a long random string>
 DB_PASSWORD=<another long random string>
 CRM_ALLOWED_HOSTS=crm.example.org
 CRM_CSRF_ORIGINS=https://crm.example.org
+CRM_BEHIND_PROXY=1
 CRM_EMAIL_HOST=smtp.example.org
 CRM_EMAIL_USER=...
 CRM_EMAIL_PASSWORD=...
@@ -79,7 +80,8 @@ writes the code to its log when the page opens (`docker compose logs web`);
 to choose your own, set `CRM_SETUP_CODE` in `.env`. Setup closes for good once
 any staff account exists.
 
-Put HTTPS in front of it (Caddy or the host's proxy). The same image runs on
+Put HTTPS in front of it (Caddy or the host's proxy). `CRM_BEHIND_PROXY=1` lets sign-in limits
+tell visitors apart behind that proxy. The same image runs on
 Railway or Render with `CRM_DATABASE_URL` pointing at their Postgres.
 
 Settings come from the environment: see `config/settings.py`.
