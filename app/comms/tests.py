@@ -66,6 +66,13 @@ class EmailTests(TestCase):
         r = self.client.get(reverse("comms:detail", args=[msg.pk]))
         self.assertContains(r, "radha@example.com")
 
+    def test_the_form_marks_which_list_goes_with_which_audience(self):
+        """app.css hides the list that doesn't match the chosen audience by these names."""
+        body = self.client.get(reverse("comms:compose")).content.decode()
+        self.assertIn('class="audience"', body)
+        self.assertLess(body.index('class="pick-group"'), body.index('id="id_group"'))
+        self.assertLess(body.index('class="pick-status"'), body.index('id="id_status"'))
+
     def test_everyone_and_status_audiences(self):
         self.client.post(reverse("comms:compose"), self.data(audience="everyone", group="", action="send"))
         self.assertEqual(len(mail.outbox), 3)  # ok1, ok2, outsider

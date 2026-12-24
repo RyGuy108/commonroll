@@ -64,8 +64,18 @@ input[type=datetime-local], input[type=time], input[type=password], input[type=u
   padding: .42rem .55rem; min-height: 2.3rem; max-width: 100%;
 }
 textarea { min-height: 6rem; width: 100%; }
+/* Dropdowns draw their own arrow, so it sits clear of the edge and looks the same in every browser. */
+select:not([multiple]) {
+  -webkit-appearance: none; appearance: none; padding-right: 2.1rem; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%235c534a' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 4.25l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right .75rem center; background-size: 12px 12px;
+}
 input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible, summary:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 1px;
+}
+/* On a box you type or pick in, the ring sits on the border instead of making a second one. */
+input:not([type=checkbox]):not([type=radio]):focus-visible, select:focus-visible, textarea:focus-visible {
+  border-color: var(--accent); outline-width: 1px; outline-offset: 0;
 }
 .btn, button { font: inherit; display: inline-flex; align-items: center; gap: .35rem; padding: .45rem .9rem; border-radius: var(--radius);
   border: 1px solid var(--control); background: var(--raised); color: var(--ink); cursor: pointer; text-decoration: none; min-height: 2.3rem; }
@@ -90,10 +100,13 @@ button[disabled] { opacity: .55; cursor: default; }
 fieldset { border: 1px solid var(--rule); border-radius: var(--radius); padding: .75rem 1rem 1rem; margin: 0; background: var(--raised); }
 legend { font-weight: 600; padding: 0 .35rem; }
 details.more > summary { cursor: pointer; color: var(--accent); margin: .25rem 0; }
+/* Email: show only the list that goes with the chosen audience. */
+.audience:has([name=audience]:checked:not([value=group])) .pick-group,
+.audience:has([name=audience]:checked:not([value=status])) .pick-status { display: none; }
 .formbar { display: flex; gap: .6rem; align-items: center; padding-top: .25rem; }
 
 /* Tables */
-.table-wrap { overflow-x: auto; background: var(--raised); border: 1px solid var(--rule); border-radius: var(--radius); }
+.table-wrap { position: relative; overflow-x: auto; background: var(--raised); border: 1px solid var(--rule); border-radius: var(--radius); }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: .5rem .7rem; text-align: left; border-bottom: 1px solid var(--rule); vertical-align: top; }
 th { font-size: .82rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; background: var(--sunken); }
